@@ -727,11 +727,14 @@ def summarize_model(
     model_scored = [item for item in scored if item.get("routing_source") == "model"]
     deterministic_scored = [item for item in scored if item.get("routing_source") == "deterministic"]
     model_passed = sum(bool(item.get("passed")) for item in model_scored)
+    has_routing_source = any("routing_source" in item for item in results)
+    accuracy_pool = model_scored if has_routing_source else scored
+    accuracy_passed = model_passed if has_routing_source else passed
     summary = {
         "cases": len(results),
         "scored_cases": len(scored),
         "passed": passed,
-        "accuracy_percent": round(100 * model_passed / len(model_scored), 1) if model_scored else (None if model_scored == [] and any("routing_source" in item for item in results) else (round(100 * passed / len(scored), 1) if scored else None)),
+        "accuracy_percent": round(100 * accuracy_passed / len(accuracy_pool), 1) if accuracy_pool else None,
         "overall_accuracy_percent": round(100 * passed / len(scored), 1) if scored else None,
         "logical_model_calls": model_calls,
         "rate_limit_wait_ms": round(rate_limit_wait_ms, 1),
