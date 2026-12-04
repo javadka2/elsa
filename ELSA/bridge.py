@@ -1,0 +1,396 @@
+"""Local WebSocket bridge between the ELSA engine and the HUD (Electron/React).
+
+    python main.py --ui        # starts ELSA + this bridge on ws://127.0.0.1:8765/ws
+
+Protocol (JSON text frames)
+  UI -> ELSA   {"type":"chat","id":"...","text":"..."}   send a message
+                {"type":"cancel"}                           stop the current answer
+  ELSA -> UI   {"type":"hello","history":[...],"stats":{...}}
+                {"type":"chunk","id":"...","text":"..."}    streamed reply text
+                {"type":"done","id":"...","text":"..."}     final reply text
+                {"type":"error","id":"...","message":"..."}
+                {"type":"cancelled","id":"..."}             the answer was stopped
+                {"type":"confirm","id":"...","confirmText":"..","cancelText":".."}
+                {"type":"tool","name":"..","status":"running|done|error"}
+                {"type":"notice","text":"..."}              ELSA speaks first (morning brief)
+                {"type":"shutdown"}                         the user said "shut down"
+                {"type":"stats","cpu":..,"memoryUsed":..,...,"latency":ms}
+
+The bridge only listens on 127.0.0.1 and rejects browser connections from any
+origin that is not the HUD: ELSA can delete files and shut the Mac down, so a
+random website must never be able to talk to it.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+import psutil
+
+from config import MORNING_BRIEF_TIME, OLLAMA_URL, CHAT_MODEL, LLM_PROVIDER, env_int
+from conversation.language import detect_language
+from conversation.turn import run_turn
+from lifecycle import is_sleep_command, sleep_reply
+from memory.service import get_recent_messages_timed
+
+HOST = "127.0.0.1"
+PORT = env_int("ELSA_BRIDGE_PORT", env_int("EDITH_BRIDGE_PORT", 8765))
+if not 1 <= PORT <= 65535:
+    PORT = 8765
+STATS_INTERVAL = 2.0
+MAX_TEXT_CHARS = 8000
+
+# Vite dev server (Electron dev mode) and a packaged file:// build. Add more
+# with ELSA_BRIDGE_ORIGINS="http://127.0.0.1:4173,..." if needed.
+ALLOWED_ORIGINS = {
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "file://",
+    *(o.strip() for o in os.getenv("ELSA_BRIDGE_ORIGINS", os.getenv("EDITH_BRIDGE_ORIGINS", "")).split(",") if o.strip()),
+}
+
+
+def origin_allowed(origin: str | None) -> bool:
+    # Non-browser clients send no Origin header; browsers always do and cannot fake it.
+    return origin is None or origin in ALLOWED_ORIGINS
+
+
+def run_open(arguments: list[str]) -> bool:
+    """Open a path or System Settings URL on macOS; arguments are never shell-expanded."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        subprocess.run(["/usr/bin/open", *arguments], check=True, timeout=15)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def fetch_ollama_models() -> list[dict]:
+    """Local Ollama models currently in RAM (normally only semantic embeddings)."""
+    try:
+        with urllib.request.urlopen(f"{OLLAMA_URL}/api/ps", timeout=0.8) as response:
+            data = json.load(response)
+    except Exception:
+        return []
+    return [
+        {"name": item.get("name", "?"), "gb": round(float(item.get("size", 0)) / 1024**3, 1)}
+        for item in data.get("models", [])
+    ]
+
+
+def read_stats(latency_ms: int | None = None, models: list[dict] | None = None) -> dict:
+    memory = psutil.virtual_memory()
+    used = memory.total - memory.available
+    disk = shutil.disk_usage(Path.home())
+    return {
+        "type": "stats",
+        "cpu": psutil.cpu_percent(interval=None),
+        "cpuCores": psutil.cpu_count(logical=True) or 1,
+        "memoryUsed": used / memory.total * 100,
+        "memoryDetail": f"{used / 1024**3:.1f} / {memory.total / 1024**3:.0f} GB",
+        "storageUsed": disk.used / disk.total * 100,
+        "storageDetail": f"{disk.free / 1024**3:.0f} GB available",
+        "latency": latency_ms,
+        "models": models or [],
+        "modelMemoryGB": round(sum(m["gb"] for m in (models or [])), 1),
+        "provider": "Groq Cloud" if LLM_PROVIDER == "groq" else LLM_PROVIDER,
+        "chatModel": CHAT_MODEL,
+    }
+
+
+class Bridge:
+    """Transport-independent logic; the aiohttp part below only moves frames."""
+
+    def __init__(self, elsa, stop_event: asyncio.Event):
+        self.elsa = elsa
+        self.stop_event = stop_event
+        self.clients: set = set()  # async send(str) callables
+        self.turn_lock = asyncio.Lock()
+        self.latency_ms: int | None = None
+        self._tasks: set[asyncio.Task] = set()
+        self.shutdown_requested = False
+        self.models: list[dict] = []
+        self.allowed_paths: set[str] = set()
+        self.pending_files: list[dict] = []
+        self._current: asyncio.Task | None = None
+        self._brief_date = ""
+        if hasattr(elsa, "add_listener"):
+            elsa.add_listener(self._on_engine_event)
+
+    def _on_engine_event(self, event: dict) -> None:
+        """Capture structured file results and forward other engine events."""
+        if event.get("type") == "files":
+            items = [item for item in event.get("items", []) if item.get("path")]
+            for item in items:
+                try:
+                    self.allowed_paths.add(str(Path(item["path"]).expanduser().resolve()))
+                except OSError:
+                    continue
+            self.pending_files.extend(items)
+            self.pending_files = self.pending_files[-100:]
+            if len(self.allowed_paths) > 1000:
+                self.allowed_paths = set(list(self.allowed_paths)[-500:])
+            return
+        try:
+            task = asyncio.get_running_loop().create_task(self.broadcast(event))
+        except RuntimeError:
+            return
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    # ---- clients -------------------------------------------------------
+    async def broadcast(self, payload: dict) -> None:
+        data = json.dumps(payload, ensure_ascii=False)
+        for send in list(self.clients):
+            try:
+                await send(data)
+            except Exception:
+                self.clients.discard(send)
+
+    async def hello(self) -> dict:
+        history = await get_recent_messages_timed(limit=12)
+        return {
+            "type": "hello",
+            "assistant": "ELSA",
+            "language": self.elsa.last_language,
+            "history": history,
+            "stats": read_stats(self.latency_ms, self.models),
+        }
+
+    async def on_message(self, send, raw: str) -> None:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return
+        if not isinstance(data, dict):
+            return
+
+        kind = data.get("type")
+        if kind == "chat":
+            text = str(data.get("text", "")).strip()[:MAX_TEXT_CHARS]
+            if not text:
+                return
+            msg_id = str(data.get("id") or int(time.time() * 1000))
+            # Run as a task so "interrupt" can still arrive while ELSA answers.
+            task = asyncio.create_task(self._chat(msg_id, text))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+        elif kind == "file_action":
+            action = str(data.get("action", ""))
+            raw_path = str(data.get("path", ""))
+            if action in {"open", "reveal"} and raw_path:
+                try:
+                    path = Path(raw_path).expanduser().resolve()
+                    if str(path) in self.allowed_paths and path.exists():
+                        await asyncio.to_thread(
+                            run_open,
+                            ["-R", str(path)] if action == "reveal" else [str(path)],
+                        )
+                except OSError:
+                    pass
+        elif kind == "open_settings":
+            url = str(data.get("url", ""))
+            if url.startswith("x-apple.systempreferences:com.apple.preference.security"):
+                await asyncio.to_thread(run_open, [url])
+        elif kind == "cancel":
+            if self._current is not None and not self._current.done():
+                self._current.cancel()
+        elif kind == "ping":
+            await send(json.dumps({"type": "pong"}))
+
+    # ---- one chat turn -------------------------------------------------
+    async def _chat(self, msg_id: str, text: str) -> None:
+        if self.turn_lock.locked():
+            await self.broadcast({
+                "type": "error",
+                "id": msg_id,
+                "message": "ELSA is still answering the previous message.",
+            })
+            return
+
+        async with self.turn_lock:
+            self._current = asyncio.current_task()
+            if is_sleep_command(text):
+                await self._sleep(msg_id, text)
+                return
+
+            self.pending_files = []
+            started = time.monotonic()
+            first_chunk_at: float | None = None
+            queue: asyncio.Queue = asyncio.Queue()
+
+            async def pump() -> None:
+                # One sender keeps chunks strictly ordered.
+                while True:
+                    chunk = await queue.get()
+                    if chunk is None:
+                        return
+                    await self.broadcast({"type": "chunk", "id": msg_id, "text": chunk})
+
+            def on_chunk(chunk: str) -> None:
+                nonlocal first_chunk_at
+                if first_chunk_at is None:
+                    first_chunk_at = time.monotonic()
+                    self.latency_ms = int((first_chunk_at - started) * 1000)
+                queue.put_nowait(chunk)
+
+            pump_task = asyncio.create_task(pump())
+            try:
+                turn = await run_turn(self.elsa, text, on_chunk=on_chunk)
+            except Exception as error:
+                queue.put_nowait(None)
+                await pump_task
+                self.pending_files = []
+                await self.broadcast({"type": "error", "id": msg_id, "message": str(error) or error.__class__.__name__})
+                return
+            except asyncio.CancelledError:
+                # The user pressed Stop: keep the lock/queue consistent and tell the HUD.
+                queue.put_nowait(None)
+                await pump_task
+                self.pending_files = []
+                await self.broadcast({"type": "cancelled", "id": msg_id})
+                return  # swallowing the cancellation releases the turn lock
+            except BaseException:
+                pump_task.cancel()
+                raise
+
+            queue.put_nowait(None)
+            await pump_task
+            if not turn.streamed and self.latency_ms is None:
+                self.latency_ms = int((time.monotonic() - started) * 1000)
+            done_payload = {"type": "done", "id": msg_id, "text": turn.response}
+            if self.pending_files:
+                done_payload["files"] = self.pending_files[-100:]
+            self.pending_files = []
+            await self.broadcast(done_payload)
+            if getattr(self.elsa, "pending_confirmation", None):
+                english = self.elsa.last_language == "en"
+                await self.broadcast({
+                    "type": "confirm",
+                    "id": msg_id,
+                    "confirmText": "confirm" if english else "تأیید می‌کنم",
+                    "cancelText": "cancel" if english else "لغو",
+                })
+
+    async def _sleep(self, msg_id: str, text: str) -> None:
+        language = detect_language(text, fallback=self.elsa.last_language)
+        reply = sleep_reply(language)
+        await self.broadcast({"type": "done", "id": msg_id, "text": reply})
+        # Close the HUD window too, then let main.py close the active provider and local services.
+        self.shutdown_requested = True
+        await self.broadcast({"type": "shutdown"})
+        await asyncio.sleep(0.6)
+        self.stop_event.set()
+
+    # ---- background loops ---------------------------------------------
+    async def stats_loop(self) -> None:
+        psutil.cpu_percent(interval=None)  # prime: the first call always returns 0.0
+        tick = 0
+        while True:
+            await asyncio.sleep(STATS_INTERVAL)
+            if self.clients:
+                try:
+                    if tick % 3 == 0:  # `ollama ps` every ~6 s is plenty
+                        self.models = await asyncio.to_thread(fetch_ollama_models)
+                    tick += 1
+                    await self.broadcast(read_stats(self.latency_ms, self.models))
+                except Exception:
+                    pass
+
+    async def brief_loop(self) -> None:
+        """Once a day, at MORNING_BRIEF_TIME, push a brief to the open HUD."""
+        if not MORNING_BRIEF_TIME:
+            return
+        while True:
+            await asyncio.sleep(30)
+            now = datetime.now().astimezone()
+            today = now.strftime("%Y-%m-%d")
+            try:
+                hour, minute = (int(part) for part in MORNING_BRIEF_TIME.split(":"))
+            except ValueError:
+                return
+            if not self.clients or self._brief_date == today or (now.hour, now.minute) < (hour, minute):
+                continue
+            self._brief_date = today
+            try:
+                from memory.service import save_message
+                from tools.automation_tools import daily_brief
+
+                text = await daily_brief(language=self.elsa.last_language)
+                await save_message(role="assistant", content=text)
+                await self.broadcast({"type": "notice", "text": text})
+            except Exception as error:
+                print(f"Morning brief failed: {error}")
+
+
+# ---- aiohttp transport (thin) ---------------------------------------------
+async def run_bridge(elsa, *, stop_event: asyncio.Event | None = None) -> bool:
+    """Serve the HUD until stopped. Returns True when the user asked ELSA to shut down."""
+    from aiohttp import WSMsgType, web
+
+    stop = stop_event or asyncio.Event()
+    bridge = Bridge(elsa, stop)
+
+    async def ws_handler(request: web.Request) -> web.StreamResponse:
+        if not origin_allowed(request.headers.get("Origin")):
+            return web.Response(status=403, text="forbidden origin")
+
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1_000_000)
+        await ws.prepare(request)
+        send = ws.send_str
+        bridge.clients.add(send)
+        try:
+            await send(json.dumps(await bridge.hello(), ensure_ascii=False))
+            async for message in ws:
+                if message.type == WSMsgType.TEXT:
+                    await bridge.on_message(send, message.data)
+                elif message.type == WSMsgType.ERROR:
+                    break
+        finally:
+            bridge.clients.discard(send)
+        return ws
+
+    async def health(_request: web.Request) -> web.Response:
+        return web.json_response({"ok": True})
+
+    app = web.Application()
+    app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/health", health)
+
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, HOST, PORT)
+    await site.start()
+    print(f"🔌 UI bridge: ws://{HOST}:{PORT}/ws", flush=True)
+
+    background = [
+        asyncio.create_task(bridge.stats_loop()),
+        asyncio.create_task(bridge.brief_loop()),
+    ]
+    try:
+        await stop.wait()
+    finally:
+        for task in background:
+            task.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
+
+        # A window close or engine shutdown must not leave chat/tool tasks running
+        # against an Ollama client or database that main.py is about to close.
+        active_tasks = list(bridge._tasks)
+        for task in active_tasks:
+            if not task.done():
+                task.cancel()
+        if active_tasks:
+            await asyncio.gather(*active_tasks, return_exceptions=True)
+        bridge._tasks.clear()
+        await runner.cleanup()
+    return bridge.shutdown_requested

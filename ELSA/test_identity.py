@@ -1,0 +1,34 @@
+"""Identity-only regression checks for the EDITH -> ELSA rename."""
+import sqlite3
+import tempfile
+from pathlib import Path
+
+from conversation.prompts import ELSA_PERSONALITY_PROMPT
+from lifecycle import is_sleep_command
+from database.identity_migration import preserve_legacy_database
+
+
+assert "تو ELSA هستی" in ELSA_PERSONALITY_PROMPT
+assert "نام فارسی تو «السا» است" in ELSA_PERSONALITY_PROMPT
+assert is_sleep_command("السا خاموش شو")
+assert is_sleep_command("السا برو بخواب")
+assert is_sleep_command("ELSA shut down")
+assert is_sleep_command("ELSA go to sleep")
+
+# Verify migration copies data and leaves the old database intact.
+with tempfile.TemporaryDirectory() as temp:
+    folder = Path(temp)
+    old_db = folder / "edith.db"
+    new_db = folder / "elsa.db"
+    with sqlite3.connect(old_db) as connection:
+        connection.execute("CREATE TABLE sample (value TEXT)")
+        connection.execute("INSERT INTO sample VALUES ('preserve-me')")
+
+    copied_from = preserve_legacy_database(new_db, (old_db,))
+    with sqlite3.connect(new_db) as connection:
+        copied = connection.execute("SELECT value FROM sample").fetchone()[0]
+    with sqlite3.connect(old_db) as connection:
+        original = connection.execute("SELECT value FROM sample").fetchone()[0]
+    assert copied_from == old_db and copied == original == "preserve-me"
+
+print("ELSA identity tests passed ✅")

@@ -1,0 +1,19 @@
+ELSA source rollback to user-uploaded ELSA-full.zip baseline
+
+1. Quit ELSA fully.
+2. Back up your existing ELSA-full folder.
+3. Extract this archive to a separate temporary folder.
+4. Merge its contents into your EXISTING ELSA-full folder, replacing matching files.
+   The correct destination is the ELSA-full folder (the one containing ELSA/ and ui/).
+5. If present, remove these files added only by the buggy overlay:
+   APPLY_PATCH.txt
+   ELSA/docs/ELSA_2_8_4_BUGFIX_REPORT.md
+   ELSA/search/test_nlquery_regressions.py
+
+This archive contains ONLY original files that the overlay modified.
+It does not touch your actual .env, .venv, data/elsa.db, .tools/xray, or ui/node_modules.
+It will restore .env.example, which is just an example configuration file.
+From ELSA/: run ./.venv/bin/python run_tests.py
+
+Source provenance: ELSA-full.zip uploaded in this conversation.
+No claim is made that this baseline has no other bugs.

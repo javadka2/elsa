@@ -1,0 +1,35 @@
+ELSA - Stage B Runtime Behavior Fix
+
+این اصلاحیه سه مشکل رفتاری را هدف می‌گیرد:
+1) پاسخ موفق Navigation دیگر متن ثابت «مسیر فعلی مکالمه شد...» نیست؛ Router پاسخ کوتاه و طبیعی را تولید می‌کند و در نبود آن، مدل مکالمه پاسخ را تولید می‌کند.
+2) برای مقصدی که به‌صورت یک نام پوشه در مسیر فعال گفته شده، زمینه‌ی واقعی فرزندهای منطبق به Router داده می‌شود. اگر مدل با وجود زمینه سؤال روشن‌کننده بدهد اما نوع عمل را navigate و مقصد را مشخص کرده باشد، Python فقط پس از تأیید یکتای فایل‌سیستم آن را اجرا می‌کند.
+3) خطای HTTP 429 بین محدودیت موقت نرخ درخواست و تمام‌شدن سهمیه/اعتبار حساب تفکیک می‌شود. خطا به فارسی/انگلیسی و به‌صورت پیام عادی ELSA نمایش داده می‌شود؛ هیچ fallback خودکار به مدل محلی انجام نمی‌شود.
+
+همچنین برچسب نادرست ENCRYPTED SESSION از HUD حذف شده و با ELSA SESSION جایگزین شده است؛ این برچسب دیگر ادعای رمزنگاری تأییدنشده نمی‌کند.
+
+نصب:
+1. ELSA را کامل ببند.
+2. از پوشه ELSA-full یک کپی پشتیبان بگیر.
+3. ZIP را در Downloads قرار بده و اجرا کن:
+   unzip -o "$HOME/Downloads/ELSA-StageB-Runtime-Behavior-Fix.zip" -d "$HOME/Downloads/ELSA-full"
+4. تست‌ها را اجرا کن:
+   cd "$HOME/Downloads/ELSA-full/ELSA"
+   python3 run_tests.py
+   یا در صورت فعال بودن venv:
+   ./.venv/bin/python run_tests.py
+
+محدوده تغییر:
+- فایل‌های VPN/Xray، تنظیمات شبکه، .env، macOS Keychain، Ollama models و دیتابیس تغییر نکرده‌اند.
+- هیچ مدل محلی جدیدی نصب یا بارگذاری نمی‌شود.
+- این اصلاحیه فقط فایل‌های کد، تست، HUD و ROADMAP را جایگزین می‌کند.
+
+بازگشت:
+از بسته ELSA-StageB-Runtime-Behavior-Revert.zip استفاده کن؛ این بسته نسخه‌های قبل از این اصلاحیه را که Stage B + Mac Test Fix دارند برمی‌گرداند.
+
+تأیید توسعه:
+- Python compile: موفق
+- run_tests.py: 19/19 اسکریپت موفق
+- semantic directory reliability: 13/13 سناریو موفق
+- ChatPanel.jsx: JSX parse موفق
+- elsa-hud.css: CSS parse موفق
+- Vite production build در محیط لینوکس اجرا نشد، چون node_modules آرشیو شامل Rollup native binary مخصوص macOS بود و @rollup/rollup-linux-x64-gnu در آن موجود نبود. این مورد build را روی مک کاربر تأیید یا رد نمی‌کند.

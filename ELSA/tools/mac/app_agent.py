@@ -1,0 +1,311 @@
+"""Operate any Mac app from a plain-language request.
+
+The model plans ONE step at a time using generic primitives (open a link, run AppleScript,
+click a menu item or control, type, press a key, read the window). Each step is checked by
+app_control.classify_action BEFORE it runs: safe steps run, risky ones (send, delete, pay,
+quit, run commands) pause and ask the user, forbidden ones are refused and the model must
+find another way. After every step the model sees what really happened, and its final answer
+must come only from those observations. Nothing here is specific to one app.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from pathlib import Path
+
+from search.planner import _extract_json
+from tools.mac import app_catalog
+from tools.mac.app_control import (
+    AUTO, CONFIRM, DENY, AutomationDenied, Runner, SCRIPT_FRONTMOST, SCRIPT_PASTE, classify_action,
+    describe_step, format_snapshot, script_activate, script_key, script_menu_click, script_press,
+    script_snapshot, summarize_sdef, validate_action,
+)
+from tools.result import ToolResult
+
+MAX_STEPS = 6
+SETTLE_SECONDS = 0.5
+UI_SETTLE_SECONDS = 0.4                      # time for a window to react before reading/pressing
+OBSERVATION_LIMIT = 1600
+_SECRET = secrets.token_bytes(32)           # signs approvals: the model can't forge one
+_SDEF_CACHE: dict[str, str] = {}
+EXTRA_BUNDLES = {"finder": Path("/System/Library/CoreServices/Finder.app")}
+
+
+# ----------------------------------------------------------------------------- signed approvals
+def sign(payload: dict) -> str:
+    body = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
+    return hmac.new(_SECRET, body, hashlib.sha256).hexdigest()
+
+
+def verify(payload: dict, signature: object) -> bool:
+    return isinstance(signature, str) and hmac.compare_digest(sign(payload), signature)
+
+
+# ----------------------------------------------------------------------------- finding the app
+def catalog_entry(query: str, apps: list[dict] | None = None) -> dict | None:
+    apps = apps if apps is not None else app_catalog.load_catalog()
+    found = app_catalog.find_app(query, apps)
+    if found:
+        return found
+    extra = EXTRA_BUNDLES.get((query or "").strip().lower())
+    return app_catalog.describe_bundle(extra) if extra and extra.exists() else None
+
+
+def _names_in(text: str, apps: list[dict]) -> list[dict]:
+    low = (text or "").casefold()
+    hits = [a for a in apps if len(a["name"]) >= 3 and a["name"].casefold() in low]
+    return sorted(hits, key=lambda a: -len(a["name"]))
+
+
+async def _ask_json(llm, messages: list[dict]) -> dict | None:
+    from config import CHAT_MODEL, ROUTER_KEEP_ALIVE, ROUTER_NUM_CTX
+    raw = await llm.chat(model=CHAT_MODEL, messages=messages, json_mode=True, temperature=0.0,
+                         keep_alive=ROUTER_KEEP_ALIVE, num_ctx=ROUTER_NUM_CTX)
+    return _extract_json(raw)
+
+
+async def resolve_app(request: str, hint: str, apps: list[dict], llm) -> dict | None:
+    if hint:
+        return catalog_entry(hint, apps)
+    mentioned = _names_in(request, apps)
+    if mentioned:
+        return mentioned[0]
+    if llm is None:
+        return None
+    names = ", ".join(sorted({a["name"] for a in apps if not a.get("background_only")}))[:3500]
+    data = await _ask_json(llm, [
+        {"role": "system", "content": 'Pick the ONE installed Mac app the user wants to operate. Reply JSON only: {"app": "<exact name from the list, or empty>"}.'},
+        {"role": "user", "content": f"Request: {request}\nInstalled apps: {names}"},
+    ])
+    return catalog_entry(str((data or {}).get("app", "")), apps) if data else None
+
+
+# ----------------------------------------------------------------------------- what the model is told
+SYSTEM_PROMPT = """You operate a Mac app for the user, one step at a time. Reply with ONE JSON object per turn.
+Actions:
+ {"action":"open_url","url":"scheme://..."}                 a link the app understands (best when it fits)
+ {"action":"script","script":"<AppleScript>"}               talk to the app through its dictionary (shown below)
+ {"action":"menu","path":["File","Export…"]}               click a menu item of the app
+ {"action":"press","label":"Play"}                          click the control with that name/title/description in the front window
+ {"action":"type","text":"..."}                             type into the focused field
+ {"action":"key","key":"return|tab|escape|space|delete|left|right|up|down|a-z","modifiers":["command","shift","option","control"]}
+ {"action":"activate"}                                      bring the app to the front (or launch it)
+ {"action":"read"}                                          look at the window again
+ {"action":"done","reply":"..."}                            finished; reply to the user
+ {"action":"give_up","reply":"..."}                         impossible; say why
+Any action may add "app":"<other app name>" to act on a different app. Prefer the cheapest reliable method:
+link, then AppleScript, then menu, then press/type/key. Read the window before pressing things you can't see.
+After each action you get what happened. Your final reply must use ONLY what the observations show:
+never claim something worked unless an observation proves it; if you could not verify, say so.
+Risky steps (sending, deleting, paying, posting, quitting, running commands) are paused for the user
+automatically. Passwords and secrets are off limits. Use the user's language for the reply."""
+
+
+def _profile(app: dict, runner: Runner) -> str:
+    lines = [f"App: {app['name']}  (bundle id {app.get('bundle_id', '')}, category {app.get('category') or 'unknown'})",
+             f"Ways in: {', '.join(app.get('control_paths') or []) or 'none known'}; UI readability: {app.get('ui_readability')}"]
+    if app.get("url_schemes"):
+        lines.append("Link schemes: " + ", ".join(app["url_schemes"][:10]))
+    if app.get("scriptable") and app.get("path"):
+        key = app["path"]
+        if key not in _SDEF_CACHE:
+            try:
+                _SDEF_CACHE[key] = summarize_sdef(runner.sdef(app.get("sdef") or key))
+            except Exception:
+                _SDEF_CACHE[key] = ""
+        if _SDEF_CACHE[key]:
+            lines.append("AppleScript dictionary:\n" + _SDEF_CACHE[key])
+    return "\n".join(lines)
+
+
+def _trim(text: str, limit: int = OBSERVATION_LIMIT) -> str:
+    text = (text or "").strip()
+    return text if len(text) <= limit else text[:limit] + " … (cut)"
+
+
+# ----------------------------------------------------------------------------- doing one step
+def _process_names(app: dict) -> list[str]:
+    return [n for n in dict.fromkeys([app["name"], app.get("file_name", "")]) if n]
+
+
+def _with_process(app: dict, runner: Runner, build) -> str:
+    last: Exception | None = None
+    for name in _process_names(app):
+        try:
+            return runner.osascript(build(name))
+        except AutomationDenied:
+            raise
+        except Exception as error:
+            last = error
+    raise last or RuntimeError("no process name")
+
+
+def execute(action: dict, app: dict, runner: Runner) -> str:
+    kind = action["action"]
+    if kind in {"menu", "press", "type", "key", "read"}:
+        runner.osascript(script_activate(app))                 # menus and keys go to the FRONT app
+        time.sleep(UI_SETTLE_SECONDS)
+    if kind == "activate":
+        runner.osascript(script_activate(app))
+        return f"{app['name']} is now in front"
+    if kind == "read":
+        return format_snapshot(_with_process(app, runner, script_snapshot))
+    if kind == "script":
+        out = runner.osascript(action["script"])
+        return out or "(the script ran and returned nothing)"
+    if kind == "menu":
+        _with_process(app, runner, lambda name: script_menu_click(name, action["path"]))
+        return "menu item clicked"
+    if kind == "press":
+        _with_process(app, runner, lambda name: script_press(name, action["label"]))
+        return f'pressed "{action["label"]}"'
+    if kind == "type":
+        previous = runner.shell(["/usr/bin/pbpaste"])
+        try:
+            runner.shell(["/usr/bin/pbcopy"], stdin=action["text"])
+            runner.osascript(SCRIPT_PASTE)
+        finally:
+            time.sleep(UI_SETTLE_SECONDS)
+            runner.shell(["/usr/bin/pbcopy"], stdin=previous)    # put the clipboard back
+        return f"typed {len(action['text'])} characters"
+    if kind == "key":
+        runner.osascript(script_key(action))
+        return "key pressed"
+    if kind == "open_url":
+        runner.open_url(action["url"])
+        return "link opened"
+    raise ValueError(kind)
+
+
+# ----------------------------------------------------------------------------- the loop
+def _confirmation_text(step: dict, app: dict, reason: str, language: str) -> str:
+    what = describe_step(step, app["name"], language)
+    if language == "fa":
+        return f"برای این کار تأیید تو لازمه ({reason}):\n{what}\nبگو «تأیید» تا انجام بدم، یا «لغو»."
+    return f"This needs your approval ({reason}):\n{what}\nSay “confirm” to go ahead, or “cancel”."
+
+
+async def run_app_task(
+    request: str,
+    app: str = "",
+    language: str = "fa",
+    *,
+    resume: dict | None = None,
+    confirm: bool = False,
+    llm=None,
+    runner: Runner | None = None,
+    apps: list[dict] | None = None,
+    max_steps: int = MAX_STEPS,
+    settle: float = SETTLE_SECONDS,
+) -> ToolResult:
+    runner = runner or Runner()
+    if llm is None:
+        from llm.runtime import get_llm
+        llm = get_llm()
+    apps = apps if apps is not None else app_catalog.load_catalog()
+    fa = language == "fa"
+
+    approved: dict | None = None
+    history: list[dict] = []
+    if resume:
+        core = {k: resume.get(k) for k in ("request", "app", "step", "history")}
+        if not (confirm and verify(core, resume.get("sig"))):
+            return ToolResult(ok=False, text="این تأییدیه معتبر نیست." if fa else "That approval is not valid.", error="bad_approval")
+        request, app, approved, history = core["request"], core["app"], core["step"], list(core["history"] or [])
+
+    current = await resolve_app(request, app, apps, llm)
+    if current is None:
+        return ToolResult(ok=False, error="app_not_found", text=(
+            "نفهمیدم کدوم برنامه رو میگی. اسمش رو بگو." if fa else "I couldn't tell which app you mean. Tell me its name."))
+
+    try:
+        context = _profile(current, runner)
+        messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": f"User request: {request}\n\n{context}"}]
+        for item in history:                                        # replay what already happened
+            messages.append({"role": "assistant", "content": json.dumps(item["step"], ensure_ascii=False)})
+            messages.append({"role": "user", "content": f"Observation: {item['observation']}"})
+
+        trace = list(history)
+        remaining = max_steps - len(history)
+        bad_json = 0
+        while remaining > 0:
+            if approved is not None:
+                step, approved_now = approved, True
+                approved = None
+            else:
+                data = await _ask_json(llm, messages)
+                ok, why = validate_action(data)
+                if not ok:
+                    bad_json += 1
+                    if bad_json >= 3:
+                        return ToolResult(ok=False, error="planner", text="نتونستم این کار رو برنامه‌ریزی کنم." if fa else "I couldn't plan that task.")
+                    messages.append({"role": "user", "content": f"Invalid step ({why}). Reply with ONE valid JSON action."})
+                    continue
+                step, approved_now = data, False
+            remaining -= 1
+
+            target = current
+            if step.get("app"):
+                switched = catalog_entry(str(step["app"]), apps)
+                if switched is None:
+                    observation = f"There is no installed app called '{step['app']}'."
+                    trace.append({"step": step, "observation": observation})
+                    messages += [{"role": "assistant", "content": json.dumps(step, ensure_ascii=False)},
+                                 {"role": "user", "content": f"Observation: {observation}"}]
+                    continue
+                target = switched
+
+            if step["action"] in {"done", "give_up"}:
+                return ToolResult(text=step["reply"].strip(), data={"app": target["name"], "steps": trace})
+
+            decision = classify_action(step, target)
+            if decision.level == DENY:
+                observation = f"REFUSED: {decision.reason}. Find another way or give_up."
+            elif decision.level == CONFIRM and not approved_now:
+                core = {"request": request, "app": target["name"], "step": step, "history": trace}
+                return ToolResult(
+                    text=_confirmation_text(step, target, decision.reason, language),
+                    data={"needs_confirmation": True,
+                          "confirm_action": {"type": "tool", "tool": "app_do", "arguments": {
+                              "request": request, "app": target["name"],
+                              "resume": {**core, "sig": sign(core)}}}},
+                )
+            else:
+                try:
+                    observation = _trim(await asyncio.to_thread(execute, step, target, runner))
+                except AutomationDenied:
+                    name = target["name"]
+                    return ToolResult(ok=False, error="automation_denied", text=(
+                        f"macOS اجازه‌ی کنترل {name} رو نداده. تو System Settings ‹ Privacy & Security ‹ Automation، "
+                        f"Terminal رو برای {name} روشن کن و دوباره بگو." if fa else
+                        f"macOS has not allowed ELSA to control {name}. Turn Terminal on for {name} in System Settings > "
+                        "Privacy & Security > Automation, then ask again."))
+                except Exception as error:
+                    observation = f"ERROR: {str(error)[:300]}"
+                await asyncio.sleep(settle)
+            trace.append({"step": step, "observation": observation})
+            messages += [{"role": "assistant", "content": json.dumps(step, ensure_ascii=False)},
+                         {"role": "user", "content": f"Observation: {observation}"}]
+
+        last = trace[-1]["observation"] if trace else ""
+        return ToolResult(text=(
+            f"به سقف {max_steps} قدم رسیدم و کار تموم نشد. آخرین نتیجه: {last}" if fa else
+            f"I reached the limit of {max_steps} steps without finishing. Last result: {last}"),
+            data={"app": current["name"], "steps": trace})
+    except AutomationDenied:
+        return ToolResult(ok=False, error="automation_denied", text=(
+            "macOS اجازه‌ی کنترل این برنامه رو نداده (Privacy & Security ‹ Automation)." if fa else
+            "macOS has not allowed ELSA to control this app (Privacy & Security > Automation)."))
+
+
+async def app_do(request: str = "", app: str = "", resume: dict | None = None, confirm: bool = False,
+                 language: str = "fa") -> ToolResult:
+    """Tool entry point: do `request` inside a Mac app (any app), with safety checks."""
+    if not str(request).strip() and not resume:
+        return ToolResult(ok=False, error="invalid", text="بگو چه کاری تو کدوم برنامه انجام بدم." if language == "fa" else "Tell me what to do and in which app.")
+    return await run_app_task(str(request), str(app or ""), language, resume=resume if isinstance(resume, dict) else None, confirm=bool(confirm))

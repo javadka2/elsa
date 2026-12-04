@@ -1,0 +1,72 @@
+# ELSA Roadmap
+
+This is the agreed implementation order. Later phases must not be started early
+just because an individual feature is convenient to add.
+
+## 0. Reliability foundation — current prerequisite
+
+- Keep existing file, system, VPN/Xray, Groq, and HUD behavior stable.
+- Separate conversational intent from tool execution.
+- Keep navigation, listing, counting, search, and app control as distinct semantic actions.
+- Resolve paths from verified filesystem state; never use a fixed catalog of user folder names.
+- Preserve session context without turning a folder mention into an implicit listing.
+- Return natural model-generated acknowledgements for successful actions.
+- Classify Groq throttling separately from account quota exhaustion.
+- Do not silently switch chat to a local model or increase local RAM use.
+
+## 1. Deep Search v4 — first major feature phase
+
+Complete this phase before Desktop & App Intelligence.
+
+- Finish and harden the index engine: incremental updates, safe rebuilds, correct root membership, and incomplete-scan handling.
+- Add BGE-M3 as the selected local embedding model for Deep Search, while keeping search and memory embedding configuration independent.
+- Build a hybrid retrieval pipeline combining lexical/exact search and semantic retrieval.
+- Add ranking/reranking and query understanding where measurable evaluations show a benefit.
+- Improve Persian/English natural-language search, typo tolerance, and follow-up questions.
+- Preserve source paths, snippets, and evidence so answers can be traced to actual files.
+- Keep indexing bounded and incremental; do not load a large local chat model for routine search.
+- Measure RAM, CPU, latency, index size, and retrieval quality on the user's Apple M4 / 16 GB Mac before enabling heavier options by default.
+- Maintain regression/evaluation sets for precision, recall, stale results, missing files, and ambiguous queries.
+
+**Exit criteria:** the full offline suite passes, real-Mac tests pass, representative search evaluations meet agreed quality targets, and resource use is measured and acceptable.
+
+## 2. Desktop & App Intelligence
+
+Only after Deep Search v4 is complete.
+
+- Reliably identify running apps and distinguish running, foreground, and installed apps.
+- Read real per-app media state: playing/paused, current track/title, artist, and playback source when the app exposes it.
+- Support app-specific actions through documented macOS interfaces and permission-aware automation.
+- Start with IINA and Spotify, then evaluate other apps such as Finder, Safari, Notes, Calendar, and App Store.
+- Separate generic app discovery from app-specific capabilities; never claim an action succeeded without verifying the result.
+- Use Accessibility, AppleScript, Shortcuts, or supported APIs only where appropriate and permissioned.
+
+## 3. Web Search
+
+Only after Desktop & App Intelligence is stable.
+
+- Add live web search and page retrieval.
+- Cite sources and distinguish retrieved facts from inference.
+- Support follow-up questions over retrieved pages.
+- Combine local Deep Search and Web Search when the user asks a question that needs both, while keeping local and remote sources distinguishable.
+- Respect privacy boundaries before sending local file content to remote services.
+
+## 4. Voice
+
+After Web Search is stable.
+
+- Reintroduce and complete speech-to-text and text-to-speech.
+- Restore the custom ELSA voice and natural Persian/English turn-taking.
+- Add wake-word / hands-free behavior only after the core voice path is reliable.
+- Add barge-in, interruption handling, and clear microphone/listening state.
+- Measure latency and resource use on the target Mac.
+
+## Global constraints
+
+- Do not hardcode user-specific folder names, app names, or utterance-to-action mappings as the primary understanding mechanism.
+- The semantic router decides intent; Python validates paths, permissions, arguments, and tool results.
+- No destructive action without explicit confirmation.
+- No silent Groq-to-local-chat fallback.
+- Keep Ollama focused on selected local embedding tasks unless a later measured decision changes that.
+- Do not modify the working VPN/Xray configuration during unrelated feature work.
+- Every phase requires unit/regression tests, real-Mac acceptance tests, and a rollback package before moving forward.

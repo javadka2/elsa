@@ -1,0 +1,6 @@
+# Add this section to voice/config.yaml (anywhere at top level, e.g. above `bridge:`):
+
+chat:
+  speak_typed_replies: true     # read ELSA's replies to messages typed in the HUD
+  speak_notices: true           # read ELSA's own announcements (morning brief)
+  max_spoken_chars: 500         # long answers: stop at the end of a sentence after this (0 = all)

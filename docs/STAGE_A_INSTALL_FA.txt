@@ -1,0 +1,19 @@
+ELSA – Conversation & Directory Reliability / Stage A
+مبنای بسته: آخرین فایل ارسالی کاربر، ELSA-full 2.zip (با Router Recovery و Deep Search Phase 1).
+
+این بسته فقط ۵ فایل موجود را تغییر می‌دهد و ۲ فایل جدید اضافه می‌کند.
+اصلاحات: مسیریابی چندشکلی فهرست/شمارش/ورود، حفظ پوشه تاییدشده در همان نشست، فیلتر مشترک انواع فایل، جلوگیری از پاسخ خالی ابزار و تست‌های جدید.
+این بسته موتور Semantic Search، مدل Embedding، Groq، VPN، حافظه، Xray، تنظیمات .env، پایگاه داده و HUD را تغییر نمی‌دهد.
+
+نصب کم‌ریسک:
+1) ELSA را کامل ببندید (Ctrl+C در Terminal مربوط به Start ELSA).
+2) از پوشه فعلی ELSA-full نسخه پشتیبان تهیه کنید.
+3) این ZIP را در Downloads نگه دارید.
+4) اجرا: unzip -o "$HOME/Downloads/ELSA-Reliability-StageA-Patch.zip" -d "$HOME/Downloads/ELSA-full"
+5) اجرا: cd "$HOME/Downloads/ELSA-full/ELSA"
+6) اجرا: ./.venv/bin/python run_tests.py
+   انتظار: All 19 test scripts passed.
+7) ELSA را دوباره اجرا و گفت‌وگوی چندمرحله‌ای را تست کنید.
+
+اگر خطای تست یا رفتار تازه مشاهده شد، بسته Revert مخصوص همین Stage A را اجرا کنید.
+این تست‌ها آفلاین و بر اساس فایل‌های آزمایشی بودند. عملکرد روی macOS باید جداگانه آزموده شود.

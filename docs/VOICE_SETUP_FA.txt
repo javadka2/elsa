@@ -1,0 +1,24 @@
+ELSA Voice (wake word + STT + TTS) — پوشه voice/ جدا از ELSA/ و ui/ است
+
+نصب (یک‌بار):
+  1) bash voice/setup.sh
+  2) فایل voice/.env رو باز کن و FISH_API_KEY رو بنویس
+  3) تست صدا:      voice/venv/bin/python3 -m voice.cli say "Hello"
+  4) تست wake word: voice/venv/bin/python3 -m voice.cli wake
+  5) اجرای کامل:    دوبار کلیک روی  Start ELSA Voice.command
+
+همیشه روشن (بدون ترمینال):
+  bash voice/launchd/install_launchagent.sh      (حذف: uninstall_launchagent.sh)
+
+نکته‌ها:
+  - پورت voice ‏8766 است؛ 8765 مال خود ELSA است.
+  - اگر ELSA بسته باشد و wake word گفته شود، خودش Start ELSA.command را اجرا می‌کند.
+  - کارهای خطرناک (حذف فایل، خاموش کردن مک) با صدا تأیید نمی‌شوند؛ روی صفحه تأیید کن.
+  - بار اول مک اجازه میکروفون می‌خواهد (Allow).
+
+میکروفون و همیشه روشن (مهم):
+  macOS میکروفون را فقط به Terminal (و برنامه‌هایی که داخل آن اجرا می‌شوند) می‌دهد؛ به یک پروسه‌ی Python
+  پس‌زمینه یا اپ‌ساخته‌ی دستی فقط سکوت (صفر) می‌رسد، بدون هیچ خطا. پس سرویس باید داخل یک پنجره‌ی Terminal
+  زنده بماند: «Start ELSA.command» خودش آن را در پنجره‌ی جدا باز می‌کند و کوچک می‌کند. آن پنجره را نبند.
+  برای شروع خودکار بعد از روشن شدن مک: System Settings > General > Login Items > + > «Start ELSA Voice.command»
+  عیب‌یابی: voice/venv/bin/python3 -m voice.cli doctor

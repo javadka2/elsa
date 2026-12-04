@@ -1,0 +1,37 @@
+{"text": "پوشه‌ای به اسم تست روی دسکتاپ بساز", "expect_tool": "create_folder"}
+{"text": "یه فایل notes.txt روی دسکتاپ بساز", "expect_tool": "create_file"}
+{"text": "سافاری رو باز کن", "expect_tool": "open_app"}
+{"text": "این رو به خاطر بسپار که سگم اسمش مکسه", "expect_tool": "save_memory"}
+{"text": "فردا ساعت ۸ صبح یادم بنداز به دکتر زنگ بزنم", "expect_tool": "create_reminder"}
+{"text": "فایل قرارداد رو پیدا کن", "expect_tool": "search_files"}
+{"text": "هر جا نوشتم 'deadline' رو پیدا کن", "expect_tool": "search_contents"}
+{"text": "فایلی که درباره‌ی بودجه‌ی سال آینده بود کجاست؟", "expect_tool": "semantic_search"}
+{"text": "بزرگ‌ترین فایل‌های دانلودها", "expect_tool": "largest_files"}
+{"text": "فایل‌های این هفته", "expect_tool": "recent_files"}
+{"text": "روی دسکتاپ چه فایل‌هایی دارم", "expect_tool": "list_directory"}
+{"text": "صدا رو ۳۰ درصد کن", "expect_tool": "audio_control"}
+{"text": "روشنایی رو کم کن", "expect_tool": "display_control"}
+{"text": "اسکرین شات بگیر", "expect_tool": "take_screenshot"}
+{"text": "آهنگ بعدی", "expect_tool": "media_control"}
+{"text": "باتری چقدره؟", "expect_tool": "system_info"}
+{"text": "مک رو قفل کن", "expect_tool": "power_control"}
+{"text": "اطلاعات سیستم منو داری؟", "expect_tool": "system_profile"}
+{"text": "چه برنامه‌هایی نصب دارم؟", "expect_tool": "list_installed_apps"}
+{"text": "روی صفحه‌م چی نوشته؟", "expect_tool": "describe_screen"}
+{"text": "از روی فایل‌هام بگو مبلغ قرارداد چقدر بود", "expect_tool": "ask_files"}
+{"text": "قبلا درباره پروژه ایدث چی گفتیم؟", "expect_tool": "search_history"}
+{"text": "فردا چه جلسه‌ای دارم؟", "expect_tool": "calendar_action"}
+{"text": "یه یادداشت به اسم ایده‌ها بساز", "expect_tool": "notes_action"}
+{"text": "توی اپ Reminders یه یادآوری بذار برای شیر خریدن", "expect_tool": "apple_reminders_action"}
+{"text": "شورتکات Good Night رو اجرا کن", "expect_tool": "shortcuts_action"}
+{"text": "هوای تهران چطوره؟", "expect_tool": "get_weather"}
+{"text": "تایمر ۱۰ دقیقه‌ای بذار", "expect_tool": "set_timer"}
+{"text": "هر روز ساعت ۷ صبح یادم بنداز ورزش کنم", "expect_tool": "create_recurring_reminder"}
+{"text": "دانلودها رو مرتب کن", "expect_tool": "organize_folder"}
+{"text": "گزارش امروزم رو بده", "expect_tool": "daily_brief"}
+{"text": "hi, how are you?", "expect_tool": null}
+{"text": "می‌شه برام یه شعر بنویسی؟", "expect_tool": null}
+{"text": "تفاوت پایتون و جاوااسکریپت چیه؟", "expect_tool": null}
+{"text": "نظرت درباره هوش مصنوعی چیه؟", "expect_tool": null}
+{"text": "I feel tired today", "expect_tool": null}
+{"text": "بیا درباره فیلم حرف بزنیم", "expect_tool": null}

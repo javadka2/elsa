@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.env.local
+.venv/
+*.wav
+data/search_index.db
+data/search_index.db-wal
+data/search_index.db-shm
+
+.env
+_old_copies/
+.tools/xray/

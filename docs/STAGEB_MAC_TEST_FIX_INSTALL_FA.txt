@@ -1,0 +1,32 @@
+ELSA Semantic Directory Routing Stage B — macOS Test Compatibility Fix
+
+هدف:
+رفع شکست تست test_ambiguous_and_unanchored_targets_fail_closed روی فایل‌سیستم‌های
+case-insensitive مانند تنظیم پیش‌فرض APFS در macOS.
+
+این پچ فقط فایل تست زیر را اصلاح می‌کند و هیچ فایل اجرایی ELSA، تنظیمات، دیتابیس،
+کلید Groq، مدل embedding یا تنظیمات RAM را تغییر نمی‌دهد:
+ELSA/test_conversation_reliability.py
+
+روش نصب:
+1) ELSA را ببندید.
+2) در Terminal اجرا کنید:
+
+cp "$HOME/Downloads/ELSA-full/ELSA/test_conversation_reliability.py" \
+   "$HOME/Downloads/test_conversation_reliability.py.stageb-before-mac-fix"
+
+unzip -o "$HOME/Downloads/ELSA-Semantic-Directory-Routing-StageB-Mac-Test-Fix.zip" \
+   -d "$HOME/Downloads/ELSA-full"
+
+cd "$HOME/Downloads/ELSA-full/ELSA"
+./.venv/bin/python run_tests.py
+
+انتظار:
+All 19 test scripts passed.
+
+یادداشت فنی:
+تست قبلی تلاش می‌کرد دو پوشه واقعی Foo و foo بسازد. در APFS پیش‌فرض macOS
+این دو نام به یک ورودی اشاره می‌کنند و mkdir دوم با FileExistsError متوقف می‌شود.
+نسخه اصلاح‌شده، دو directory entry را در مرز Path.iterdir شبیه‌سازی می‌کند؛
+بنابراین همچنان منطق رد کردن نام‌های مبهم را آزمایش می‌کند، بدون اینکه به حساسیت
+حروف فایل‌سیستم میزبان وابسته باشد.

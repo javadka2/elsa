@@ -1,0 +1,163 @@
+"""Stays connected to ELSA's WebSocket and speaks what ELSA says in the HUD chat.
+
+Replies to messages typed in the HUD, and ELSA's own announcements (notice),
+are read aloud. Replies to messages that came from voice itself (id starts
+with "voice-") are skipped here: the wake-word pipeline already speaks those.
+"""
+import json
+import queue
+import threading
+import time
+
+from ..tts.clean import clean_stream
+
+_END = object()
+STREAM_IDLE_SECONDS = 30.0      # a reply with no new text for this long is treated as finished
+
+
+class _Stream:
+    def __init__(self):
+        self.q: "queue.Queue" = queue.Queue()
+        self.closed = False
+
+    def put(self, text):
+        if not self.closed:
+            self.q.put(text)
+
+    def close(self):
+        if not self.closed:
+            self.closed = True
+            self.q.put(_END)
+
+    def iterate(self):
+        while True:
+            try:
+                item = self.q.get(timeout=STREAM_IDLE_SECONDS)
+            except queue.Empty:
+                return                      # ELSA stopped mid-reply: end the speech instead of waiting forever
+            if item is _END:
+                return
+            yield item
+
+
+class ChatSpeaker:
+    def __init__(self, ws_url, speak, stop, cfg, own_prefix="voice-", muted=lambda: False):
+        self.ws_url, self.speak, self.stop = ws_url, speak, stop
+        self.speak_replies = bool(cfg.get("speak_typed_replies", True))
+        self.speak_notices = bool(cfg.get("speak_notices", True))
+        self.max_chars = int(cfg.get("max_spoken_chars", 500))
+        self.own_prefix, self.muted = own_prefix, muted
+        self._sessions: dict[str, _Stream] = {}
+        self._jobs: "queue.Queue" = queue.Queue()
+        self._current: _Stream | None = None
+        self._run = threading.Event()
+
+    # ---- frame handling (kept separate from the socket so it is testable) ----
+    def _new_job(self, stream: _Stream):
+        if self._current is not None:          # a new answer cuts off the old one
+            self._current.close()
+            self.stop()
+        self._jobs.put(stream)
+
+    def handle(self, d: dict):
+        kind, mid = d.get("type"), d.get("id", "")
+        if kind == "notice":
+            if self.speak_notices and d.get("text") and not self.muted():
+                s = _Stream()
+                s.put(d["text"])
+                s.close()
+                self._new_job(s)
+            return
+        if kind not in ("chunk", "done", "error", "cancelled") or str(mid).startswith(self.own_prefix):
+            return
+        if not self.speak_replies or self.muted():
+            return
+        if kind == "chunk":
+            s = self._sessions.get(mid)
+            if s is None:
+                s = self._sessions[mid] = _Stream()
+                self._new_job(s)
+            s.put(d.get("text", ""))
+        elif kind == "done":
+            s = self._sessions.pop(mid, None)
+            if s is None:                       # tool/answer paths send no chunks
+                s = _Stream()
+                s.put(d.get("text", ""))
+                s.close()
+                if d.get("text"):
+                    self._new_job(s)
+            else:
+                s.close()
+        else:                                   # error / cancelled
+            s = self._sessions.pop(mid, None)
+            if s is not None:
+                s.close()
+                self.stop()
+
+    def _close_all(self):
+        """The connection to ELSA dropped: no open reply can ever complete."""
+        for stream in list(self._sessions.values()):
+            stream.close()
+        self._sessions.clear()
+
+    def cancel_current(self):
+        """Used by the wake word: stop reading whatever is being read right now."""
+        if self._current is not None:
+            self._current.close()
+        self.stop()
+
+    # ---- threads -------------------------------------------------------------
+    def _worker(self):
+        while self._run.is_set():
+            try:
+                stream = self._jobs.get(timeout=1)
+            except queue.Empty:
+                continue
+            self._current = stream
+            try:
+                self.speak(clean_stream(stream.iterate(), self.max_chars))
+            except Exception as e:
+                print(f"[voice] could not speak chat reply: {e}")
+            finally:
+                stream.close()
+                self._current = None
+
+    def _reader(self):
+        import websocket
+        delay = 2
+        while self._run.is_set():
+            ws = None
+            try:
+                ws = websocket.create_connection(self.ws_url, timeout=10, suppress_origin=True)
+                ws.settimeout(30)
+                delay = 2
+                print("[voice] connected to ELSA chat")
+                while self._run.is_set():
+                    try:
+                        raw = ws.recv()
+                    except websocket.WebSocketTimeoutException:
+                        continue
+                    if not raw:
+                        break
+                    try:
+                        self.handle(json.loads(raw))
+                    except ValueError:
+                        pass
+            except Exception:
+                pass                            # ELSA not running yet: just retry quietly
+            finally:
+                self._close_all()
+                try:
+                    ws and ws.close()
+                except Exception:
+                    pass
+            time.sleep(delay)
+            delay = min(delay * 2, 15)
+
+    def start(self):
+        self._run.set()
+        threading.Thread(target=self._worker, daemon=True).start()
+        threading.Thread(target=self._reader, daemon=True).start()
+
+    def close(self):
+        self._run.clear()

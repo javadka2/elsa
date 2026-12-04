@@ -1,0 +1,95 @@
+ELSA — Semantic Directory Routing (Stage B)
+===========================================
+
+هدف
+----
+جدا کردن فهم منظور کاربر از اجرای عملیات فایل‌سیستم. در این نسخه، مسیرهای
+«رفتن به پوشه»، «فهرست‌کردن محتویات»، «شمارش» و «تحلیل پروژه» دیگر با یک
+قانون قطعی مبتنی بر عبارت یا نام پوشه انتخاب نمی‌شوند؛ تصمیم معنایی به Router
+مدل Groq سپرده می‌شود و Python فقط مسیر و ابزار را اعتبارسنجی می‌کند.
+
+تغییرهای اصلی
+-------------
+1. directory_action از مسیر اصلی Router حذف شده است. فایل آن فقط یک shim
+   سازگاری بدون Regex و بدون نگاشت نام پوشه است.
+2. Router برای درخواست‌های مرتبط با فایل‌سیستم یک gate عمومی دارد. این gate
+   فقط تشخیص می‌دهد آیا لازم است Router مدل Groq را بیدار کند؛ خودش تعیین
+   نمی‌کند کاربر قصد navigation یا listing یا counting دارد.
+3. Router از چهار نوع خروجی پشتیبانی می‌کند:
+   - navigate: تغییر پوشه فعال مکالمه، بدون فهرست و بدون بازکردن Finder
+   - tool/list_directory: فقط وقتی نمایش محتویات صریحاً خواسته شده باشد
+   - tool/count_directory_items: فقط شمارش، بدون چاپ فهرست فایل‌ها
+   - clarify: وقتی مسیر یا مرجع مبهم است، یک سؤال مشخص
+4. active_directory به‌صورت state خصوصی و موقت در همان ConversationEngine
+   نگهداری می‌شود. با restart نشست از نو شروع می‌شود.
+5. مسیرهای مقصد از روی فایل‌سیستم واقعی resolve می‌شوند؛ حروف کوچک/بزرگ
+   اصلاح می‌شوند و نام واقعی پوشه حفظ می‌شود.
+6. مسیر نسبی فقط در پوشه فعال، پوشه والد/خواهر، یا Home حل می‌شود. هیچ
+   جست‌وجوی بازگشتی سراسری برای حدس‌زدن پوشه انجام نمی‌شود.
+7. تحلیل پروژه هم از مسیر deterministic و نگاشت Desktop/Downloads خارج شده
+   و از semantic router استفاده می‌کند.
+8. count_directory_items فقط عدد و نوع مورد را برمی‌گرداند؛ دیگر نام همه‌ی
+   فایل‌های شمارش‌شده را به‌عنوان فهرست چاپ نمی‌کند.
+9. active_directory به‌عنوان referent محدود به مدل چت هم داده می‌شود؛ این
+   context به‌تنهایی مجوز فهرست‌کردن یا بازکردن پوشه نیست.
+
+رفتار مورد انتظار
+-----------------
+- «برو Downloads» -> فقط تغییر مسیر فعال مکالمه؛ بدون listing.
+- «برو Wallpaper» -> حل نام نسبت به مسیر فعال/والد و تغییر مسیر؛ بدون listing.
+- «محتویات این پوشه را نشان بده» -> list_directory.
+- «چند فایل داخل همین پوشه هست؟» -> count_directory_items؛ فقط عدد.
+- «فقط عکس‌های همین‌جا را نشان بده» -> listing با فیلتر تصویر.
+- «چرا همه‌چیز را فهرست می‌کنی؟» -> مکالمه عادی؛ بدون ابزار.
+- نام تنها و بدون مسیر والد/Context معتبر -> سؤال روشن‌کننده؛ بدون جست‌وجوی سراسری.
+
+کارایی و منابع
+--------------
+هیچ مدل محلی جدیدی نصب یا بارگذاری نمی‌شود. BGE-M3، Ollama، Xray، VPN،
+Groq provider، Keychain، دیتابیس و HUD تغییر نکرده‌اند. درخواست‌های عادی
+مکالمه همچنان از مسیر معمول چت می‌روند؛ فقط درخواست‌های کاندید فایل‌سیستم
+برای تشخیص معنایی به Router مدل Groq ارسال می‌شوند. این کار round-trip شبکه‌ای
+برای آن دسته درخواست‌ها دارد، اما RAM مدل محلی را افزایش نمی‌دهد.
+
+فایل‌های تغییرکرده
+------------------
+ELSA/conversation/router.py
+ELSA/conversation/engine.py
+ELSA/conversation/prompts.py
+ELSA/conversation/directory_context.py                 (new)
+ELSA/conversation/directory_intents.py                 (deprecated shim)
+ELSA/conversation/test_router_followups.py
+ELSA/conversation/test_router_intent.py
+ELSA/search/service.py
+ELSA/test_conversation_reliability.py
+ELSA/test_live_routing_regressions.py
+ELSA/test_stage271_files.py
+
+اعتبارسنجی
+----------
+- python -m compileall -q conversation search tools : PASS
+- ./.venv/bin/python run_tests.py : 19/19 scripts PASS
+- Semantic directory scenarios: 10/10 PASS
+- تست‌ها از Fake/Scripted LLM استفاده می‌کنند؛ بنابراین این نتیجه صحت قرارداد
+  و اجرای ابزار را ثابت می‌کند، نه کیفیت پاسخ زنده‌ی مدل Groq روی مک. تست زنده
+  Groq و مجوزهای واقعی macOS باید پس از نصب روی دستگاه اجرا شوند.
+
+نصب
+---
+1. ELSA را کامل ببند.
+2. از پوشه ELSA-full یک کپی پشتیبان بگیر.
+3. ZIP را در Downloads استخراج کن:
+   unzip -o "$HOME/Downloads/ELSA-Semantic-Directory-Routing-StageB-Patch.zip" -d "$HOME/Downloads/ELSA-full"
+4. تست‌ها را اجرا کن:
+   cd "$HOME/Downloads/ELSA-full/ELSA"
+   ./.venv/bin/python run_tests.py
+5. فقط پس از موفقیت تست‌ها ELSA را اجرا کن.
+
+Rollback
+--------
+برای بازگشت به Stage A + Fix 4 قبل از این مرحله:
+   unzip -o "$HOME/Downloads/ELSA-Semantic-Directory-Routing-StageB-Revert.zip" -d "$HOME/Downloads/ELSA-full"
+
+این بسته overlay است و فایل‌های خارج از فهرست بالا را تغییر نمی‌دهد.
+هیچ .env، کلید API، دیتابیس، .venv، node_modules، فایل UI یا باینری Xray
+در بسته Patch قرار نگرفته است.

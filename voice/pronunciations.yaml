@@ -1,0 +1,4 @@
+# Words the voice mispronounces -> how to spell them so it says them right.
+# Matching ignores case and only replaces whole words ("Javad" does not touch "Javadi").
+# Try spellings with:  python3 -m voice.cli names "Hey X, what is on your mind?" Javad Jahvahd Jawad
+Javad: Jahvahd

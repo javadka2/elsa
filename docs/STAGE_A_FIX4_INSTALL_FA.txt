@@ -1,0 +1,21 @@
+ELSA Reliability Stage A - Fix 4
+اصلاح مقایسه مسیر در تست macOS
+
+این بسته فقط فایل تست ELSA/test_conversation_reliability.py را تغییر می‌دهد.
+هیچ فایل اجرایی ELSA، Router، VPN، Xray، Groq، Ollama یا دیتابیس تغییر نمی‌کند.
+
+نصب:
+1) ELSA را کامل ببندید.
+2) ZIP را در پوشه ELSA-full استخراج کنید:
+   unzip -o "$HOME/Downloads/ELSA-Reliability-StageA-Fix4-Patch.zip" -d "$HOME/Downloads/ELSA-full"
+3) تست‌ها را اجرا کنید:
+   cd "$HOME/Downloads/ELSA-full/ELSA"
+   ./.venv/bin/python run_tests.py
+
+علت:
+در macOS مسیر /var/... ممکن است با resolve() به /private/var/... تبدیل شود.
+این دو مسیر به یک مکان اشاره می‌کنند. تست اکنون مسیرها را با resolve() مقایسه می‌کند
+به‌جای مقایسه رشته خام مسیرها.
+
+بازگشت:
+از بسته Fix4-Revert استفاده کنید تا نسخه تست قبل از Fix4 (نسخه Fix3) بازگردد.

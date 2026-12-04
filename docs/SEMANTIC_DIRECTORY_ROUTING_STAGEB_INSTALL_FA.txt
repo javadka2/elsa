@@ -1,0 +1,16 @@
+ELSA Semantic Directory Routing — Stage B
+
+INSTALL
+1) Close ELSA completely.
+2) Make a backup copy of the current ELSA-full folder.
+3) Extract this ZIP into ~/Downloads/ELSA-full:
+   unzip -o "$HOME/Downloads/ELSA-Semantic-Directory-Routing-StageB-Patch.zip" -d "$HOME/Downloads/ELSA-full"
+4) Run:
+   cd "$HOME/Downloads/ELSA-full/ELSA"
+   ./.venv/bin/python run_tests.py
+5) Start ELSA only if all 19 test scripts pass.
+
+This patch does not contain .env, credentials, database, .venv, node_modules,
+HUD/UI assets, Xray binaries, or VPN configuration.
+The semantic directory tests use a scripted offline router model. They validate
+routing contracts and execution, but do not replace the live Groq test on macOS.

@@ -1,0 +1,25 @@
+ELSA Reliability Stage A - Fix 3
+
+This is a test-fixture correction only. It does not modify runtime behavior.
+
+Cause:
+On macOS, TemporaryDirectory may return a /var/folders/... path while Path.resolve()
+returns its canonical /private/var/folders/... path. Production search.common.HOME
+is canonicalized at import time, but the offline test patched HOME with the
+non-canonical temporary path. The path_exists test then incorrectly treated the
+fixture as outside Home and filtered it as a protected /private/var path.
+
+Fix:
+The macOS-specific test fixtures now use Path(tmp).resolve(), matching production
+path canonicalization. No application source, VPN, Xray, Groq, Ollama, database,
+UI, or user data is changed.
+
+Install from the ELSA-full parent directory:
+  unzip -o "$HOME/Downloads/ELSA-Reliability-StageA-Fix3-Patch.zip" -d "$HOME/Downloads/ELSA-full"
+
+Then:
+  cd "$HOME/Downloads/ELSA-full/ELSA"
+  ./.venv/bin/python run_tests.py
+
+Expected final line:
+  All 19 test scripts passed.

@@ -1,0 +1,47 @@
+# ELSA voice settings (this folder is separate from ELSA/ and ui/)
+
+server:
+  host: 127.0.0.1
+  port: 8766            # NOT 8765: that is ELSA's own bridge port
+
+tts:
+  engine_order: [fish, local]     # Fish Audio when online, local fallback otherwise
+  fish:
+    voice_id: ca3cbbf1948741f5a5b1eccf6acc28ce   # ELSA's voice model
+    sample_rate: 44100
+    latency: balanced
+  local:
+    engine: say                   # macOS built-in, offline, English only
+    say_voice_en: Samantha
+    say_voice_fa: ""
+  online_check_host: api.fish.audio
+
+wake:
+  engine: openwakeword
+  model: alexa                    # sounds like "Elsa"; a custom model can replace it later
+  threshold: 0.5                 # lower = easier to wake (try 0.35-0.45), higher = fewer false wakes
+  mute_while_speaking: true
+
+audio:
+  output_device: null
+  input_device: null
+  mic_rate: 16000
+
+stt:
+  engine: faster-whisper
+  model: small                    # base = lighter, medium = better Persian but heavier
+  language: null                  # null = auto; "fa" or "en" if auto-detect guesses wrong
+  compute_type: int8
+  silence_ms: 900
+  max_seconds: 15
+  no_speech_timeout: 5
+  min_rms: 350
+
+elsa:
+  health_url: http://127.0.0.1:8765/health
+  ws_url: ws://127.0.0.1:8765/ws
+  launch_command: ""              # empty = "Start ELSA.command" in the folder above
+  startup_timeout: 150
+
+bridge:
+  elsa_events_url: ""

@@ -1,0 +1,7 @@
+[
+  {"query": "رزومه من", "expect": ["resume", "cv", "رزومه"]},
+  {"query": "the contract with my landlord", "expect": ["contract", "lease", "قرارداد"]},
+  {"query": "فاکتور خرید لپ‌تاپ", "expect": ["invoice", "فاکتور", "receipt"]},
+  {"query": "گزارش فروش سه ماهه آخر سال", "expect": ["Q3_report"]},
+  {"query": "the lease agreement for my apartment", "expect": ["lease"]}
+]

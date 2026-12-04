@@ -1,0 +1,27 @@
+ELSA Reliability Stage A - Fix 2
+
+این اصلاحیه فقط دو فایل را تغییر می‌دهد:
+- ELSA/conversation/directory_intents.py
+- ELSA/test_conversation_reliability.py
+
+هدف‌ها:
+1) رفع تفاوت حروف بزرگ/کوچک مسیرها روی macOS و حفظ نام واقعی پوشه روی دیسک.
+2) جلوگیری از جست‌وجوی سراسری برای نام پوشه‌ای که مسیر والد تأییدشده ندارد.
+3) حفظ رفتار Router قبلی در مواردی که فقط در متن مکالمه قبلی از یک پوشه نام برده شده، اما ابزار واقعاً آن را باز نکرده است.
+
+نصب:
+1) ELSA را کامل ببندید.
+2) از پوشه ELSA-full یک کپی پشتیبان بگیرید.
+3) این ZIP را با مقصد $HOME/Downloads/ELSA-full استخراج کنید.
+4) در Terminal اجرا کنید:
+   cd "$HOME/Downloads/ELSA-full/ELSA"
+   ./.venv/bin/python run_tests.py
+
+انتظار:
+   All 19 test scripts passed.
+
+این اصلاحیه تنظیمات Groq، VPN/Xray، Ollama، دیتابیس و رابط Electron را تغییر نمی‌دهد.
+
+بازگشت:
+در صورت بروز مشکل، فایل ELSA-Reliability-StageA-Fix2-Revert.zip را با همان مقصد استخراج کنید.
+این بسته فقط Fix 2 را برمی‌گرداند و Stage A قبلی را نگه می‌دارد.

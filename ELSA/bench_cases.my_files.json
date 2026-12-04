@@ -1,0 +1,13 @@
+[
+  {"query": "راهنمای نصب و استقرار سرویس روی سرور", "expect": ["DEPLOY"]},
+  {"query": "تنظیمات برنامه و متغیرهای محیطی", "expect": ["CONFIGURATION"]},
+  {"query": "قرارداد رفتار مورد انتظار سیستم", "expect": ["BEHAVIOR_CONTRACT"]},
+  {"query": "قرارداد داده و ساختار پیام‌ها بین بخش‌ها", "expect": ["DATA_CONTRACT"]},
+  {"query": "برنامه بازسازی و تمیزکاری کد", "expect": ["REFACTOR_PLAN"]},
+  {"query": "راهنمای عملیات، مانیتورینگ و رفع مشکل در محیط اجرا", "expect": ["OPERATIONS"]},
+  {"query": "معماری کلی سیستم و اجزای اصلی", "expect": ["ARCHITECTURE"]},
+  {"query": "نصب دستیار صوتی و کلمه بیدارباش", "expect": ["VOICE_SETUP"]},
+  {"query": "how to set up the development environment and run the tests locally", "expect": ["DEVELOPMENT"]},
+  {"query": "how the hybrid keyword and embedding file search works", "expect": ["DEEP_SEARCH"]},
+  {"query": "plan for routing requests through two paths with DeepSeek", "expect": ["dual-path"]}
+]
