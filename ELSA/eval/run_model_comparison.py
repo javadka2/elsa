@@ -57,6 +57,24 @@ def nested_subset(actual: Any, expected: Any) -> bool:
     return actual == expected
 
 
+def redact_private_paths(value: Any) -> Any:
+    """Keep local usernames/home paths out of benchmark reports."""
+    if isinstance(value, dict):
+        cleaned = {}
+        for key, item in value.items():
+            if key in {"path", "source", "destination"} and isinstance(item, str):
+                if item.startswith(("/Users/", "/home/")):
+                    cleaned[key] = "<redacted-user-path>"
+                    continue
+            cleaned[key] = redact_private_paths(item)
+        return cleaned
+    if isinstance(value, list):
+        return [redact_private_paths(item) for item in value]
+    if isinstance(value, str) and value.startswith(("/Users/", "/home/")):
+        return "<redacted-user-path>"
+    return value
+
+
 def check_cases() -> None:
     from tools.registry import TOOLS
 
@@ -331,7 +349,7 @@ def evaluate_router_case(case: dict[str, Any], action: dict[str, Any], elapsed_m
         "id": case["id"],
         "text": case["text"],
         "expected": {"type": expected_type, "tool": expected_tool, "arguments": expected_args},
-        "actual": action,
+        "actual": redact_private_paths(action),
         "checks": checks,
         "passed": all(checks.values()),
         "elapsed_ms": elapsed_ms,
