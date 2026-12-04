@@ -362,7 +362,7 @@ class Router:
 
         folder_or_window_terms = re.compile(
             r"\b(?:folder|directory|path|window|tab|document|desktop|downloads|documents|"
-            r"finder|file|files|project|projects|and|then)\b|"
+            r"file|files|project|projects|and|then)\b|"
             r"(?:پوشه|فولدر|مسیر|پنجره|تب|سند|فایل|پروژه|دسکتاپ|دانلودها)"
         )
         aliases = {
@@ -388,6 +388,7 @@ class Router:
                 if not match:
                     continue
                 app_name = match.group(1).strip(" \t\"'«»؟?!.,،؛:")
+                app_name = re.sub(r"^(?:the|a|an)\s+", "", app_name, flags=re.IGNORECASE)
                 app_name = re.sub(r"\s+(?:app|application)$", "", app_name, flags=re.IGNORECASE).strip()
                 if (
                     not app_name
