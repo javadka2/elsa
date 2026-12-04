@@ -7,6 +7,7 @@ It does not add offline inference, change `ELSA/.env`, or alter the active Groq 
 
 - Router: compare `openai/gpt-oss-20b` against `openai/gpt-oss-120b`.
 - App Agent: compare `openai/gpt-oss-120b` against `qwen/qwen3.8-27b`.
+- Groq currently labels Qwen 3.8 27B as **Preview**; treat it as an experimental candidate, not an assumed production replacement.
 - Chat and Expert remain on the currently configured `openai/gpt-oss-120b` during this evaluation.
 - The app-agent suite uses a fake macOS runner. It never clicks, types, launches, sends, or changes anything on the real Mac.
 - The router suite only asks the Router what it would do. It never executes a selected tool.
@@ -48,7 +49,7 @@ To save a JSON report:
 PYTHONPATH=. python eval/run_model_comparison.py --suite both --limit 8 --output eval/model-comparison-results.json
 ```
 
-Use `--models model-a,model-b` to override the candidate list for a suite. By default, the candidate pairs above are used. A small delay is applied between model calls; the runner also observes rate-limit reset headers when present.
+Use `--models model-a,model-b` to override the candidate list for a suite. By default, the candidate pairs above are used. A small delay is applied between model calls; the runner also observes rate-limit reset headers when present. Router candidates use a 2,048-token output budget and low reasoning effort; App Agent candidates use a 4,096-token output budget and medium reasoning effort. These settings are held constant within each role comparison.
 
 ## Evaluation rules
 
