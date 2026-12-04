@@ -22,6 +22,10 @@ for name in ("httpx", "dotenv"):
             sys.modules[name] = module
 
 from conversation.router import Router
+from tools.specs import requires_confirmation
+
+assert not requires_confirmation("app_action", {"action": "open", "app_name": "Spotify"})
+assert not requires_confirmation("app_action", {"action": "quit", "app_name": "Spotify"})
 
 
 class NeverCallLLM:
