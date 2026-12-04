@@ -201,7 +201,7 @@ class ModelOverride:
             remaining = headers.get("x-ratelimit-remaining-tokens")
             reset = parse_duration(headers.get("x-ratelimit-reset-tokens"))
             try:
-                low_budget = remaining is not None and int(remaining) < 1200
+                low_budget = remaining is not None and int(remaining) < 4000
             except (TypeError, ValueError):
                 low_budget = False
             if low_budget and reset is not None and reset > 0:
