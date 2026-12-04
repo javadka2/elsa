@@ -150,6 +150,12 @@ class Router:
     ) -> dict:
         normalized = routing_text(text).strip().casefold()
 
+        # Clear one-action app commands are executed locally. This avoids
+        # spending a Groq Router call on unambiguous "open/close Spotify" requests.
+        app_command = self._deterministic_app_command(text)
+        if app_command is not None:
+            return app_command
+
         # A few narrow, independently verified system queries remain local.
         # Directory intent itself is deliberately NOT decided by regex here.
         app_request = self._deterministic_app_query(text)
@@ -310,6 +316,93 @@ class Router:
                 continue
         return False
 
+
+    @staticmethod
+    def _deterministic_app_command(text: str) -> dict | None:
+        """Handle a single explicit open/close/hide/activate app command locally.
+
+        This deliberately accepts only a short, one-action command. Compound
+        requests, Finder folder navigation, window/document closing, and
+        explanatory questions stay on their normal semantic route.
+        """
+        t = routing_text(text).strip().casefold()
+        if not t or re.search(
+            r"\b(?:explain|how|why|what|whether|if|when|and|then|also)\b|"
+            r"(?:توضیح|چطور|چرا|چیه|میشه|می شه|اگه|اگر|بعدش|و بعد)",
+            t,
+        ):
+            return None
+
+        action_patterns = (
+            ("open", (
+                r"^(?:hey\s+elsa[, ]*)?(?:please\s+)?(?:open|launch|start)\s+"
+                r"(?:(?:the\s+)?(?:app|application)\s+(?:called|named)\s+|"
+                r"(?:the\s+)?(?:app|application)\s+)?(.+?)$",
+                r"^(?:برنامه|اپلیکیشن|اپ)\s+(.+?)\s+(?:رو|را)\s+(?:باز\s+کن|اجرا\s+کن)$",
+                r"^(.+?)\s+(?:رو|را)\s+(?:باز\s+کن|اجرا\s+کن)$",
+            )),
+            ("quit", (
+                r"^(?:hey\s+elsa[, ]*)?(?:please\s+)?(?:close|quit|exit)\s+"
+                r"(?:(?:the\s+)?(?:app|application)\s+(?:called|named)\s+|"
+                r"(?:the\s+)?(?:app|application)\s+)?(.+?)$",
+                r"^(?:برنامه|اپلیکیشن|اپ)\s+(.+?)\s+(?:رو|را)\s+(?:ببند|خارج\s+شو)$",
+                r"^(.+?)\s+(?:رو|را)\s+(?:ببند|خارج\s+شو)$",
+            )),
+            ("hide", (
+                r"^(?:please\s+)?hide\s+(?:(?:the\s+)?app\s+)?(.+?)$",
+                r"^(?:برنامه|اپلیکیشن|اپ)\s+(.+?)\s+(?:رو|را)\s+مخفی\s+کن$",
+                r"^(.+?)\s+(?:رو|را)\s+مخفی\s+کن$",
+            )),
+            ("activate", (
+                r"^(?:please\s+)?(?:bring|switch)\s+(?:(?:the\s+)?app\s+)?(.+?)\s+(?:to\s+the\s+front|forward)$",
+                r"^(?:برنامه|اپلیکیشن|اپ)\s+(.+?)\s+(?:رو|را)\s+بیار\s+جلو$",
+                r"^(.+?)\s+(?:رو|را)\s+بیار\s+جلو$",
+            )),
+        )
+
+        folder_or_window_terms = re.compile(
+            r"\b(?:folder|directory|path|window|tab|document|desktop|downloads|documents|"
+            r"finder|file|files|project|projects|and|then)\b|"
+            r"(?:پوشه|فولدر|مسیر|پنجره|تب|سند|فایل|پروژه|دسکتاپ|دانلودها)"
+        )
+        aliases = {
+            "spotify": "Spotify",
+            "اسپاتیفای": "Spotify",
+            "iina": "IINA",
+            "ایینا": "IINA",
+            "telegram": "Telegram",
+            "تلگرام": "Telegram",
+            "mail": "Mail",
+            "ایمیل": "Mail",
+            "contacts": "Contacts",
+            "مخاطبین": "Contacts",
+            "finder": "Finder",
+            "فایندر": "Finder",
+            "safari": "Safari",
+            "سافاری": "Safari",
+        }
+
+        for action, patterns in action_patterns:
+            for pattern in patterns:
+                match = re.fullmatch(pattern, t, flags=re.IGNORECASE)
+                if not match:
+                    continue
+                app_name = match.group(1).strip(" \t\"'«»؟?!.,،؛:")
+                app_name = re.sub(r"\s+(?:app|application)$", "", app_name, flags=re.IGNORECASE).strip()
+                if (
+                    not app_name
+                    or len(app_name) > 55
+                    or folder_or_window_terms.search(app_name)
+                    or app_name in {"all", "everything", "همه", "همه برنامه ها"}
+                ):
+                    return None
+                canonical = aliases.get(app_name.casefold(), app_name)
+                return {
+                    "type": "tool",
+                    "tool": "app_action",
+                    "arguments": {"action": action, "app_name": canonical},
+                }
+        return None
 
     @staticmethod
     def _deterministic_app_query(text: str) -> dict | None:
