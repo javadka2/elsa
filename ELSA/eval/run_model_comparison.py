@@ -445,7 +445,7 @@ async def run_router_suite(models: list[str], limit: int, delay: float) -> list[
             "suite": "router",
             "model": model,
             "results": model_results,
-            "summary": summarize_model(model_results, provider.http_records, llm.calls),
+            "summary": summarize_model(model_results, provider.http_records, llm.calls, llm.rate_limit_wait_ms),
         })
         await provider.close()
     return reports
@@ -504,7 +504,7 @@ async def run_app_agent_suite(models: list[str], limit: int, delay: float) -> li
         app_agent.execute = original_execute
 
 
-def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, Any]], model_calls: int) -> dict[str, Any]:
+def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, Any]], model_calls: int, rate_limit_wait_ms: float = 0.0) -> dict[str, Any]:
     usages = [item.get("usage", {}) for item in http_records]
     def total(field: str) -> int:
         return sum(int(usage.get(field, 0) or 0) for usage in usages)
@@ -521,6 +521,8 @@ def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, 
         "passed": passed,
         "accuracy_percent": round(100 * passed / len(scored), 1) if scored else None,
         "logical_model_calls": model_calls,
+        "rate_limit_wait_ms": round(rate_limit_wait_ms, 1),
+        "avg_case_elapsed_ms": round(sum(float(item.get("elapsed_ms", 0)) for item in results) / len(results), 1) if results else None,
         "http_requests_including_retries": len(http_records),
         "input_tokens": total("prompt_tokens"),
         "output_tokens": total("completion_tokens"),
