@@ -394,7 +394,7 @@ class Router:
                     not app_name
                     or len(app_name) > 55
                     or folder_or_window_terms.search(app_name)
-                    or app_name in {"all", "everything", "همه", "همه برنامه ها"}
+                    or app_name in {"all", "all apps", "all applications", "all programs", "everything", "همه", "همه برنامه ها", "همه برنامه ها رو"}
                 ):
                     return None
                 canonical = aliases.get(app_name.casefold(), app_name)
