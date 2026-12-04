@@ -42,6 +42,13 @@ PYTHONPATH=. python eval/run_model_comparison.py --suite app-agent --limit 5
 PYTHONPATH=. python eval/run_model_comparison.py --suite both --limit 8
 ```
 
+For a single targeted regression case (without paying for earlier cases in the file), use `--case-id`:
+
+```bash
+PYTHONPATH=. python eval/run_model_comparison.py --suite router --case-id quit-spotify-en --models openai/gpt-oss-20b
+PYTHONPATH=. python eval/run_model_comparison.py --suite app-agent --case-id spotify-play-specific --models qwen/qwen3.8-27b
+```
+
 The first run is deliberately small. Increase `--limit` only after reviewing its request/token usage. Full case counts are 26 Router cases and 12 App Agent cases. Router wake-up coverage includes close/quit requests. The runner schedules TPM waits before the next request, reports those waits separately, and does not sleep after the final case:
 
 ```bash
