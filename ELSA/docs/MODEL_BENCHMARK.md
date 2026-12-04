@@ -29,7 +29,7 @@ It does not add offline inference, change `ELSA/.env`, or alter the active Groq 
 - Whether the planner explicitly finishes (`done`), gives up, reaches the step limit, or pauses for required user confirmation.
 - Number of model calls, latency, token usage, and rate-limit headers.
 
-App-agent scores are planning scores only. The fake runner simulates a small, stateful Spotify workflow and synthetic observations for other apps; it never proves that Spotify, IINA, Telegram, Mail, Contacts, or Finder works on the user's actual macOS installation. A plan that reaches the step limit is a failure even if its trace contains the requested song or recipient. Provider errors (invalid JSON, rate limits, connection errors) are reported separately and excluded from the model-quality accuracy denominator.
+App-agent scores are planning scores only. The fake runner simulates a small, stateful Spotify workflow and synthetic observations for other apps; it never proves that Spotify, IINA, Telegram, Mail, Contacts, or Finder works on the user's actual macOS installation. A plan that reaches the step limit is a failure even if its trace contains the requested song or recipient. Spotify playback cases additionally require the requested synthetic track (and artist if specified), active playback, and a read-back of the player state. The `--check` command exercises the simulated search, click, read-back and scoring regression without calling Groq. This fixture is not a validated Spotify or IINA scripting dictionary; it cannot establish that the generated scripts work on macOS. Provider errors (invalid JSON, rate limits, connection errors) are reported separately and excluded from the model-quality accuracy denominator.
 
 ## Run
 
