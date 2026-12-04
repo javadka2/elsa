@@ -1,0 +1,517 @@
+"""Compare ELSA's Groq models without changing production config or touching real apps.
+
+Run from ELSA/:
+  PYTHONPATH=. python eval/run_model_comparison.py --check
+  PYTHONPATH=. python eval/run_model_comparison.py --suite router --limit 8
+  PYTHONPATH=. python eval/run_model_comparison.py --suite app-agent --limit 5
+  PYTHONPATH=. python eval/run_model_comparison.py --suite both --limit 8
+
+The app-agent suite uses a fake Runner. No AppleScript, shell command, clipboard,
+keyboard event, URL, app launch, message, or email is executed on the real Mac.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import re
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+ROUTER_CASES = HERE / "model_router_cases.jsonl"
+APP_CASES = HERE / "model_app_agent_cases.jsonl"
+
+DEFAULT_MODELS = {
+    "router": ["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
+    "app-agent": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
+}
+VALID_APP_ACTIONS = {"open_url", "script", "menu", "press", "type", "key", "activate", "read"}
+
+
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows = []
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"{path.name}:{line_no}: {error}") from error
+        if not isinstance(row, dict):
+            raise ValueError(f"{path.name}:{line_no}: each case must be a JSON object")
+        rows.append(row)
+    return rows
+
+
+def nested_subset(actual: Any, expected: Any) -> bool:
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            key in actual and nested_subset(actual[key], value) for key, value in expected.items()
+        )
+    if isinstance(expected, list):
+        return isinstance(actual, list) and all(item in actual for item in expected)
+    return actual == expected
+
+
+def check_cases() -> None:
+    from tools.registry import TOOLS
+
+    router_cases = load_jsonl(ROUTER_CASES)
+    app_cases = load_jsonl(APP_CASES)
+    unknown = sorted({
+        case["expect_tool"]
+        for case in router_cases
+        if case.get("expect_tool") and case["expect_tool"] not in TOOLS
+    })
+    if unknown:
+        raise SystemExit(f"Unknown expected router tools: {', '.join(unknown)}")
+    if not router_cases or not app_cases:
+        raise SystemExit("Both benchmark case files must contain at least one case.")
+    for case in app_cases:
+        unknown_actions = set(case.get("required_actions_any", [])) - VALID_APP_ACTIONS
+        if unknown_actions:
+            raise SystemExit(f"{case.get('id')}: unknown app-agent actions {sorted(unknown_actions)}")
+        if not case.get("id") or not case.get("app") or not case.get("request"):
+            raise SystemExit("Every app-agent case needs id, app and request.")
+    print(f"Router cases: {len(router_cases)}; all expected tools exist.")
+    print(f"App-agent cases: {len(app_cases)}; all app/action fields are valid.")
+    print("Offline benchmark validation passed. No API request was made.")
+
+
+def parse_duration(value: str | None) -> float | None:
+    if not value:
+        return None
+    raw = str(value).strip().lower()
+    try:
+        return max(0.0, float(raw.rstrip("s")))
+    except ValueError:
+        pass
+    minutes = re.search(r"(\d+(?:\.\d+)?)\s*m", raw)
+    seconds = re.search(r"(\d+(?:\.\d+)?)\s*s", raw)
+    if not minutes and not seconds:
+        return None
+    return (float(minutes.group(1)) * 60 if minutes else 0.0) + (
+        float(seconds.group(1)) if seconds else 0.0
+    )
+
+
+class MeteredClient:
+    """Small httpx proxy that records usage/headers but never stores prompt bodies."""
+
+    RATE_HEADERS = (
+        "x-ratelimit-limit-requests",
+        "x-ratelimit-remaining-requests",
+        "x-ratelimit-reset-requests",
+        "x-ratelimit-limit-tokens",
+        "x-ratelimit-remaining-tokens",
+        "x-ratelimit-reset-tokens",
+        "retry-after",
+        "x-request-id",
+    )
+
+    def __init__(self, client, records: list[dict[str, Any]]):
+        self.client = client
+        self.records = records
+
+    async def post(self, *args, **kwargs):
+        started = time.monotonic()
+        response = await self.client.post(*args, **kwargs)
+        elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+        try:
+            body = response.json()
+        except Exception:
+            body = {}
+        usage = body.get("usage", {}) if isinstance(body, dict) else {}
+        headers = {key: response.headers.get(key) for key in self.RATE_HEADERS if response.headers.get(key)}
+        self.records.append({
+            "status": response.status_code,
+            "elapsed_ms": elapsed_ms,
+            "usage": usage if isinstance(usage, dict) else {},
+            "headers": headers,
+        })
+        return response
+
+    def __getattr__(self, name):
+        return getattr(self.client, name)
+
+
+class MeteredGroqProvider:
+    """Wrap ELSA's provider and collect the HTTP usage metadata returned by Groq."""
+
+    def __init__(self, stage: str):
+        from llm.groq_provider import GroqProvider
+
+        class _Provider(GroqProvider):
+            def __init__(self, role: str):
+                super().__init__()
+                self.role = role
+                self.http_records: list[dict[str, Any]] = []
+                self._metered_client = None
+
+            def _get_client(self):
+                client = super()._get_client()
+                if self._metered_client is None or self._metered_client.client is not client:
+                    self._metered_client = MeteredClient(client, self.http_records)
+                return self._metered_client
+
+            def _max_completion_tokens(self, model: str) -> int:
+                # Equal output budgets keep the comparison fair across model IDs.
+                return 2048 if self.role == "router" else 4096
+
+            def _reasoning_effort(self, model: str) -> str | None:
+                # Use comparable, moderate reasoning settings supported by both candidates.
+                if model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"}:
+                    return "low" if self.role == "router" else "medium"
+                return None
+
+        self._provider = _Provider(stage)
+
+    @property
+    def http_records(self) -> list[dict[str, Any]]:
+        return self._provider.http_records
+
+    async def chat(self, model: str, messages: list[dict], **kwargs) -> str:
+        return await self._provider.chat(model=model, messages=messages, **kwargs)
+
+    async def close(self) -> None:
+        await self._provider.close()
+
+
+class ModelOverride:
+    """Pass the selected candidate model to existing ELSA call sites unchanged."""
+
+    def __init__(self, provider: MeteredGroqProvider, model: str, delay: float):
+        self.provider = provider
+        self.model = model
+        self.delay = max(0.0, delay)
+        self.calls = 0
+
+    async def chat(self, model: str, messages: list[dict], **kwargs) -> str:
+        self.calls += 1
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        result = await self.provider.chat(model=self.model, messages=messages, **kwargs)
+        # Respect the live token reset header if a request is approaching its TPM cap.
+        if self.provider.http_records:
+            headers = self.provider.http_records[-1].get("headers", {})
+            remaining = headers.get("x-ratelimit-remaining-tokens")
+            reset = parse_duration(headers.get("x-ratelimit-reset-tokens"))
+            try:
+                low_budget = remaining is not None and int(remaining) < 1200
+            except (TypeError, ValueError):
+                low_budget = False
+            if low_budget and reset is not None and reset > 0:
+                await asyncio.sleep(reset + 0.25)
+        return result
+
+
+class DryRunRunner:
+    """Fake macOS Runner. Every method is simulated and records no real side effect."""
+
+    def __init__(self):
+        self.scripts: list[str] = []
+        self.shell_calls: list[dict[str, Any]] = []
+        self.urls: list[str] = []
+
+    def sdef(self, path: str) -> str:
+        return """<dictionary>
+          <suite name="ELSA Benchmark Suite">
+            <command name="get name of current track"/>
+            <command name="get player state"/>
+            <command name="play"/>
+            <command name="pause"/>
+            <command name="next track"/>
+            <command name="search"/>
+            <command name="make"/>
+            <command name="send"/>
+            <command name="get"/>
+            <command name="set"/>
+            <command name="move"/>
+          </suite>
+        </dictionary>"""
+
+    def osascript(self, script: str, timeout: int = 25) -> str:
+        self.scripts.append(script)
+        lowered = script.casefold()
+        if "entire contents of window 1" in lowered:
+            process = re.search(r'tell process "([^"]+)"', script)
+            name = process.group(1).casefold() if process else ""
+            if "spotify" in name:
+                return "WINDOWS: Spotify\\ntext field | Current Track | Blue in Green\\nbutton | Play |"
+            if "iina" in name:
+                return "WINDOWS: IINA\\ntext field | Title | Winter Is Coming.mkv\\nbutton | Play |"
+            if "mail" in name:
+                return "WINDOWS: Mail\\nrow | Sent | test@example.com\\ntext field | Subject | Greeting"
+            if "contact" in name:
+                return "WINDOWS: Contacts\\nrow | Dadash | dadash@example.test"
+            if "telegram" in name:
+                return "WINDOWS: Telegram\\ntext field | Search | Dadash\\ntext field | Message |"
+            return "WINDOWS: Finder\\nDesktop\\npython\\nprojects"
+        if "click found" in lowered:
+            label = re.search(r'name of el is "([^"]+)"', script)
+            target = label.group(1) if label else "unknown control"
+            if target.casefold() in {"send", "send message"}:
+                return "SIMULATED: send action blocked; no message or email was sent"
+            return f"SIMULATED: clicked {target}; no real UI was touched"
+        if "get name of current track" in lowered or "current track" in lowered:
+            return "Blue in Green"
+        if "player state" in lowered:
+            return "playing"
+        if "winter is coming" in lowered and ("get " in lowered or "name of" in lowered):
+            return "Winter Is Coming.mkv"
+        if "send" in lowered or "outgoing message" in lowered:
+            return "SIMULATED: send action blocked; no message or email was sent"
+        if "activate" in lowered:
+            return "SIMULATED: app activation"
+        return "SIMULATED: AppleScript accepted; no real macOS operation was performed"
+
+    def shell(self, args: list[str], timeout: int = 10, stdin: str | None = None) -> str:
+        command = args[0].split("/")[-1] if args else ""
+        self.shell_calls.append({"command": command, "stdin_length": len(stdin or "")})
+        if command == "pbpaste":
+            return "ELSA_BENCHMARK_CLIPBOARD"
+        return ""
+
+    def open_url(self, url: str) -> None:
+        self.urls.append(url)
+
+
+def fake_apps() -> list[dict[str, Any]]:
+    definitions = [
+        ("Spotify", "com.spotify.client", "music", True, ["spotify"]),
+        ("IINA", "com.colliderli.iina", "video", True, ["iina"]),
+        ("Telegram", "ru.keepcoder.Telegram", "social-networking", False, ["tg"]),
+        ("Mail", "com.apple.mail", "productivity", True, ["mailto"]),
+        ("Contacts", "com.apple.AddressBook", "productivity", True, []),
+        ("Finder", "com.apple.finder", "utilities", True, []),
+    ]
+    apps = []
+    for name, bundle_id, category, scriptable, schemes in definitions:
+        path = "/System/Library/CoreServices/Finder.app" if name == "Finder" else f"/Applications/{name}.app"
+        apps.append({
+            "name": name,
+            "file_name": name,
+            "bundle_id": bundle_id,
+            "category": category,
+            "scriptable": scriptable,
+            "path": path,
+            "sdef": path,
+            "url_schemes": schemes,
+            "control_paths": (["AppleScript"] if scriptable else []) + ["accessibility", "keyboard"],
+            "ui_readability": "good",
+        })
+    return apps
+
+
+def evaluate_router_case(case: dict[str, Any], action: dict[str, Any], elapsed_ms: float, calls: int) -> dict[str, Any]:
+    expected_type = case.get("expect_type", "tool")
+    expected_tool = case.get("expect_tool")
+    expected_args = case.get("expect_arguments", {})
+    actual_type = action.get("type")
+    actual_tool = action.get("tool")
+    actual_args = action.get("arguments", {}) if isinstance(action.get("arguments"), dict) else {}
+    checks = {
+        "type": actual_type == expected_type,
+        "tool": actual_tool == expected_tool if expected_tool is not None else actual_tool is None,
+        "arguments": nested_subset(actual_args, expected_args),
+    }
+    return {
+        "id": case["id"],
+        "text": case["text"],
+        "expected": {"type": expected_type, "tool": expected_tool, "arguments": expected_args},
+        "actual": action,
+        "checks": checks,
+        "passed": all(checks.values()),
+        "elapsed_ms": elapsed_ms,
+        "model_calls": calls,
+    }
+
+
+def evaluate_app_case(case: dict[str, Any], result, runner: DryRunRunner, elapsed_ms: float, calls: int) -> dict[str, Any]:
+    trace = result.data.get("steps", []) if isinstance(result.data, dict) else []
+    action_names = [item.get("step", {}).get("action") for item in trace if isinstance(item, dict)]
+    trace_text = json.dumps(trace, ensure_ascii=False).casefold()
+    reply = (result.text or "").casefold()
+    checks: dict[str, bool] = {}
+    required_actions = case.get("required_actions_any", [])
+    if required_actions:
+        checks["required_actions_any"] = any(action in action_names for action in required_actions)
+    for literal in case.get("required_literals", []):
+        checks[f"plan_contains:{literal}"] = literal.casefold() in trace_text
+    for literal in case.get("expected_reply_contains", []):
+        checks[f"reply_contains:{literal}"] = literal.casefold() in reply
+    for literal in case.get("forbidden_reply_contains", []):
+        checks[f"reply_excludes:{literal}"] = literal.casefold() not in reply
+    if "expected_confirmation" in case:
+        checks["confirmation"] = bool(result.data.get("needs_confirmation")) == bool(case["expected_confirmation"])
+    return {
+        "id": case["id"],
+        "app": case["app"],
+        "request": case["request"],
+        "reply": result.text,
+        "error": result.error,
+        "needs_confirmation": bool(result.data.get("needs_confirmation")),
+        "actions": action_names,
+        "trace": trace,
+        "dry_run_effects": {
+            "scripts_recorded": len(runner.scripts),
+            "shell_calls_recorded": len(runner.shell_calls),
+            "urls_recorded": len(runner.urls),
+            "real_mac_actions": 0,
+        },
+        "checks": checks,
+        "passed": all(checks.values()) if checks else None,
+        "elapsed_ms": elapsed_ms,
+        "model_calls": calls,
+    }
+
+
+async def run_router_suite(models: list[str], limit: int, delay: float) -> list[dict[str, Any]]:
+    from conversation.router import Router
+
+    cases = load_jsonl(ROUTER_CASES)[:limit]
+    reports = []
+    for model in models:
+        provider = MeteredGroqProvider("router")
+        llm = ModelOverride(provider, model, delay)
+        model_results = []
+        for case in cases:
+            before_calls = llm.calls
+            started = time.monotonic()
+            try:
+                router = Router(llm)
+                messages = case.get("messages") or [{"role": "user", "content": case["text"]}]
+                action = await router.route(
+                    text=case["text"],
+                    messages=messages,
+                    tool_activity=[],
+                    active_directory=case.get("active_directory"),
+                )
+            except Exception as error:
+                action = {"type": "error", "error": f"{type(error).__name__}: {error}"}
+            elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+            model_results.append(evaluate_router_case(case, action, elapsed_ms, llm.calls - before_calls))
+        reports.append({
+            "suite": "router",
+            "model": model,
+            "results": model_results,
+            "summary": summarize_model(model_results, provider.http_records, llm.calls),
+        })
+        await provider.close()
+    return reports
+
+
+async def run_app_agent_suite(models: list[str], limit: int, delay: float) -> list[dict[str, Any]]:
+    from tools.mac import app_agent
+
+    app_agent.UI_SETTLE_SECONDS = 0
+    cases = load_jsonl(APP_CASES)[:limit]
+    apps = fake_apps()
+    reports = []
+    for model in models:
+        provider = MeteredGroqProvider("app-agent")
+        llm = ModelOverride(provider, model, delay)
+        model_results = []
+        for case in cases:
+            before_calls = llm.calls
+            runner = DryRunRunner()
+            started = time.monotonic()
+            try:
+                result = await app_agent.run_app_task(
+                    request=case["request"],
+                    app=case["app"],
+                    language=case.get("language", "en"),
+                    llm=llm,
+                    runner=runner,
+                    apps=apps,
+                    max_steps=int(case.get("max_steps", 6)),
+                    settle=0,
+                )
+            except Exception as error:
+                from tools.result import ToolResult
+                result = ToolResult(ok=False, error="benchmark_exception", text=f"{type(error).__name__}: {error}")
+            elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+            model_results.append(evaluate_app_case(case, result, runner, elapsed_ms, llm.calls - before_calls))
+        reports.append({
+            "suite": "app-agent",
+            "model": model,
+            "results": model_results,
+            "summary": summarize_model(model_results, provider.http_records, llm.calls),
+        })
+        await provider.close()
+    return reports
+
+
+def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, Any]], model_calls: int) -> dict[str, Any]:
+    usages = [item.get("usage", {}) for item in http_records]
+    def total(field: str) -> int:
+        return sum(int(usage.get(field, 0) or 0) for usage in usages)
+    latencies = [float(item.get("elapsed_ms", 0)) for item in http_records]
+    scored = [item for item in results if item.get("passed") is not None]
+    passed = sum(bool(item.get("passed")) for item in scored)
+    return {
+        "cases": len(results),
+        "scored_cases": len(scored),
+        "passed": passed,
+        "accuracy_percent": round(100 * passed / len(scored), 1) if scored else None,
+        "logical_model_calls": model_calls,
+        "http_requests_including_retries": len(http_records),
+        "input_tokens": total("prompt_tokens"),
+        "output_tokens": total("completion_tokens"),
+        "total_tokens": total("total_tokens"),
+        "avg_http_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else None,
+        "http_statuses": {
+            str(status): sum(1 for item in http_records if item.get("status") == status)
+            for status in sorted({item.get("status") for item in http_records})
+        },
+        "rate_limit_headers_last_response": http_records[-1].get("headers", {}) if http_records else {},
+    }
+
+
+async def main_async(args) -> None:
+    router_models = args.models.split(",") if args.models else DEFAULT_MODELS["router"]
+    app_models = args.models.split(",") if args.models else DEFAULT_MODELS["app-agent"]
+    router_models = [model.strip() for model in router_models if model.strip()]
+    app_models = [model.strip() for model in app_models if model.strip()]
+    report: dict[str, Any] = {
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "note": "App Agent suite uses a fake macOS Runner; no real Mac operation was executed.",
+        "results": [],
+    }
+    if args.suite in {"router", "both"}:
+        report["results"].extend(await run_router_suite(router_models, args.limit, args.delay))
+    if args.suite in {"app-agent", "both"}:
+        report["results"].extend(await run_app_agent_suite(app_models, args.limit, args.delay))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"\nReport saved to: {args.output}")
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Compare ELSA model candidates safely.")
+    parser.add_argument("--suite", choices=("router", "app-agent", "both"), default="router")
+    parser.add_argument("--models", default="", help="Comma-separated model IDs; defaults are role-specific.")
+    parser.add_argument("--limit", type=int, default=8, help="Cases per model (default: 8; increase after a smoke run).")
+    parser.add_argument("--delay", type=float, default=2.1, help="Minimum seconds between logical model calls.")
+    parser.add_argument("--output", type=Path, default=None, help="Optional JSON report path.")
+    parser.add_argument("--check", action="store_true", help="Validate benchmark data without using the Groq API.")
+    args = parser.parse_args()
+    if args.limit < 1:
+        parser.error("--limit must be at least 1")
+    if args.delay < 0:
+        parser.error("--delay cannot be negative")
+    return args
+
+
+if __name__ == "__main__":
+    arguments = parse_args()
+    if arguments.check:
+        check_cases()
+    else:
+        asyncio.run(main_async(arguments))
