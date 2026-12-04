@@ -207,19 +207,30 @@ class ModelOverride:
         self.model = model
         self.delay = max(0.0, delay)
         self.calls = 0
+        self.not_before = 0.0
+        self.rate_limit_wait_ms = 0.0
 
     async def chat(self, model: str, messages: list[dict], **kwargs) -> str:
-        self.calls += 1
-        if self.delay:
+        # Wait BEFORE the next request, not after the current one. This avoids
+        # wasting a full TPM reset wait after the final case in a suite.
+        now = time.monotonic()
+        wait = max(0.0, self.not_before - now)
+        if wait:
+            self.rate_limit_wait_ms += wait * 1000
+            await asyncio.sleep(wait)
+        if self.calls and self.delay:
             await asyncio.sleep(self.delay)
+        self.calls += 1
         try:
             result = await self.provider.chat(model=self.model, messages=messages, **kwargs)
         except Exception as error:
             retry_after = getattr(error, "retry_after_seconds", None)
             if retry_after is not None and float(retry_after) > 0:
-                await asyncio.sleep(float(retry_after) + 0.3)
+                self.not_before = max(
+                    self.not_before, time.monotonic() + float(retry_after) + 0.3
+                )
             raise
-        # Respect the live token reset header if a request is approaching its TPM cap.
+        # Schedule the next request around Groq's live TPM reset header.
         if self.provider.http_records:
             headers = self.provider.http_records[-1].get("headers", {})
             remaining = headers.get("x-ratelimit-remaining-tokens")
@@ -229,7 +240,9 @@ class ModelOverride:
             except (TypeError, ValueError):
                 low_budget = False
             if low_budget and reset is not None and reset > 0:
-                await asyncio.sleep(reset + 0.25)
+                self.not_before = max(
+                    self.not_before, time.monotonic() + reset + 0.25
+                )
         return result
 
 
