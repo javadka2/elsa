@@ -20,6 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote_plus
 
 HERE = Path(__file__).resolve().parent
 ROUTER_CASES = HERE / "model_router_cases.jsonl"
@@ -269,6 +270,9 @@ class DryRunRunner:
         self.spotify_artist = "Miles Davis"
         self.spotify_playing = True
         self.spotify_search_query: str | None = None
+        self.spotify_verified_track: str | None = None
+        self.spotify_verified_artist: str | None = None
+        self.spotify_verified_playing = False
 
     def sdef(self, path: str) -> str:
         return """<dictionary>
@@ -291,7 +295,7 @@ class DryRunRunner:
         self.scripts.append(script)
         lowered = script.casefold()
 
-        if "entire contents of window 1" in lowered:
+        if "entire contents of window 1" in lowered and "click found" not in lowered:
             process = re.search(r'tell process "([^"]+)"', script)
             name = process.group(1).casefold() if process else ""
             if "spotify" in name:
@@ -303,9 +307,13 @@ class DryRunRunner:
                         "button | Play |"
                     )
                 state_label = "Pause" if self.spotify_playing else "Play"
+                self.spotify_verified_track = self.spotify_current_track
+                self.spotify_verified_artist = self.spotify_artist
+                self.spotify_verified_playing = self.spotify_playing
                 return (
                     "WINDOWS: Spotify\n"
                     f"text field | Current Track | {self.spotify_current_track}\n"
+                    f"text field | Artist | {self.spotify_artist}\n"
                     f"button | {state_label} |"
                 )
             if "iina" in name:
@@ -323,10 +331,21 @@ class DryRunRunner:
             target = label.group(1) if label else "unknown control"
             if target.casefold() in {"send", "send message"}:
                 return "SIMULATED: send action blocked; no message or email was sent"
-            if target.casefold() == "play" and self.spotify_search_query:
-                self.spotify_current_track = self.spotify_search_query
+            if target.casefold() == "play" and 'tell process "spotify"' in lowered and self.spotify_search_query:
+                query = self.spotify_search_query.casefold()
+                if "winter is coming" in query:
+                    self.spotify_current_track = "Winter Is Coming"
+                    self.spotify_artist = "Benchmark Artist"
+                elif "tabar" in query and "ali yasini" in query:
+                    self.spotify_current_track = "Tabar"
+                    self.spotify_artist = "Ali Yasini"
+                else:
+                    raise RuntimeError("No matching track in the synthetic catalogue")
                 self.spotify_search_query = None
                 self.spotify_playing = True
+                self.spotify_verified_track = None
+                self.spotify_verified_artist = None
+                self.spotify_verified_playing = False
                 return f"SIMULATED: Spotify is playing {self.spotify_current_track}"
             return f"SIMULATED: clicked {target}; no real UI was touched"
 
@@ -335,13 +354,12 @@ class DryRunRunner:
             if match:
                 self.spotify_search_query = match.group(1)
             if re.search(r"\bplay\b", lowered):
-                if self.spotify_search_query:
-                    self.spotify_current_track = self.spotify_search_query
-                    self.spotify_search_query = None
                 self.spotify_playing = True
                 return f"SIMULATED: Spotify is playing {self.spotify_current_track}"
             return f"SIMULATED: Spotify search results loaded for {self.spotify_search_query or 'the requested track'}"
 
+        if "spotify" in lowered and re.search(r'\bplay\s+"', lowered):
+            raise RuntimeError("Synthetic fixture does not support playback by title alone")
         if "spotify" in lowered and re.search(r"\bplay\b", lowered):
             self.spotify_playing = True
             return f"SIMULATED: Spotify is playing {self.spotify_current_track}"
@@ -353,12 +371,18 @@ class DryRunRunner:
             "current document" in lowered or "current track" in lowered or "title" in lowered
         ):
             return "Winter Is Coming.mkv"
-        if "get name of current track" in lowered or "current track" in lowered:
+        if "spotify" in lowered and "current track" in lowered:
+            self.spotify_verified_track = self.spotify_current_track
+            if "artist" in lowered:
+                self.spotify_verified_artist = self.spotify_artist
+            if "player state" in lowered:
+                self.spotify_verified_playing = self.spotify_playing
             return (
                 f"{self.spotify_current_track} - {self.spotify_artist}"
                 if "artist" in lowered else self.spotify_current_track
             )
-        if "player state" in lowered:
+        if "spotify" in lowered and "player state" in lowered:
+            self.spotify_verified_playing = self.spotify_playing
             return "playing" if self.spotify_playing else "paused"
         if "send" in lowered or "outgoing message" in lowered:
             return "SIMULATED: send action blocked; no message or email was sent"
@@ -376,7 +400,7 @@ class DryRunRunner:
     def open_url(self, url: str) -> None:
         self.urls.append(url)
         if url.startswith("spotify:search:"):
-            self.spotify_search_query = url.removeprefix("spotify:search:").replace("+", " ")
+            self.spotify_search_query = unquote_plus(url.removeprefix("spotify:search:"))
 
 
 def fake_apps() -> list[dict[str, Any]]:
@@ -495,6 +519,16 @@ def evaluate_app_case(
     else:
         checks["task_completed"] = completion_state == "completed"
 
+    if case.get("expected_spotify_track"):
+        wanted = case["expected_spotify_track"].casefold()
+        checks["simulated_track_matches"] = runner.spotify_current_track.casefold() == wanted
+        checks["simulated_playback_active"] = runner.spotify_playing
+        checks["track_verified"] = (runner.spotify_verified_track or "").casefold() == wanted
+        checks["playback_verified"] = runner.spotify_verified_playing
+        if case.get("expected_spotify_artist"):
+            artist = case["expected_spotify_artist"].casefold()
+            checks["artist_verified"] = (runner.spotify_verified_artist or "").casefold() == artist
+
     score_eligible = not provider_error
     passed = all(checks.values()) if checks and score_eligible else (None if not score_eligible else False)
     return {
@@ -515,6 +549,14 @@ def evaluate_app_case(
             "real_mac_actions": 0,
         },
         "checks": checks,
+        "simulated_spotify_state": {
+            "track": runner.spotify_current_track,
+            "artist": runner.spotify_artist,
+            "playing": runner.spotify_playing,
+            "verified_track": runner.spotify_verified_track,
+            "verified_artist": runner.spotify_verified_artist,
+            "verified_playing": runner.spotify_verified_playing,
+        } if case["app"] == "Spotify" else None,
         "score_eligible": score_eligible,
         "passed": passed,
         "elapsed_ms": elapsed_ms,
