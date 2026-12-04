@@ -41,7 +41,14 @@ PYTHONPATH=. python eval/run_model_comparison.py --suite app-agent --limit 5
 PYTHONPATH=. python eval/run_model_comparison.py --suite both --limit 8
 ```
 
-The first run is deliberately small. Increase `--limit` only after reviewing its request/token usage. The script reads the existing Groq key through ELSA's normal credential helper (macOS Keychain or the development environment); never put an API key in the command line or benchmark files.
+The first run is deliberately small. Increase `--limit` only after reviewing its request/token usage. Full case counts are 26 Router cases and 12 App Agent cases:
+
+```bash
+PYTHONPATH=. python eval/run_model_comparison.py --suite router --limit 26 --output eval/router-smoke.json
+PYTHONPATH=. python eval/run_model_comparison.py --suite app-agent --limit 12 --output eval/app-agent-smoke.json
+```
+
+The script reads the existing Groq key through ELSA's normal credential helper (macOS Keychain or the development environment); never put an API key in the command line or benchmark files.
 
 To save a JSON report:
 
