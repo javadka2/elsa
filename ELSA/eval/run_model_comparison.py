@@ -247,7 +247,7 @@ class DryRunRunner:
             if "mail" in name:
                 return "WINDOWS: Mail\nrow | Sent | test@example.com\ntext field | Subject | Greeting"
             if "contact" in name:
-                return "WINDOWS: Contacts\nrow | Dadash | dadash@example.test"
+                return "WINDOWS: Contacts\nrow | Dadash | +1 555 0100 | dadash@example.test"
             if "telegram" in name:
                 return "WINDOWS: Telegram\ntext field | Search | Dadash\ntext field | Message |"
             return "WINDOWS: Finder\nDesktop\npython\nprojects"
@@ -257,6 +257,8 @@ class DryRunRunner:
             if target.casefold() in {"send", "send message"}:
                 return "SIMULATED: send action blocked; no message or email was sent"
             return f"SIMULATED: clicked {target}; no real UI was touched"
+        if "iina" in lowered and ("current document" in lowered or "current track" in lowered or "title" in lowered):
+            return "Winter Is Coming.mkv"
         if "get name of current track" in lowered or "current track" in lowered:
             return "Blue in Green"
         if "player state" in lowered:
