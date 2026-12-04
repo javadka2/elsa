@@ -21,6 +21,8 @@ It does not add offline inference, change `ELSA/.env`, or alter the active Groq 
 - Number of model calls and end-to-end latency.
 - HTTP status, token usage, and rate-limit headers when Groq returns them.
 
+Simple, explicit one-action app commands (open, quit, hide, bring to front) are now routed deterministically and do not call Groq. Router reports label each case with `routing_source`; `accuracy_percent` measures only model-routed cases, while `overall_accuracy_percent` includes deterministic cases. This prevents a local fast-path pass from being credited to a candidate model.
+
 ### App Agent
 - Planned action types and step count.
 - Whether required user-provided details survive into the plan.
