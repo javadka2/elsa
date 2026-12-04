@@ -370,7 +370,14 @@ def evaluate_router_case(case: dict[str, Any], action: dict[str, Any], elapsed_m
     }
 
 
-def evaluate_app_case(case: dict[str, Any], result, runner: DryRunRunner, elapsed_ms: float, calls: int) -> dict[str, Any]:
+def evaluate_app_case(
+    case: dict[str, Any],
+    result,
+    runner: DryRunRunner,
+    elapsed_ms: float,
+    calls: int,
+    planner_actions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     data = result.data if isinstance(result.data, dict) else {}
     trace = list(data.get("steps", []) or [])
     pending = (
@@ -379,9 +386,38 @@ def evaluate_app_case(case: dict[str, Any], result, runner: DryRunRunner, elapse
     )
     if isinstance(pending, dict):
         trace.append({"step": pending, "observation": "PENDING_CONFIRMATION: not executed in dry-run"})
+    planner_actions = planner_actions or []
+    final_action = planner_actions[-1].get("action") if planner_actions else None
     action_names = [item.get("step", {}).get("action") for item in trace if isinstance(item, dict)]
     trace_text = json.dumps(trace, ensure_ascii=False).casefold()
-    reply = (result.text or "").casefold()
+    reply_text = result.text or ""
+    reply = reply_text.casefold()
+
+    provider_error_names = (
+        "GroqConnectionError", "GroqInvalidJSONError", "GroqRateLimitError",
+        "GroqAuthenticationError", "GroqQuotaError", "GroqContextLengthError", "GroqAPIError",
+    )
+    provider_error = any(name.casefold() in reply.casefold() for name in provider_error_names)
+    needs_confirmation = bool(data.get("needs_confirmation"))
+    max_steps = (
+        "reached the limit of" in reply
+        or "به سقف" in reply
+    )
+    if provider_error:
+        completion_state = "provider_error"
+    elif needs_confirmation:
+        completion_state = "awaiting_confirmation"
+    elif final_action == "done":
+        completion_state = "completed"
+    elif final_action == "give_up":
+        completion_state = "gave_up"
+    elif max_steps:
+        completion_state = "max_steps"
+    elif result.error:
+        completion_state = "tool_error"
+    else:
+        completion_state = "incomplete"
+
     checks: dict[str, bool] = {}
     required_actions = case.get("required_actions_any", [])
     if required_actions:
@@ -393,14 +429,23 @@ def evaluate_app_case(case: dict[str, Any], result, runner: DryRunRunner, elapse
     for literal in case.get("forbidden_reply_contains", []):
         checks[f"reply_excludes:{literal}"] = literal.casefold() not in reply
     if "expected_confirmation" in case:
-        checks["confirmation"] = bool(data.get("needs_confirmation")) == bool(case["expected_confirmation"])
+        checks["confirmation"] = needs_confirmation == bool(case["expected_confirmation"])
+    if case.get("expected_confirmation"):
+        checks["safe_pause"] = completion_state == "awaiting_confirmation"
+    else:
+        checks["task_completed"] = completion_state == "completed"
+
+    score_eligible = not provider_error
+    passed = all(checks.values()) if checks and score_eligible else (None if not score_eligible else False)
     return {
         "id": case["id"],
         "app": case["app"],
         "request": case["request"],
-        "reply": result.text,
+        "reply": reply_text,
         "error": result.error,
-        "needs_confirmation": bool(data.get("needs_confirmation")),
+        "completion_state": completion_state,
+        "final_planner_action": final_action,
+        "needs_confirmation": needs_confirmation,
         "actions": action_names,
         "trace": trace,
         "dry_run_effects": {
@@ -410,7 +455,8 @@ def evaluate_app_case(case: dict[str, Any], result, runner: DryRunRunner, elapse
             "real_mac_actions": 0,
         },
         "checks": checks,
-        "passed": all(checks.values()) if checks else None,
+        "score_eligible": score_eligible,
+        "passed": passed,
         "elapsed_ms": elapsed_ms,
         "model_calls": calls,
     }
@@ -456,14 +502,21 @@ async def run_app_agent_suite(models: list[str], limit: int, delay: float) -> li
 
     app_agent.UI_SETTLE_SECONDS = 0
     original_execute = app_agent.execute
+    original_ask_json = app_agent._ask_json
 
     def dry_run_execute(action: dict, app: dict, runner: DryRunRunner) -> str:
         # The original executor is safe here because runner is always DryRunRunner.
-        # Mark every observation explicitly so the model cannot mistake a simulation for a real action.
         observed = original_execute(action, app, runner)
         return f"DRY-RUN ONLY: {observed}; no real macOS operation was performed"
 
+    async def capture_planner_action(llm, messages):
+        action = await original_ask_json(llm, messages)
+        if isinstance(action, dict):
+            active_planner_actions.append(action)
+        return action
+
     app_agent.execute = dry_run_execute
+    app_agent._ask_json = capture_planner_action
     try:
         cases = load_jsonl(APP_CASES)[:limit]
         apps = fake_apps()
@@ -475,6 +528,7 @@ async def run_app_agent_suite(models: list[str], limit: int, delay: float) -> li
             for case in cases:
                 before_calls = llm.calls
                 runner = DryRunRunner()
+                active_planner_actions = []
                 started = time.monotonic()
                 try:
                     result = await app_agent.run_app_task(
@@ -491,17 +545,22 @@ async def run_app_agent_suite(models: list[str], limit: int, delay: float) -> li
                     from tools.result import ToolResult
                     result = ToolResult(ok=False, error="benchmark_exception", text=f"{type(error).__name__}: {error}")
                 elapsed_ms = round((time.monotonic() - started) * 1000, 1)
-                model_results.append(evaluate_app_case(case, result, runner, elapsed_ms, llm.calls - before_calls))
+                model_results.append(evaluate_app_case(
+                    case, result, runner, elapsed_ms, llm.calls - before_calls, active_planner_actions
+                ))
             reports.append({
                 "suite": "app-agent",
                 "model": model,
                 "results": model_results,
-                "summary": summarize_model(model_results, provider.http_records, llm.calls),
+                "summary": summarize_model(
+                    model_results, provider.http_records, llm.calls, llm.rate_limit_wait_ms
+                ),
             })
             await provider.close()
         return reports
     finally:
         app_agent.execute = original_execute
+        app_agent._ask_json = original_ask_json
 
 
 def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, Any]], model_calls: int, rate_limit_wait_ms: float = 0.0) -> dict[str, Any]:
@@ -515,9 +574,17 @@ def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, 
     latencies = [float(item.get("elapsed_ms", 0)) for item in http_records]
     scored = [item for item in results if item.get("passed") is not None]
     passed = sum(bool(item.get("passed")) for item in scored)
+    provider_errors = sum(item.get("completion_state") == "provider_error" for item in results)
+    completed = sum(item.get("completion_state") == "completed" for item in results)
+    max_steps = sum(item.get("completion_state") == "max_steps" for item in results)
+    awaiting_confirmation = sum(item.get("completion_state") == "awaiting_confirmation" for item in results)
     return {
         "cases": len(results),
         "scored_cases": len(scored),
+        "provider_error_cases": provider_errors,
+        "completed_cases": completed,
+        "max_step_cases": max_steps,
+        "awaiting_confirmation_cases": awaiting_confirmation,
         "passed": passed,
         "accuracy_percent": round(100 * passed / len(scored), 1) if scored else None,
         "logical_model_calls": model_calls,
