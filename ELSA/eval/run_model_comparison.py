@@ -418,41 +418,53 @@ async def run_app_agent_suite(models: list[str], limit: int, delay: float) -> li
     from tools.mac import app_agent
 
     app_agent.UI_SETTLE_SECONDS = 0
-    cases = load_jsonl(APP_CASES)[:limit]
-    apps = fake_apps()
-    reports = []
-    for model in models:
-        provider = MeteredGroqProvider("app-agent")
-        llm = ModelOverride(provider, model, delay)
-        model_results = []
-        for case in cases:
-            before_calls = llm.calls
-            runner = DryRunRunner()
-            started = time.monotonic()
-            try:
-                result = await app_agent.run_app_task(
-                    request=case["request"],
-                    app=case["app"],
-                    language=case.get("language", "en"),
-                    llm=llm,
-                    runner=runner,
-                    apps=apps,
-                    max_steps=int(case.get("max_steps", 6)),
-                    settle=0,
-                )
-            except Exception as error:
-                from tools.result import ToolResult
-                result = ToolResult(ok=False, error="benchmark_exception", text=f"{type(error).__name__}: {error}")
-            elapsed_ms = round((time.monotonic() - started) * 1000, 1)
-            model_results.append(evaluate_app_case(case, result, runner, elapsed_ms, llm.calls - before_calls))
-        reports.append({
-            "suite": "app-agent",
-            "model": model,
-            "results": model_results,
-            "summary": summarize_model(model_results, provider.http_records, llm.calls),
-        })
-        await provider.close()
-    return reports
+    original_execute = app_agent.execute
+
+    def dry_run_execute(action: dict, app: dict, runner: DryRunRunner) -> str:
+        # The original executor is safe here because runner is always DryRunRunner.
+        # Mark every observation explicitly so the model cannot mistake a simulation for a real action.
+        observed = original_execute(action, app, runner)
+        return f"DRY-RUN ONLY: {observed}; no real macOS operation was performed"
+
+    app_agent.execute = dry_run_execute
+    try:
+        cases = load_jsonl(APP_CASES)[:limit]
+        apps = fake_apps()
+        reports = []
+        for model in models:
+            provider = MeteredGroqProvider("app-agent")
+            llm = ModelOverride(provider, model, delay)
+            model_results = []
+            for case in cases:
+                before_calls = llm.calls
+                runner = DryRunRunner()
+                started = time.monotonic()
+                try:
+                    result = await app_agent.run_app_task(
+                        request=case["request"],
+                        app=case["app"],
+                        language=case.get("language", "en"),
+                        llm=llm,
+                        runner=runner,
+                        apps=apps,
+                        max_steps=int(case.get("max_steps", 6)),
+                        settle=0,
+                    )
+                except Exception as error:
+                    from tools.result import ToolResult
+                    result = ToolResult(ok=False, error="benchmark_exception", text=f"{type(error).__name__}: {error}")
+                elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+                model_results.append(evaluate_app_case(case, result, runner, elapsed_ms, llm.calls - before_calls))
+            reports.append({
+                "suite": "app-agent",
+                "model": model,
+                "results": model_results,
+                "summary": summarize_model(model_results, provider.http_records, llm.calls),
+            })
+            await provider.close()
+        return reports
+    finally:
+        app_agent.execute = original_execute
 
 
 def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, Any]], model_calls: int) -> dict[str, Any]:
