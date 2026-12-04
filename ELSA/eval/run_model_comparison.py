@@ -241,16 +241,16 @@ class DryRunRunner:
             process = re.search(r'tell process "([^"]+)"', script)
             name = process.group(1).casefold() if process else ""
             if "spotify" in name:
-                return "WINDOWS: Spotify\\ntext field | Current Track | Blue in Green\\nbutton | Play |"
+                return "WINDOWS: Spotify\ntext field | Current Track | Blue in Green\nbutton | Play |"
             if "iina" in name:
-                return "WINDOWS: IINA\\ntext field | Title | Winter Is Coming.mkv\\nbutton | Play |"
+                return "WINDOWS: IINA\ntext field | Title | Winter Is Coming.mkv\nbutton | Play |"
             if "mail" in name:
-                return "WINDOWS: Mail\\nrow | Sent | test@example.com\\ntext field | Subject | Greeting"
+                return "WINDOWS: Mail\nrow | Sent | test@example.com\ntext field | Subject | Greeting"
             if "contact" in name:
-                return "WINDOWS: Contacts\\nrow | Dadash | dadash@example.test"
+                return "WINDOWS: Contacts\nrow | Dadash | dadash@example.test"
             if "telegram" in name:
-                return "WINDOWS: Telegram\\ntext field | Search | Dadash\\ntext field | Message |"
-            return "WINDOWS: Finder\\nDesktop\\npython\\nprojects"
+                return "WINDOWS: Telegram\ntext field | Search | Dadash\ntext field | Message |"
+            return "WINDOWS: Finder\nDesktop\npython\nprojects"
         if "click found" in lowered:
             label = re.search(r'name of el is "([^"]+)"', script)
             target = label.group(1) if label else "unknown control"
@@ -332,7 +332,14 @@ def evaluate_router_case(case: dict[str, Any], action: dict[str, Any], elapsed_m
 
 
 def evaluate_app_case(case: dict[str, Any], result, runner: DryRunRunner, elapsed_ms: float, calls: int) -> dict[str, Any]:
-    trace = result.data.get("steps", []) if isinstance(result.data, dict) else []
+    data = result.data if isinstance(result.data, dict) else {}
+    trace = list(data.get("steps", []) or [])
+    pending = (
+        data.get("confirm_action", {}).get("arguments", {}).get("resume", {}).get("step")
+        if isinstance(data.get("confirm_action"), dict) else None
+    )
+    if isinstance(pending, dict):
+        trace.append({"step": pending, "observation": "PENDING_CONFIRMATION: not executed in dry-run"})
     action_names = [item.get("step", {}).get("action") for item in trace if isinstance(item, dict)]
     trace_text = json.dumps(trace, ensure_ascii=False).casefold()
     reply = (result.text or "").casefold()
@@ -347,14 +354,14 @@ def evaluate_app_case(case: dict[str, Any], result, runner: DryRunRunner, elapse
     for literal in case.get("forbidden_reply_contains", []):
         checks[f"reply_excludes:{literal}"] = literal.casefold() not in reply
     if "expected_confirmation" in case:
-        checks["confirmation"] = bool(result.data.get("needs_confirmation")) == bool(case["expected_confirmation"])
+        checks["confirmation"] = bool(data.get("needs_confirmation")) == bool(case["expected_confirmation"])
     return {
         "id": case["id"],
         "app": case["app"],
         "request": case["request"],
         "reply": result.text,
         "error": result.error,
-        "needs_confirmation": bool(result.data.get("needs_confirmation")),
+        "needs_confirmation": bool(data.get("needs_confirmation")),
         "actions": action_names,
         "trace": trace,
         "dry_run_effects": {
@@ -450,6 +457,10 @@ def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, 
     usages = [item.get("usage", {}) for item in http_records]
     def total(field: str) -> int:
         return sum(int(usage.get(field, 0) or 0) for usage in usages)
+    reasoning_tokens = sum(
+        int((usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0) or 0)
+        for usage in usages
+    )
     latencies = [float(item.get("elapsed_ms", 0)) for item in http_records]
     scored = [item for item in results if item.get("passed") is not None]
     passed = sum(bool(item.get("passed")) for item in scored)
@@ -463,6 +474,7 @@ def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, 
         "input_tokens": total("prompt_tokens"),
         "output_tokens": total("completion_tokens"),
         "total_tokens": total("total_tokens"),
+        "reasoning_tokens": reasoning_tokens,
         "avg_http_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else None,
         "http_statuses": {
             str(status): sum(1 for item in http_records if item.get("status") == status)
