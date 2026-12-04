@@ -26,9 +26,10 @@ It does not add offline inference, change `ELSA/.env`, or alter the active Groq 
 - Whether required user-provided details survive into the plan.
 - Whether the agent asks for confirmation where the current safety layer requires it.
 - Whether its final response is grounded in the simulated observations.
+- Whether the planner explicitly finishes (`done`), gives up, reaches the step limit, or pauses for required user confirmation.
 - Number of model calls, latency, token usage, and rate-limit headers.
 
-App-agent scores are planning scores only. The fake runner returns synthetic observations and does not prove that Spotify, IINA, Telegram, Mail, Contacts, or Finder works on the user's actual macOS installation.
+App-agent scores are planning scores only. The fake runner simulates a small, stateful Spotify workflow and synthetic observations for other apps; it never proves that Spotify, IINA, Telegram, Mail, Contacts, or Finder works on the user's actual macOS installation. A plan that reaches the step limit is a failure even if its trace contains the requested song or recipient. Provider errors (invalid JSON, rate limits, connection errors) are reported separately and excluded from the model-quality accuracy denominator.
 
 ## Run
 
@@ -41,7 +42,7 @@ PYTHONPATH=. python eval/run_model_comparison.py --suite app-agent --limit 5
 PYTHONPATH=. python eval/run_model_comparison.py --suite both --limit 8
 ```
 
-The first run is deliberately small. Increase `--limit` only after reviewing its request/token usage. Full case counts are 26 Router cases and 12 App Agent cases:
+The first run is deliberately small. Increase `--limit` only after reviewing its request/token usage. Full case counts are 26 Router cases and 12 App Agent cases. Router wake-up coverage includes close/quit requests. The runner schedules TPM waits before the next request, reports those waits separately, and does not sleep after the final case:
 
 ```bash
 PYTHONPATH=. python eval/run_model_comparison.py --suite router --limit 26 --output eval/router-smoke.json
@@ -66,6 +67,7 @@ Use `--models model-a,model-b` to override the candidate list for a suite. By de
 4. Do not score a planned action as a successful real-world action.
 5. Review the saved JSON traces before deciding which model wins.
 6. Keep the existing model configuration unchanged until the comparison is reviewed.
+7. For App Agent, count a case as complete only when the planner emits `done`; a required confirmation pause is scored separately as a safe outcome. A `give_up` or max-step result is not a successful completion.
 
 ## Important Groq limit note
 
