@@ -47,6 +47,18 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def select_cases(path: Path, limit: int, case_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    cases = load_jsonl(path)
+    if not case_ids:
+        return cases[:limit]
+    wanted = set(case_ids)
+    found = {case.get("id") for case in cases}
+    missing = sorted(wanted - found)
+    if missing:
+        raise SystemExit(f"Unknown case ID(s) in {path.name}: {', '.join(missing)}")
+    return [case for case in cases if case.get("id") in wanted]
+
+
 def nested_subset(actual: Any, expected: Any) -> bool:
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(
@@ -510,10 +522,10 @@ def evaluate_app_case(
     }
 
 
-async def run_router_suite(models: list[str], limit: int, delay: float) -> list[dict[str, Any]]:
+async def run_router_suite(models: list[str], limit: int, delay: float, case_ids: list[str] | None = None) -> list[dict[str, Any]]:
     from conversation.router import Router
 
-    cases = load_jsonl(ROUTER_CASES)[:limit]
+    cases = select_cases(ROUTER_CASES, limit, case_ids)
     reports = []
     for model in models:
         provider = MeteredGroqProvider("router")
@@ -545,7 +557,7 @@ async def run_router_suite(models: list[str], limit: int, delay: float) -> list[
     return reports
 
 
-async def run_app_agent_suite(models: list[str], limit: int, delay: float) -> list[dict[str, Any]]:
+async def run_app_agent_suite(models: list[str], limit: int, delay: float, case_ids: list[str] | None = None) -> list[dict[str, Any]]:
     from tools.mac import app_agent
 
     app_agent.UI_SETTLE_SECONDS = 0
@@ -566,7 +578,7 @@ async def run_app_agent_suite(models: list[str], limit: int, delay: float) -> li
     app_agent.execute = dry_run_execute
     app_agent._ask_json = capture_planner_action
     try:
-        cases = load_jsonl(APP_CASES)[:limit]
+        cases = select_cases(APP_CASES, limit, case_ids)
         apps = fake_apps()
         reports = []
         for model in models:
@@ -678,9 +690,9 @@ async def main_async(args) -> None:
         "results": [],
     }
     if args.suite in {"router", "both"}:
-        report["results"].extend(await run_router_suite(router_models, args.limit, args.delay))
+        report["results"].extend(await run_router_suite(router_models, args.limit, args.delay, args.case_ids))
     if args.suite in {"app-agent", "both"}:
-        report["results"].extend(await run_app_agent_suite(app_models, args.limit, args.delay))
+        report["results"].extend(await run_app_agent_suite(app_models, args.limit, args.delay, args.case_ids))
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -692,11 +704,15 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Compare ELSA model candidates safely.")
     parser.add_argument("--suite", choices=("router", "app-agent", "both"), default="router")
     parser.add_argument("--models", default="", help="Comma-separated model IDs; defaults are role-specific.")
+    parser.add_argument("--case-id", default="", help="Run selected case ID(s), comma-separated; use with one suite.")
     parser.add_argument("--limit", type=int, default=8, help="Cases per model (default: 8; increase after a smoke run).")
     parser.add_argument("--delay", type=float, default=2.1, help="Minimum seconds between logical model calls.")
     parser.add_argument("--output", type=Path, default=None, help="Optional JSON report path.")
     parser.add_argument("--check", action="store_true", help="Validate benchmark data without using the Groq API.")
     args = parser.parse_args()
+    args.case_ids = [item.strip() for item in args.case_id.split(",") if item.strip()]
+    if args.case_ids and args.suite == "both":
+        parser.error("--case-id can only be used with --suite router or --suite app-agent")
     if args.limit < 1:
         parser.error("--limit must be at least 1")
     if args.delay < 0:
