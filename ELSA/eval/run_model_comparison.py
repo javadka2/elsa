@@ -110,6 +110,8 @@ def check_cases() -> None:
             raise SystemExit("Every app-agent case needs id, app and request.")
     print(f"Router cases: {len(router_cases)}; all expected tools exist.")
     print(f"App-agent cases: {len(app_cases)}; all app/action fields are valid.")
+    check_spotify_fixture()
+    print("Spotify fixture regression checks passed.")
     print("Offline benchmark validation passed. No API request was made.")
 
 
@@ -361,9 +363,11 @@ class DryRunRunner:
         if "spotify" in lowered and re.search(r'\bplay\s+"', lowered):
             raise RuntimeError("Synthetic fixture does not support playback by title alone")
         if "spotify" in lowered and re.search(r"\bplay\b", lowered):
+            self.spotify_verified_playing = False
             self.spotify_playing = True
             return f"SIMULATED: Spotify is playing {self.spotify_current_track}"
         if "spotify" in lowered and re.search(r"\bpause\b", lowered):
+            self.spotify_verified_playing = False
             self.spotify_playing = False
             return "SIMULATED: Spotify playback paused"
 
@@ -375,8 +379,6 @@ class DryRunRunner:
             self.spotify_verified_track = self.spotify_current_track
             if "artist" in lowered:
                 self.spotify_verified_artist = self.spotify_artist
-            if "player state" in lowered:
-                self.spotify_verified_playing = self.spotify_playing
             return (
                 f"{self.spotify_current_track} - {self.spotify_artist}"
                 if "artist" in lowered else self.spotify_current_track
@@ -401,6 +403,43 @@ class DryRunRunner:
         self.urls.append(url)
         if url.startswith("spotify:search:"):
             self.spotify_search_query = unquote_plus(url.removeprefix("spotify:search:"))
+
+
+def check_spotify_fixture() -> None:
+    from tools.mac.app_control import script_press, script_snapshot
+    from types import SimpleNamespace
+
+    runner = DryRunRunner()
+    runner.open_url("spotify:search:Winter%20Is%20Coming")
+    assert runner.spotify_current_track == "Blue in Green"
+    snapshot = runner.osascript(script_snapshot("Spotify"))
+    assert "Winter Is Coming" in snapshot
+    assert runner.spotify_current_track == "Blue in Green"
+    runner.osascript('tell application "Spotify" to play')
+    assert runner.spotify_current_track == "Blue in Green"
+    runner.osascript(script_press("Spotify", "Play"))
+    assert runner.spotify_current_track == "Winter Is Coming"
+    assert runner.spotify_verified_track is None
+    assert not runner.spotify_verified_playing
+    runner.osascript(script_snapshot("Spotify"))
+    assert runner.spotify_verified_track == "Winter Is Coming"
+    assert runner.spotify_verified_playing
+
+    case = next(row for row in load_jsonl(APP_CASES) if row["id"] == "spotify-play-specific")
+    result = SimpleNamespace(
+        text="Winter Is Coming is now playing in the simulated player.",
+        data={"steps": [
+            {"step": {"action": "open_url", "url": "spotify:search:Winter Is Coming"}},
+            {"step": {"action": "press", "label": "Play"}},
+            {"step": {"action": "read"}},
+        ]},
+        error=None,
+    )
+    actions = [{"action": "done"}]
+    assert evaluate_app_case(case, result, runner, 0, 0, actions)["passed"]
+    assert not evaluate_app_case(case, result, DryRunRunner(), 0, 0, actions)["passed"]
+    result.text = "I reached the limit of 6 steps without finishing."
+    assert not evaluate_app_case(case, result, runner, 0, 0, [{"action": "read"}])["passed"]
 
 
 def fake_apps() -> list[dict[str, Any]]:
