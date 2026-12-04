@@ -33,7 +33,7 @@ class Router:
 
     TOOL_PATTERNS = (
         # Unambiguous system verbs/nouns.
-        r"\b(?:open|launch|remind|reveal|rename|duplicate|compress|extract|unzip|zip|delete|trash|quit|hide|activate|volume|mute|unmute|brightness|clipboard|screenshot|pause|resume|battery|disk|cpu|network|lock|shutdown|restart)\b",
+        r"\b(?:open|launch|close|quit|remind|reveal|rename|duplicate|compress|extract|unzip|zip|delete|trash|hide|activate|volume|mute|unmute|brightness|clipboard|screenshot|pause|resume|battery|disk|cpu|network|lock|shutdown|restart)\b",
         # Everyday verbs only count when a file/system object follows, so
         # "write me a poem" or "make it shorter" never wakes the routing model.
         r"\b(?:create|make|write|find|search|locate|move|copy)\b.*(?:\b(?:file|files|folder|folders|directory|document|documents|pdf|note|notes|reminder|project|projects|desktop|downloads)\b|\.\w{2,5}\b)",
