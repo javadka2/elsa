@@ -627,7 +627,9 @@ async def run_router_suite(models: list[str], limit: int, delay: float, case_ids
             except Exception as error:
                 action = {"type": "error", "error": f"{type(error).__name__}: {error}"}
             elapsed_ms = round((time.monotonic() - started) * 1000, 1)
-            model_results.append(evaluate_router_case(case, action, elapsed_ms, llm.calls - before_calls))
+            scored = evaluate_router_case(case, action, elapsed_ms, llm.calls - before_calls)
+            scored["routing_source"] = "model" if llm.calls > before_calls else "deterministic"
+            model_results.append(scored)
         reports.append({
             "suite": "router",
             "model": model,
@@ -722,11 +724,15 @@ def summarize_model(
     latencies = [float(item.get("elapsed_ms", 0)) for item in http_records]
     scored = [item for item in results if item.get("passed") is not None]
     passed = sum(bool(item.get("passed")) for item in scored)
+    model_scored = [item for item in scored if item.get("routing_source") == "model"]
+    deterministic_scored = [item for item in scored if item.get("routing_source") == "deterministic"]
+    model_passed = sum(bool(item.get("passed")) for item in model_scored)
     summary = {
         "cases": len(results),
         "scored_cases": len(scored),
         "passed": passed,
-        "accuracy_percent": round(100 * passed / len(scored), 1) if scored else None,
+        "accuracy_percent": round(100 * model_passed / len(model_scored), 1) if model_scored else (None if model_scored == [] and any("routing_source" in item for item in results) else (round(100 * passed / len(scored), 1) if scored else None)),
+        "overall_accuracy_percent": round(100 * passed / len(scored), 1) if scored else None,
         "logical_model_calls": model_calls,
         "rate_limit_wait_ms": round(rate_limit_wait_ms, 1),
         "avg_case_elapsed_ms": round(
@@ -744,6 +750,13 @@ def summarize_model(
         },
         "rate_limit_headers_last_response": http_records[-1].get("headers", {}) if http_records else {},
     }
+    if any("routing_source" in item for item in results):
+        summary.update({
+            "deterministic_cases": len(deterministic_scored),
+            "model_routed_cases": len(model_scored),
+            "model_scored_cases": len(model_scored),
+            "model_passed_cases": model_passed,
+        })
     if any("completion_state" in item for item in results):
         provider_errors = sum(item.get("completion_state") == "provider_error" for item in results)
         completed = sum(item.get("completion_state") == "completed" for item in results)
