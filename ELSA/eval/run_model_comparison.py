@@ -611,10 +611,17 @@ async def run_app_agent_suite(models: list[str], limit: int, delay: float) -> li
         app_agent._ask_json = original_ask_json
 
 
-def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, Any]], model_calls: int, rate_limit_wait_ms: float = 0.0) -> dict[str, Any]:
+def summarize_model(
+    results: list[dict[str, Any]],
+    http_records: list[dict[str, Any]],
+    model_calls: int,
+    rate_limit_wait_ms: float = 0.0,
+) -> dict[str, Any]:
     usages = [item.get("usage", {}) for item in http_records]
+
     def total(field: str) -> int:
         return sum(int(usage.get(field, 0) or 0) for usage in usages)
+
     reasoning_tokens = sum(
         int((usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0) or 0)
         for usage in usages
@@ -622,22 +629,16 @@ def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, 
     latencies = [float(item.get("elapsed_ms", 0)) for item in http_records]
     scored = [item for item in results if item.get("passed") is not None]
     passed = sum(bool(item.get("passed")) for item in scored)
-    provider_errors = sum(item.get("completion_state") == "provider_error" for item in results)
-    completed = sum(item.get("completion_state") == "completed" for item in results)
-    max_steps = sum(item.get("completion_state") == "max_steps" for item in results)
-    awaiting_confirmation = sum(item.get("completion_state") == "awaiting_confirmation" for item in results)
-    return {
+    summary = {
         "cases": len(results),
         "scored_cases": len(scored),
-        "provider_error_cases": provider_errors,
-        "completed_cases": completed,
-        "max_step_cases": max_steps,
-        "awaiting_confirmation_cases": awaiting_confirmation,
         "passed": passed,
         "accuracy_percent": round(100 * passed / len(scored), 1) if scored else None,
         "logical_model_calls": model_calls,
         "rate_limit_wait_ms": round(rate_limit_wait_ms, 1),
-        "avg_case_elapsed_ms": round(sum(float(item.get("elapsed_ms", 0)) for item in results) / len(results), 1) if results else None,
+        "avg_case_elapsed_ms": round(
+            sum(float(item.get("elapsed_ms", 0)) for item in results) / len(results), 1
+        ) if results else None,
         "http_requests_including_retries": len(http_records),
         "input_tokens": total("prompt_tokens"),
         "output_tokens": total("completion_tokens"),
@@ -650,6 +651,20 @@ def summarize_model(results: list[dict[str, Any]], http_records: list[dict[str, 
         },
         "rate_limit_headers_last_response": http_records[-1].get("headers", {}) if http_records else {},
     }
+    if any("completion_state" in item for item in results):
+        provider_errors = sum(item.get("completion_state") == "provider_error" for item in results)
+        completed = sum(item.get("completion_state") == "completed" for item in results)
+        max_steps = sum(item.get("completion_state") == "max_steps" for item in results)
+        awaiting_confirmation = sum(
+            item.get("completion_state") == "awaiting_confirmation" for item in results
+        )
+        summary.update({
+            "provider_error_cases": provider_errors,
+            "completed_cases": completed,
+            "max_step_cases": max_steps,
+            "awaiting_confirmation_cases": awaiting_confirmation,
+        })
+    return summary
 
 
 async def main_async(args) -> None:
