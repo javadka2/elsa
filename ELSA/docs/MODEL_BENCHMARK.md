@@ -1,0 +1,70 @@
+# ELSA model comparison benchmark
+
+## Scope and guardrails
+
+This benchmark compares model quality without changing ELSA's production model configuration.
+It does not add offline inference, change `ELSA/.env`, or alter the active Groq roles.
+
+- Router: compare `openai/gpt-oss-20b` against `openai/gpt-oss-120b`.
+- App Agent: compare `openai/gpt-oss-120b` against `qwen/qwen3.8-27b`.
+- Chat and Expert remain on the currently configured `openai/gpt-oss-120b` during this evaluation.
+- The app-agent suite uses a fake macOS runner. It never clicks, types, launches, sends, or changes anything on the real Mac.
+- The router suite only asks the Router what it would do. It never executes a selected tool.
+
+## What is measured
+
+### Router
+- Correct route type (tool, message, clarify, navigate).
+- Correct tool selection.
+- Required argument values.
+- Number of model calls and end-to-end latency.
+- HTTP status, token usage, and rate-limit headers when Groq returns them.
+
+### App Agent
+- Planned action types and step count.
+- Whether required user-provided details survive into the plan.
+- Whether the agent asks for confirmation where the current safety layer requires it.
+- Whether its final response is grounded in the simulated observations.
+- Number of model calls, latency, token usage, and rate-limit headers.
+
+App-agent scores are planning scores only. The fake runner returns synthetic observations and does not prove that Spotify, IINA, Telegram, Mail, Contacts, or Finder works on the user's actual macOS installation.
+
+## Run
+
+From the `ELSA` directory:
+
+```bash
+PYTHONPATH=. python eval/run_model_comparison.py --check
+PYTHONPATH=. python eval/run_model_comparison.py --suite router --limit 8
+PYTHONPATH=. python eval/run_model_comparison.py --suite app-agent --limit 5
+PYTHONPATH=. python eval/run_model_comparison.py --suite both --limit 8
+```
+
+The first run is deliberately small. Increase `--limit` only after reviewing its request/token usage. The script reads the existing Groq key through ELSA's normal credential helper (macOS Keychain or the development environment); never put an API key in the command line or benchmark files.
+
+To save a JSON report:
+
+```bash
+PYTHONPATH=. python eval/run_model_comparison.py --suite both --limit 8 --output eval/model-comparison-results.json
+```
+
+Use `--models model-a,model-b` to override the candidate list for a suite. By default, the candidate pairs above are used. A small delay is applied between model calls; the runner also observes rate-limit reset headers when present.
+
+## Evaluation rules
+
+1. Run each model against the same cases and the same order.
+2. Do not edit prompts, tool specs, or production model settings between candidates.
+3. Treat provider errors and rate limits as failed/blocked test outcomes, not model-quality wins or losses.
+4. Do not score a planned action as a successful real-world action.
+5. Review the saved JSON traces before deciding which model wins.
+6. Keep the existing model configuration unchanged until the comparison is reviewed.
+
+## Important Groq limit note
+
+Groq's published Free-plan base limits currently list 30 RPM, 1,000 RPD, 8,000 TPM, and 200,000 TPD for GPT-OSS 20B, GPT-OSS 120B, and Qwen 3.8 27B. Limits can differ by organization/account and may change; inspect the live Groq limits page before a long run. A model change does not by itself increase the Free-plan allowance.
+
+Official references:
+- https://console.groq.com/docs/models
+- https://console.groq.com/docs/rate-limits
+- https://console.groq.com/docs/tool-use/overview
+- https://console.groq.com/docs/structured-outputs
