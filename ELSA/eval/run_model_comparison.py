@@ -194,7 +194,13 @@ class ModelOverride:
         self.calls += 1
         if self.delay:
             await asyncio.sleep(self.delay)
-        result = await self.provider.chat(model=self.model, messages=messages, **kwargs)
+        try:
+            result = await self.provider.chat(model=self.model, messages=messages, **kwargs)
+        except Exception as error:
+            retry_after = getattr(error, "retry_after_seconds", None)
+            if retry_after is not None and float(retry_after) > 0:
+                await asyncio.sleep(float(retry_after) + 0.3)
+            raise
         # Respect the live token reset header if a request is approaching its TPM cap.
         if self.provider.http_records:
             headers = self.provider.http_records[-1].get("headers", {})
