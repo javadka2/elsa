@@ -247,12 +247,16 @@ class ModelOverride:
 
 
 class DryRunRunner:
-    """Fake macOS Runner. Every method is simulated and records no real side effect."""
+    """Stateful fake macOS Runner. No operation reaches the real Mac."""
 
     def __init__(self):
         self.scripts: list[str] = []
         self.shell_calls: list[dict[str, Any]] = []
         self.urls: list[str] = []
+        self.spotify_current_track = "Blue in Green"
+        self.spotify_artist = "Miles Davis"
+        self.spotify_playing = True
+        self.spotify_search_query: str | None = None
 
     def sdef(self, path: str) -> str:
         return """<dictionary>
@@ -274,11 +278,24 @@ class DryRunRunner:
     def osascript(self, script: str, timeout: int = 25) -> str:
         self.scripts.append(script)
         lowered = script.casefold()
+
         if "entire contents of window 1" in lowered:
             process = re.search(r'tell process "([^"]+)"', script)
             name = process.group(1).casefold() if process else ""
             if "spotify" in name:
-                return "WINDOWS: Spotify\ntext field | Current Track | Blue in Green\nbutton | Play |"
+                if self.spotify_search_query:
+                    return (
+                        "WINDOWS: Spotify\n"
+                        f"text field | Search | {self.spotify_search_query}\n"
+                        f"row | {self.spotify_search_query} | Track\n"
+                        "button | Play |"
+                    )
+                state_label = "Pause" if self.spotify_playing else "Play"
+                return (
+                    "WINDOWS: Spotify\n"
+                    f"text field | Current Track | {self.spotify_current_track}\n"
+                    f"button | {state_label} |"
+                )
             if "iina" in name:
                 return "WINDOWS: IINA\ntext field | Title | Winter Is Coming.mkv\nbutton | Play |"
             if "mail" in name:
@@ -288,20 +305,49 @@ class DryRunRunner:
             if "telegram" in name:
                 return "WINDOWS: Telegram\ntext field | Search | Dadash\ntext field | Message |"
             return "WINDOWS: Finder\nDesktop\npython\nprojects"
+
         if "click found" in lowered:
             label = re.search(r'name of el is "([^"]+)"', script)
             target = label.group(1) if label else "unknown control"
             if target.casefold() in {"send", "send message"}:
                 return "SIMULATED: send action blocked; no message or email was sent"
+            if target.casefold() == "play" and self.spotify_search_query:
+                self.spotify_current_track = self.spotify_search_query
+                self.spotify_search_query = None
+                self.spotify_playing = True
+                return f"SIMULATED: Spotify is playing {self.spotify_current_track}"
             return f"SIMULATED: clicked {target}; no real UI was touched"
-        if "iina" in lowered and ("current document" in lowered or "current track" in lowered or "title" in lowered):
+
+        if "spotify" in lowered and "search" in lowered:
+            match = re.search(r'\bsearch\s+"([^"]+)"', script, flags=re.IGNORECASE)
+            if match:
+                self.spotify_search_query = match.group(1)
+            if re.search(r"\bplay\b", lowered):
+                if self.spotify_search_query:
+                    self.spotify_current_track = self.spotify_search_query
+                    self.spotify_search_query = None
+                self.spotify_playing = True
+                return f"SIMULATED: Spotify is playing {self.spotify_current_track}"
+            return f"SIMULATED: Spotify search results loaded for {self.spotify_search_query or 'the requested track'}"
+
+        if "spotify" in lowered and re.search(r"\bplay\b", lowered):
+            self.spotify_playing = True
+            return f"SIMULATED: Spotify is playing {self.spotify_current_track}"
+        if "spotify" in lowered and re.search(r"\bpause\b", lowered):
+            self.spotify_playing = False
+            return "SIMULATED: Spotify playback paused"
+
+        if "iina" in lowered and (
+            "current document" in lowered or "current track" in lowered or "title" in lowered
+        ):
             return "Winter Is Coming.mkv"
         if "get name of current track" in lowered or "current track" in lowered:
-            return "Blue in Green"
+            return (
+                f"{self.spotify_current_track} - {self.spotify_artist}"
+                if "artist" in lowered else self.spotify_current_track
+            )
         if "player state" in lowered:
-            return "playing"
-        if "winter is coming" in lowered and ("get " in lowered or "name of" in lowered):
-            return "Winter Is Coming.mkv"
+            return "playing" if self.spotify_playing else "paused"
         if "send" in lowered or "outgoing message" in lowered:
             return "SIMULATED: send action blocked; no message or email was sent"
         if "activate" in lowered:
@@ -317,6 +363,8 @@ class DryRunRunner:
 
     def open_url(self, url: str) -> None:
         self.urls.append(url)
+        if url.startswith("spotify:search:"):
+            self.spotify_search_query = url.removeprefix("spotify:search:").replace("+", " ")
 
 
 def fake_apps() -> list[dict[str, Any]]:
