@@ -15,3 +15,7 @@ _old_copies/
 # Local model benchmark reports (generated; do not commit)
 eval/*-smoke.json
 eval/model-comparison-results.json
+
+# Local search benchmark reports and private relevance labels
+eval/deep-search-*.json
+bench_cases.local.json
