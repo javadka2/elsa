@@ -52,10 +52,14 @@ def load_cases(path: Path) -> list[dict]:
 
 
 def score_case(case: dict, paths: list[str], root: Path, indexed: set[str]) -> dict:
+    # Normalize every path through resolve(): macOS may expose the same location
+    # through /var vs /private/var (or another symlinked root).
+    root = root.resolve()
+    indexed_paths = {str(Path(p).resolve()) for p in indexed}
     retrieved = list(dict.fromkeys(str(Path(p).resolve()) for p in paths))[:10]
     if "relevant_paths" in case:
         relevant = {str((root / p).resolve()) for p in case["relevant_paths"]}
-        covered = relevant <= indexed
+        covered = relevant <= indexed_paths
         hits = [p in relevant for p in retrieved]
         ideal = sum(1 / math.log2(i + 2) for i in range(min(10, len(relevant))))
         exact = {
@@ -67,7 +71,7 @@ def score_case(case: dict, paths: list[str], root: Path, indexed: set[str]) -> d
         wanted = [v.casefold() for v in case["expect"]]
         def match(path):
             return any(v in path.casefold() for v in wanted)
-        covered = any(match(p) for p in indexed)
+        covered = any(match(p) for p in indexed_paths)
         hits = [match(p) for p in retrieved]
         exact = {}
     rank = next((i for i, hit in enumerate(hits, 1) if hit), None)
