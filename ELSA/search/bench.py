@@ -1,119 +1,298 @@
-"""Compare embedding models on YOUR files, so the choice (bge-m3 vs nomic-embed-text
-vs ...) rests on measurements instead of reputation.
+"""Local Deep Search retrieval benchmark. Uses disposable indexes, never the live DB.
 
-    python -m search.bench --root ~/Documents --cases bench_cases.json \
-        --models bge-m3 nomic-embed-text --max-files 300
-
-bench_cases.json:  [{"query": "رزومه من", "expect": ["resume", "cv"]},
-                    {"query": "rent agreement with the landlord", "expect": ["contract"]}]
-
-A query counts as found when a result's file name (or folder) contains any of the
-``expect`` strings. Each model gets its own throw-away index; your real index is
-not touched. Reports hit@1, hit@5, MRR, build time and query latency.
+Run with an absolute --root. Exact relevance labels use root-relative file paths
+in relevant_paths. Legacy expect substrings remain supported, but only for hit/MRR.
+No Groq requests are made. RAM/CPU sampling is observational, not a profiler.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+from collections import Counter
 import json
+import math
+import os
+import platform
+import sqlite3
 import statistics
 import tempfile
+import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
+import psutil
 import search.semantic as semantic
+from search.common import resolve_root
+
+MIB = 1024 ** 2
 
 
-def _rank_of(paths: list[str], expect: list[str]) -> int | None:
-    wanted = [e.casefold() for e in expect]
-    for rank, path in enumerate(paths, start=1):
-        haystack = path.casefold()
-        if any(w in haystack for w in wanted):
-            return rank
-    return None
+def load_cases(path: Path) -> list[dict]:
+    cases = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("Cases must be a nonempty JSON list.")
+    for i, case in enumerate(cases, 1):
+        if not isinstance(case, dict) or not isinstance(case.get("query"), str) or not case["query"].strip():
+            raise ValueError(f"Case {i}: query must be nonempty.")
+        keys = [k for k in ("relevant_paths", "expect") if k in case]
+        if len(keys) != 1:
+            raise ValueError(f"Case {i}: specify exactly one of relevant_paths or expect.")
+        values = case[keys[0]]
+        if not isinstance(values, list) or not values or not all(isinstance(v, str) and v.strip() for v in values):
+            raise ValueError(f"Case {i}: relevance labels must be nonempty strings.")
+        if keys[0] == "relevant_paths":
+            for value in values:
+                p = Path(value)
+                if p.is_absolute() or ".." in p.parts:
+                    raise ValueError(f"Case {i}: relevant_paths must be relative to --root.")
+    return cases
 
 
-async def evaluate(model: str, root: str, cases: list[dict], max_files: int, use_dense: bool = True) -> dict:
-    saved_db = semantic.DB_PATH
-    with tempfile.TemporaryDirectory() as temp:
-        semantic.DB_PATH = Path(temp) / "bench.sqlite"
-        semantic._FTS_OK.clear()
-        semantic._FTS_CHECKED.clear()
-        try:
-            started = time.perf_counter()
-            built = await semantic.build_index(root=root, model=model, force=True, max_files=max_files)
-            build_seconds = time.perf_counter() - started
-            ranks, latencies = [], []
-            for case in cases:
-                t0 = time.perf_counter()
-                result = await semantic.hybrid_retrieve(
-                    case["query"], root=root, model=model, top_k=10, per_file=1,
-                    auto_index=False, use_dense=use_dense,
-                )
-                latencies.append(time.perf_counter() - t0)
-                ranks.append(_rank_of([c["path"] for c in result["chunks"]], case.get("expect", [])))
-        finally:
-            semantic.DB_PATH = saved_db
-    n = max(1, len(cases))
+def score_case(case: dict, paths: list[str], root: Path, indexed: set[str]) -> dict:
+    retrieved = list(dict.fromkeys(str(Path(p).resolve()) for p in paths))[:10]
+    if "relevant_paths" in case:
+        relevant = {str((root / p).resolve()) for p in case["relevant_paths"]}
+        covered = relevant <= indexed
+        hits = [p in relevant for p in retrieved]
+        ideal = sum(1 / math.log2(i + 2) for i in range(min(10, len(relevant))))
+        exact = {
+            "precision@5": sum(hits[:5]) / 5,
+            "recall@10": sum(hits) / len(relevant),
+            "ndcg@10": sum(1 / math.log2(i + 2) for i, hit in enumerate(hits) if hit) / ideal,
+        }
+    else:
+        wanted = [v.casefold() for v in case["expect"]]
+        def match(path):
+            return any(v in path.casefold() for v in wanted)
+        covered = any(match(p) for p in indexed)
+        hits = [match(p) for p in retrieved]
+        exact = {}
+    rank = next((i for i, hit in enumerate(hits, 1) if hit), None)
     return {
-        "model": model,
-        "mode": built.get("mode"),
-        "files": built.get("indexed_files"),
-        "chunks": built.get("chunks_written"),
-        "build_s": round(build_seconds, 1),
-        "hit@1": sum(1 for r in ranks if r == 1) / n,
-        "hit@5": sum(1 for r in ranks if r and r <= 5) / n,
-        "mrr": sum(1 / r for r in ranks if r) / n,
-        "query_ms": round(statistics.median(latencies) * 1000) if latencies else 0,
-        "misses": [c["query"] for c, r in zip(cases, ranks) if r is None],
+        "covered": covered,
+        "hit@1": int(rank == 1),
+        "hit@5": int(rank is not None and rank <= 5),
+        "mrr": 1 / rank if rank else 0,
+        **exact,
     }
 
 
-def _table(rows: list[dict]) -> str:
-    head = f"{'model':26} {'mode':8} {'files':>6} {'build s':>8} {'hit@1':>6} {'hit@5':>6} {'MRR':>6} {'query ms':>9}"
-    lines = [head, "-" * len(head)]
-    for r in rows:
-        lines.append(f"{r['model']:26} {str(r['mode']):8} {r['files']:>6} {r['build_s']:>8} "
-                     f"{r['hit@1']:>6.2f} {r['hit@5']:>6.2f} {r['mrr']:>6.2f} {r['query_ms']:>9}")
-    return "\n".join(lines)
+def aggregate(scores: list[dict]) -> dict:
+    covered = [s for s in scores if s["covered"]]
+    result = {"cases": len(scores), "covered_cases": len(covered),
+              "uncovered_cases": len(scores) - len(covered)}
+    for metric in ("hit@1", "hit@5", "mrr", "precision@5", "recall@10", "ndcg@10"):
+        vals = [s[metric] for s in covered if metric in s]
+        result[metric] = round(statistics.mean(vals), 4) if vals else None
+    return result
 
 
-def _list_files(root: str, count: int) -> None:
-    """Print real file names so you can write benchmark questions about YOUR files."""
-    from search.common import resolve_root
-    files, _ = semantic._scan_searchable_files(resolve_root(root), 600)
-    print(f"Newest {count} readable files in {root}. Write a question about a few of them in your own\n"
-          "words (Persian or English) and put part of the file name in \"expect\":\n")
+class Resources:
+    """Sample Python and local Ollama processes separately, including children
+    named ollama. RSS sums can double-count shared pages. CPU 100% = one core.
+    System available-memory delta includes unrelated processes.
+    """
+    def __init__(self):
+        self.stop_event = threading.Event()
+        self.processes = {}
+        self.samples = []
+        self.error = None
+        self.baseline_available = psutil.virtual_memory().available
+
+    def _sample(self):
+        rss = {"python": 0, "ollama": 0}
+        cpu = {"python": 0.0, "ollama": 0.0}
+        seen = set()
+        for p in psutil.process_iter(["pid", "name"]):
+            group = "python" if p.pid == os.getpid() else (
+                "ollama" if "ollama" in (p.info.get("name") or "").casefold() else None)
+            if group is None:
+                continue
+            try:
+                key = (p.pid, p.create_time())
+                proc = self.processes.setdefault(key, p)
+                rss[group] += proc.memory_info().rss
+                cpu[group] += proc.cpu_percent(interval=None)
+                seen.add(key)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+        self.processes = {k: v for k, v in self.processes.items() if k in seen}
+        self.samples.append((rss, cpu, psutil.virtual_memory().available))
+
+    def _run(self):
+        try:
+            while not self.stop_event.wait(0.25):
+                self._sample()
+        except Exception as exc:
+            self.error = type(exc).__name__
+
+    def __enter__(self):
+        self._sample()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop_event.set()
+        self.thread.join()
+        self._sample()
+
+    def report(self):
+        out = {"samples": len(self.samples), "sample_interval_s": 0.25,
+               "sampling_error": self.error}
+        for group in ("python", "ollama"):
+            out[group] = {
+                "baseline_rss_mib": round(self.samples[0][0][group] / MIB, 1),
+                "peak_sampled_rss_mib": round(max(s[0][group] for s in self.samples) / MIB, 1),
+                "mean_sampled_cpu_pct": round(statistics.mean(s[1][group] for s in self.samples[1:]), 1) if len(self.samples) > 1 else None,
+                "peak_sampled_cpu_pct": round(max(s[1][group] for s in self.samples[1:]), 1) if len(self.samples) > 1 else None,
+            }
+        out["system_available_baseline_mib"] = round(self.baseline_available / MIB, 1)
+        out["system_available_min_mib"] = round(min(s[2] for s in self.samples) / MIB, 1)
+        return out
+
+
+def _index_paths() -> set[str]:
+    with sqlite3.connect(semantic.DB_PATH) as conn:
+        return {str(Path(row[0]).resolve()) for row in conn.execute("SELECT path FROM semantic_files")}
+
+
+def _index_bytes() -> int:
+    return sum(p.stat().st_size for p in semantic.DB_PATH.parent.glob("bench.sqlite*") if p.is_file())
+
+
+async def _queries(model, root, cases, indexed, repeats, use_dense):
+    first_latencies, warm_latencies, scores, modes = [], [], [], Counter()
+    with Resources() as resources:
+        for i, case in enumerate(cases, 1):
+            for repeat in range(repeats):
+                t0 = time.perf_counter()
+                result = await semantic.hybrid_retrieve(
+                    case["query"], root=str(root), model=model, top_k=10, per_file=1,
+                    auto_index=False, refresh_stale=False, use_dense=use_dense,
+                )
+                ms = (time.perf_counter() - t0) * 1000
+                modes[result["mode"]] += 1
+                if repeat == 0:
+                    first_latencies.append(ms)
+                    scores.append(score_case(case, [c["path"] for c in result["chunks"]], root, indexed))
+                else:
+                    warm_latencies.append(ms)
+    return {
+        **aggregate(scores),
+        "query_modes": dict(modes),
+        "first_query_ms": round(first_latencies[0], 1),
+        "query_ms": round(statistics.median(first_latencies), 1),
+        "repeat_query_median_ms": round(statistics.median(warm_latencies), 1) if warm_latencies else None,
+        "uncovered_case_numbers": [i for i, s in enumerate(scores, 1) if not s["covered"]],
+        "missed_covered_case_numbers": [i for i, s in enumerate(scores, 1) if s["covered"] and not s["mrr"]],
+        "query_resources": resources.report(),
+    }
+
+
+async def evaluate(model, root, cases, max_files, repeats=2, include_baseline=False):
+    root = resolve_root(root)
+    saved_db = semantic.DB_PATH
+    with tempfile.TemporaryDirectory(prefix="deep-search-bench-") as temp:
+        semantic.DB_PATH = Path(temp) / "bench.sqlite"
+        try:
+            with Resources() as resources:
+                t0 = time.perf_counter()
+                built = await semantic.build_index(root=str(root), model=model, force=True, max_files=max_files)
+                build_seconds = time.perf_counter() - t0
+            indexed = _index_paths()
+            size = _index_bytes()
+            row = {
+                "model": model, "effective_model": built.get("model"), "mode": built.get("mode"),
+                "files": len(indexed), "chunks": built.get("chunks_written"),
+                "build_s": round(build_seconds, 2), "index_bytes": size,
+                "scan_complete": built.get("scan_complete"), "scan_truncated": built.get("scan_truncated"),
+                "reported_scan_error_count": len(built.get("errors", [])),
+                "build_resources": resources.report(),
+            }
+            row.update(await _queries(model, root, cases, indexed, repeats, True))
+            row["valid_hybrid_run"] = bool(
+                built.get("mode") == "hybrid" and semantic._norm_model(built.get("model")) == semantic._norm_model(model)
+                and row["query_modes"] == {"hybrid": len(cases) * repeats}
+                and row["covered_cases"] > 0
+            )
+            if include_baseline:
+                row["bm25_baseline"] = {
+                    "model": "BM25 only", "shared_index_from": model,
+                    "files": len(indexed),
+                    **await _queries(model, root, cases, indexed, repeats, False),
+                }
+            return row
+        finally:
+            semantic._FTS_OK.pop(str(semantic.DB_PATH), None)
+            semantic._FTS_CHECKED.discard(str(semantic.DB_PATH))
+            semantic.DB_PATH = saved_db
+
+
+def _list_files(root: str, count: int):
+    files, scan = semantic._scan_searchable_files(resolve_root(root), max(600, count))
+    base = resolve_root(root)
     for path in files[:count]:
-        print("  ", path.name, "   ->", path.parent.name)
+        print(path.relative_to(base))
 
 
-async def _main(args) -> None:
+async def _main(args):
+    root = resolve_root(args.root)
+    if not root.is_dir():
+        raise SystemExit("Search root does not exist or is not a directory.")
     if args.list_files:
-        _list_files(args.root, args.list_files)
+        _list_files(str(root), args.list_files)
         return
-    cases = json.loads(Path(args.cases).read_text(encoding="utf-8"))
+    if urlparse(semantic.OLLAMA_URL).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise SystemExit("Benchmark requires a loopback Ollama URL; no files will be sent remotely.")
+    cases = load_cases(Path(args.cases))
+    have = set(await semantic.installed_models(ttl=0))
+    missing = [m for m in args.models if semantic._norm_model(m) not in have]
+    if missing:
+        raise SystemExit("Missing local embedding model(s) or Ollama unavailable: " + ", ".join(missing))
     rows = []
+    baseline = None
     for model in args.models:
-        print(f"-> {model} ...", flush=True)
-        rows.append(await evaluate(model, args.root, cases, args.max_files))
-    rows.append(await evaluate("keyword-only", args.root, cases, args.max_files, use_dense=False)
-                | {"model": f"{args.models[0]} (BM25 only)"})
-    print("\n" + _table(rows))
-    if all(r["hit@5"] == 0 for r in rows):
-        print("\nNo question matched any file name, so this run says NOTHING about the models.\n"
-              "Check the \"expect\" words in your cases file (use --list-files to see real names).")
-    for r in rows:
-        if r["misses"]:
-            print(f"\n{r['model']} missed: " + "; ".join(r["misses"]))
+        print(f"Benchmarking {model} ...", flush=True)
+        row = await evaluate(model, str(root), cases, args.max_files, args.repeats, include_baseline=baseline is None)
+        baseline = row.pop("bm25_baseline", baseline)
+        rows.append(row)
+    report = {
+        "hardware": {"os": platform.platform(), "architecture": platform.machine(),
+                     "logical_cpus": psutil.cpu_count(), "physical_ram_mib": round(psutil.virtual_memory().total / MIB)},
+        "case_count": len(cases), "exact_label_cases": sum("relevant_paths" in c for c in cases),
+        "max_files": args.max_files, "repeats": args.repeats,
+        "results": rows, "bm25_baseline": baseline,
+        "notes": ["Only covered cases enter quality scores. Legacy substring labels support hit/MRR only.",
+                  "First query is after index build, not a forced cold model start.",
+                  "RAM/CPU are sampled estimates; Ollama RSS is not total Metal/unified memory.",
+                  "Use a quiet Mac, fixed corpus, and repeat in reverse model order for fair comparisons.",
+                  "This measures retrieval, not the Groq-powered query planner or final chat answer."],
+    }
+    output = json.dumps(report, ensure_ascii=False, indent=2)
+    print(output)
+    if args.output:
+        dest = Path(args.output)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # Exclusive create: never overwrite an existing report or production database.
+        with dest.open("x", encoding="utf-8") as handle:
+            handle.write(output + "\n")
+        print(f"Report saved: {dest}")
+    if not all(r["valid_hybrid_run"] for r in rows):
+        raise SystemExit("At least one hybrid run was incomplete/fell back or had no covered cases; do not rank models.")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default="home")
     parser.add_argument("--cases", default="bench_cases.example.json")
-    parser.add_argument("--list-files", type=int, default=0, metavar="N",
-                        help="just print N real file names to help you write questions")
+    parser.add_argument("--list-files", type=int, default=0)
     parser.add_argument("--models", nargs="+", default=["bge-m3", "nomic-embed-text"])
     parser.add_argument("--max-files", type=int, default=300)
-    asyncio.run(_main(parser.parse_args()))
+    parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--output")
+    args = parser.parse_args()
+    if not 1 <= args.max_files <= 5000 or not 1 <= args.repeats <= 10 or args.list_files < 0:
+        parser.error("Use max-files 1..5000, repeats 1..10, list-files >= 0.")
+    asyncio.run(_main(args))
