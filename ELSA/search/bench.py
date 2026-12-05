@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 from collections import Counter
+from contextlib import closing
+import hashlib
 import json
 import math
 import os
@@ -154,7 +156,7 @@ class Resources:
 
 
 def _index_paths() -> set[str]:
-    with sqlite3.connect(semantic.DB_PATH) as conn:
+    with closing(sqlite3.connect(semantic.DB_PATH)) as conn:
         return {str(Path(row[0]).resolve()) for row in conn.execute("SELECT path FROM semantic_files")}
 
 
@@ -206,6 +208,7 @@ async def evaluate(model, root, cases, max_files, repeats=2, include_baseline=Fa
             row = {
                 "model": model, "effective_model": built.get("model"), "mode": built.get("mode"),
                 "files": len(indexed), "chunks": built.get("chunks_written"),
+                "indexed_corpus_sha256": hashlib.sha256(json.dumps(sorted(indexed), ensure_ascii=False).encode("utf-8")).hexdigest(),
                 "build_s": round(build_seconds, 2), "index_bytes": size,
                 "scan_complete": built.get("scan_complete"), "scan_truncated": built.get("scan_truncated"),
                 "reported_scan_error_count": len(built.get("errors", [])),
@@ -258,7 +261,10 @@ async def _main(args):
         row = await evaluate(model, str(root), cases, args.max_files, args.repeats, include_baseline=baseline is None)
         baseline = row.pop("bm25_baseline", baseline)
         rows.append(row)
+    comparable = len({r["indexed_corpus_sha256"] for r in rows}) == 1 and len({tuple(r["uncovered_case_numbers"]) for r in rows}) == 1
     report = {
+        "comparison_ready": comparable and all(r["valid_hybrid_run"] for r in rows),
+        "same_indexed_paths_and_case_coverage": comparable,
         "hardware": {"os": platform.platform(), "architecture": platform.machine(),
                      "logical_cpus": psutil.cpu_count(), "physical_ram_mib": round(psutil.virtual_memory().total / MIB)},
         "case_count": len(cases), "exact_label_cases": sum("relevant_paths" in c for c in cases),
@@ -279,8 +285,8 @@ async def _main(args):
         with dest.open("x", encoding="utf-8") as handle:
             handle.write(output + "\n")
         print(f"Report saved: {dest}")
-    if not all(r["valid_hybrid_run"] for r in rows):
-        raise SystemExit("At least one hybrid run was incomplete/fell back or had no covered cases; do not rank models.")
+    if not report["comparison_ready"]:
+        raise SystemExit("Model run incomplete/fell back, no covered cases, or unequal indexed paths/coverage; do not rank models.")
 
 
 if __name__ == "__main__":
