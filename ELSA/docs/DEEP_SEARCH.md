@@ -1,4 +1,4 @@
-# ELSA Deep Search v2
+# ELSA Deep Search v4
 
 ELSA v24 adds a read-first local search layer for your Mac.
 
@@ -34,7 +34,7 @@ Files stay on your Mac.
 One-time model setup:
 
 ```bash
-ollama pull nomic-embed-text
+ollama pull bge-m3
 ```
 
 You can ask ELSA to build/update the index:
@@ -92,3 +92,47 @@ content rewrites, file types. Falls back to rules if the model is unavailable or
 **Results (`search/deep.py`, `tools/file_query_tools.py`)**
 Name + content + meaning evidence is fused by rank. Each hit says why it matched
 (name / content / meaning) and how confident the evidence is (strong / likely / possible).
+
+
+## v4 acceptance: local retrieval and M4 resource measurements
+
+The engine is already implemented. Keep its configuration unchanged until the
+measurements have been reviewed. Close the HUD/engine and other heavy workloads
+for the benchmark; leave local Ollama running. The benchmark requires a loopback
+Ollama address and existing model installations (check with ollama list).
+From the ELSA directory:
+
+    PYTHONPATH=. .venv/bin/python test_search_bench.py
+    PYTHONPATH=. .venv/bin/python test_search_index_engine.py
+    PYTHONPATH=. .venv/bin/python test_search_hybrid.py
+    PYTHONPATH=. .venv/bin/python test_deep_search_planner.py
+
+Project-document smoke test, using real existing files and bilingual relevance labels:
+
+    PYTHONPATH=. .venv/bin/python -m search.bench --root "$PWD/docs" --cases bench_cases.project_docs.json --models bge-m3 nomic-embed-text --max-files 100 --repeats 2 --output "eval/deep-search-project-$(date +%Y%m%d-%H%M%S).json"
+
+For representative personal files, use a selected real folder, list candidates
+with --list-files 30, and create bench_cases.local.json with 10–20 realistic
+Persian and English queries. Each relevant_paths list contains exact paths
+relative to that root, not guessed filename substrings. Example:
+
+    [{"query":"where is the deployment guide?", "relevant_paths":["project/DEPLOY.md"]}]
+
+Legacy expect labels are supported only for hit rates/MRR; exact labels are
+needed for precision, recall and nDCG. Uncovered cases are reported separately
+and excluded from quality scoring. A model comparison with different coverage
+is not conclusive. Increase max-files or narrow the corpus if labels are absent.
+Review relevance labels before using scores as acceptance evidence.
+
+The report measures index build time and size (including SQLite sidecars),
+first-query latency after build, median initial/repeat-query latency, hit@1,
+hit@5, MRR, precision@5, recall@10 and nDCG@10 (exact labels only), scan coverage,
+effective model, actual retrieval modes, and sampled Python/Ollama RSS and CPU.
+The BM25-only baseline reuses the first model's disposable index; no live index
+is modified. RSS is not total Apple unified/GPU memory; system available memory
+is also sampled. CPU 100% is one logical core. No forced cold start or model
+unload is performed. Repeat in reverse model order when comparing resource use.
+No Groq requests are made by this benchmark. The full Deep Search experience,
+including the Groq query planner, requires separate real-HUD acceptance tests.
+Do not declare the phase passed until those and representative file/resource
+tests have been reviewed.
