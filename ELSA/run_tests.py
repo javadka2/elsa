@@ -44,6 +44,7 @@ TESTS = (
     "conversation/test_language.py",
     "test_stability_fixes.py",
     "test_search_index_engine.py",
+    "test_search_bench.py",
     "test_conversation_reliability.py",
 )
 
