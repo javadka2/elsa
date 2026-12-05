@@ -14,9 +14,11 @@ just because an individual feature is convenient to add.
 - Classify Groq throttling separately from account quota exhaustion.
 - Do not silently switch chat to a local model or increase local RAM use.
 
-## 1. Deep Search v4 — first major feature phase
+## 1. Deep Search v4 — implemented, acceptance pending
 
-Complete this phase before Desktop & App Intelligence.
+The index, BGE-M3 configuration, hybrid retrieval and query planner already exist.
+Do not rebuild them. Complete measured acceptance before expanding the app agent.
+See DEEP_SEARCH.md for the local quality/resource benchmark.
 
 - Finish and harden the index engine: incremental updates, safe rebuilds, correct root membership, and incomplete-scan handling.
 - Add BGE-M3 as the selected local embedding model for Deep Search, while keeping search and memory embedding configuration independent.
