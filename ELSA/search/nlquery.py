@@ -247,7 +247,8 @@ def parse_file_question(text: str, now: datetime | None = None) -> Parsed | None
     plural = bool(re.search(r"\bها\b|\bهای\b|\bهام\b|photos|videos|files|images|pdfs|songs|documents|screenshots|projects", t))
     explicit = _numbers(t)
     singular_newest = bool(sort and sort[0] == "modified" and not count and not plural)
-    limit = explicit or (1 if (singular_newest or (sort and OPEN.search(t) and not plural)) else 10)
+    wants_all = bool(re.search(r"\b(?:all|every)\b|(?:همه|تمام)\s*(?:ی|\u200cی)?", t)) and bool(LIST.search(t)) and not count and not rand
+    limit = explicit or (200 if wants_all else (1 if (singular_newest or (sort and OPEN.search(t) and not plural)) else 10))
     random_count = (explicit or 1) if rand else 0
     query = FileQuery(
         roots=roots, types=[ft for ft in types if ft.key != "ebook"] if len(types) > 1 else types, name_contains=name,

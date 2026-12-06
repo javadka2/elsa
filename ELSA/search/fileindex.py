@@ -6,6 +6,7 @@ it stops early. Permission-denied folders are collected so the user can be told.
 """
 from __future__ import annotations
 
+import hashlib
 import heapq
 import os
 import random
@@ -90,6 +91,7 @@ class QueryResult:
     offset: int = 0
     paginated: bool = False
     errors: int = 0
+    snapshot: str = ""
 
     @property
     def scan_complete(self) -> bool:
@@ -193,6 +195,7 @@ def run_query(q: FileQuery, *, rng: random.Random | None = None) -> QueryResult:
     by_kind: dict[str, int] = {}
     total_size = 0
     matched_count = 0
+    snapshot_sum = 0
     roots = [str(Path(r).resolve()) for r in q.roots]
     limit = max(1, min(int(q.limit or 10), 200))
     offset = int(q.offset)
@@ -240,6 +243,10 @@ def run_query(q: FileQuery, *, rng: random.Random | None = None) -> QueryResult:
             getattr(stat, "st_birthtime", stat.st_ctime), "folder" if is_dir else taxonomy.kind_of(entry.name),
         )
         matched_count += 1
+        if not (q.count_only or random_mode):
+            # Order-independent fingerprint of all matching paths and ordering keys.
+            payload = repr((item.path, sort_key(item))).encode("utf-8", errors="surrogateescape")
+            snapshot_sum = (snapshot_sum + int.from_bytes(hashlib.sha256(payload).digest(), "big")) % (1 << 256)
         total_size += item.size
         by_kind[item.kind] = by_kind.get(item.kind, 0) + 1
 
@@ -288,6 +295,7 @@ def run_query(q: FileQuery, *, rng: random.Random | None = None) -> QueryResult:
         dict(sorted(by_kind.items(), key=lambda kv: kv[1], reverse=True)),
         time.monotonic() - started,
         offset=offset, paginated=not (q.count_only or random_mode), errors=counters["errors"],
+        snapshot=f"{matched_count}:{snapshot_sum:064x}" if not (q.count_only or random_mode) else "",
     )
 
 

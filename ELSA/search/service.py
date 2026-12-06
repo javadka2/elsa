@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import time
 from datetime import datetime
@@ -226,7 +227,7 @@ def _directory_entries(directory: Path, kind: str, types: str = "", include_hidd
             if match:
                 entries.append(child)
         except OSError:
-            continue
+            raise
     return sorted(entries, key=lambda p: (0 if p.is_dir() else 1, p.name.casefold(), p.name))
 
 
@@ -235,6 +236,7 @@ def count_directory_items(
     kind: str = "image",
     language: str = "fa",
     types: str = "",
+    include_hidden: bool = False,
 ) -> str:
     """Count immediate visible children using the same rules as list_directory."""
     directory = resolve_read_path(path)
@@ -246,7 +248,7 @@ def count_directory_items(
     if normalized_kind not in {"image", "file", "folder", "all", "breakdown"}:
         raise ValueError("kind must be image, file, folder, all or breakdown")
     try:
-        matches = _directory_entries(directory, normalized_kind, types)
+        matches = _directory_entries(directory, normalized_kind, types, include_hidden)
     except (PermissionError, OSError) as exc:
         return _language_text(language, f"نتونستم این پوشه رو بخونم: {exc}", f"I couldn't read that folder: {exc}")
 
@@ -277,6 +279,7 @@ def count_directory_items(
 def list_directory_page(
     path: str = "", root: str = "home", limit: int = 100, language: str = "fa",
     kind: str = "all", types: str = "", offset: int = 0, include_hidden: bool = False,
+    expected_snapshot: str = "",
 ):
     """Structured page of immediate children; no embedding or content reading."""
     from tools.result import ToolResult
@@ -299,6 +302,9 @@ def list_directory_page(
     try:
         matches = _directory_entries(directory, normalized_kind, types, include_hidden)
         total = len(matches)
+        snapshot = hashlib.sha256(repr([str(p) for p in matches]).encode("utf-8", errors="surrogateescape")).hexdigest()
+        if expected_snapshot and snapshot != expected_snapshot:
+            return failure("محتویات پوشه تغییر کرده؛ فهرست را از ابتدا درخواست کن.", "The directory listing changed; request the listing again from the beginning.", "invalid")
         shown = matches[offset:offset + max(1, min(int(limit), 200))]
         items = []
         for child in shown:
@@ -324,7 +330,7 @@ def list_directory_page(
         text += "\n" + _language_text(language, f"{total - end:,} مورد باقی مانده؛ صفحه بعد را بخواه.", f"{total - end:,} remaining; ask for the next page.")
     return ToolResult(text=text, data={"items": items, "count": total, "offset": offset,
         "returned": len(items), "has_more": has_more, "next_offset": end if has_more else None,
-        "scan_complete": True, "truncated": False, "denied": []})
+        "scan_complete": True, "truncated": False, "denied": [], "snapshot": snapshot})
 
 
 def list_directory(

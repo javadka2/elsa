@@ -770,7 +770,7 @@ class ConversationEngine:
         if isinstance(result, ToolResult) and tool_name in {"query_files", "list_directory", "ask_computer"}:
             next_offset = result.data.get("next_offset")
             if type(next_offset) is int and next_offset > 0 and result.data.get("scan_complete") is True:
-                next_args = {**arguments, "offset": next_offset}
+                next_args = {**arguments, "offset": next_offset, "expected_snapshot": result.data.get("snapshot", "")}
                 if tool_name == "query_files":
                     next_args["open"] = False
                 self.recent_tool_activity[-1]["file_page"] = {"tool": tool_name, "arguments": next_args}

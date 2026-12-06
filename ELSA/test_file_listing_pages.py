@@ -43,11 +43,20 @@ def main():
         result = asyncio.run(query_files(location=str(root), sort="name", descending=False, limit=200, language="en"))
         assert result.data["count"] == 589 and result.data["next_offset"] == 200
         assert result.data["scan_complete"] and result.data["has_more"]
+        continued = asyncio.run(query_files(location=str(root), sort="name", descending=False, limit=200, offset=200, expected_snapshot=result.data["snapshot"], language="en"))
+        assert continued.ok and continued.data["returned"] == 200
+        (root / "new.unknown").touch()
+        changed = asyncio.run(query_files(location=str(root), sort="name", descending=False, limit=200, offset=200, expected_snapshot=result.data["snapshot"], language="en"))
+        assert not changed.ok
+        (root / "new.unknown").unlink()
         direct = list_directory_page(path=str(root / "two"), limit=200, language="en")
         assert direct.data["count"] == 295 and direct.data["next_offset"] == 200
         last = list_directory_page(path=str(root / "two"), limit=200, offset=200, language="en")
         assert last.data["returned"] == 95 and last.data["next_offset"] is None
         assert not {p["path"] for p in direct.items} & {p["path"] for p in last.items}
+        (root / "two" / "new.unknown").touch()
+        assert not list_directory_page(path=str(root / "two"), limit=200, offset=200, expected_snapshot=direct.data["snapshot"]).ok
+        (root / "two" / "new.unknown").unlink()
         assert isinstance(list_directory(path=str(root), language="en"), str)
         assert not list_directory_page(path=str(root / "missing")).ok
         args = {"location": str(root), "limit": 200, "offset": 200}

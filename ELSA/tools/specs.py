@@ -129,7 +129,7 @@ SPECS: list[ToolSpec] = [
         'count_directory_items', 'files', 'read',
         'شمارش فایل، عکس یا پوشه در یک پوشه',
         'Count files, images or folders in one directory',
-        '{"path":"مسیر دقیق پوشه","kind":"image|file|folder|all"}',
+        '{"path":"مسیر دقیق پوشه","kind":"image|file|folder|all|breakdown","types":"","include_hidden":false}',
     ),
     ToolSpec(
         'ask_computer', 'files', 'read',

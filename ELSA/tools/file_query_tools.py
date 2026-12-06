@@ -102,13 +102,15 @@ def _result(qr: QueryResult, text: str, intent: str) -> ToolResult:
                                        "intent": intent, "truncated": qr.truncated, "denied": qr.denied,
                                        "scan_complete": qr.scan_complete, "scan_errors": qr.errors,
                                        "offset": qr.offset, "returned": len(qr.items), "has_more": qr.has_more,
-                                       "next_offset": qr.next_offset})
+                                       "next_offset": qr.next_offset, "snapshot": qr.snapshot})
 
 
-async def _execute(q: FileQuery, intent: str, language: str, where: str, date_label: str, open_it: bool) -> ToolResult:
+async def _execute(q: FileQuery, intent: str, language: str, where: str, date_label: str, open_it: bool, expected_snapshot: str = "") -> ToolResult:
     if not q.roots:
         return ToolResult(text=msg(language, "اون پوشه یا مسیر رو پیدا نکردم.", "I couldn't find that folder or path."), ok=False, error="path")
     qr = await asyncio.to_thread(run_query, q)
+    if expected_snapshot and (not qr.scan_complete or qr.snapshot != expected_snapshot):
+        return ToolResult(text=msg(language, "فهرست فایل‌ها تغییر کرده یا اسکن ناقص است؛ فهرست را از ابتدا درخواست کن.", "The file list changed or the scan is incomplete; request the listing again from the beginning."), ok=False, error="invalid")
     text = render(q, qr, intent, language, where, date_label)
     if open_it and len(qr.items) == 1:
         opened = await asyncio.to_thread(open_path, qr.items[0].path)
@@ -121,22 +123,22 @@ async def query_files(
     min_size: str = "", max_size: str = "", sort: str = "modified", descending: bool = True, limit: int = 10,
     count_only: bool = False, random_count: int = 0, open: bool = False, language: str = "fa",  # noqa: A002
     offset: int = 0, kind: str = "file", recursive: bool = True, include_hidden: bool = False,
-    include_excluded: bool = False,
+    include_excluded: bool = False, expected_snapshot: str = "",
 ) -> ToolResult:
     arguments = {k: v for k, v in locals().items() if k not in {"language", "open"}}
     q = query_from_arguments(arguments)
     names = [n for n in str(location or "computer").replace("|", ",").split(",") if n.strip()]
     where = ("in " if language == "en" else "توی ") + " و ".join(WHERE_LABEL.get(n.strip().lower(), (n, n))[1 if language == "en" else 0] for n in names)
     intent = "count" if q.count_only else "random" if (q.random_count or q.sort == "random") else "list"
-    return await _execute(q, intent, language, where, "", bool(open) and (q.random_count == 1 or q.limit == 1))
+    return await _execute(q, intent, language, where, "", bool(open) and offset == 0 and (q.random_count == 1 or q.limit == 1), expected_snapshot)
 
 
-async def ask_computer(question: str, language: str = "fa", offset: int = 0) -> ToolResult:
+async def ask_computer(question: str, language: str = "fa", offset: int = 0, expected_snapshot: str = "") -> ToolResult:
     parsed: Parsed | None = parse_file_question(question)
     if parsed is not None:
         parsed.query.offset = offset
         where = msg(language, f"روی {parsed.location_label}", f"on {parsed.location_label}") if parsed.location_names else ""
-        return await _execute(parsed.query, parsed.intent, language, where, parsed.date_label, parsed.query.open_after and offset == 0)
+        return await _execute(parsed.query, parsed.intent, language, where, parsed.date_label, parsed.query.open_after and offset == 0, expected_snapshot)
     if offset:
         return ToolResult(text=msg(language, "صفحه‌بندی این جست‌وجو در دسترس نیست.", "Paging is unavailable for this search."), ok=False, error="invalid")
     return await deep_search(query=question, language=language)
