@@ -751,6 +751,8 @@ class ConversationEngine:
                 self.pending_confirmation = pending
             result_text = result.text
             exact_count = result.data.get("count")
+            if result.data.get("scan_complete") is False:
+                exact_count = None
         else:
             result_text = str(result)
             exact_count = None
@@ -765,6 +767,13 @@ class ConversationEngine:
             )
         self._update_active_directory_from_tool(tool_name, arguments)
         self._record_tool_activity(tool_name, arguments, "completed", result_count=exact_count)
+        if isinstance(result, ToolResult) and tool_name in {"query_files", "list_directory", "ask_computer"}:
+            next_offset = result.data.get("next_offset")
+            if type(next_offset) is int and next_offset > 0 and result.data.get("scan_complete") is True:
+                next_args = {**arguments, "offset": next_offset}
+                if tool_name == "query_files":
+                    next_args["open"] = False
+                self.recent_tool_activity[-1]["file_page"] = {"tool": tool_name, "arguments": next_args}
         self._emit({"type": "tool", "name": tool_name, "status": "done"})
         return result_text
 

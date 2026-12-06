@@ -95,6 +95,7 @@ ROUTER_PROMPT = """
 - اگر فقط درباره یک عملیات احتمالی حرف می‌زند، برنامه‌ریزی می‌کند یا فرضی سؤال می‌کند، ابزار اجرا نکن.
 - درخواست مودبانه‌ی عملی مثل «می‌تونی این فایل رو باز کنی؟» وقتی هدف مشخص و اقدام فعلی روشن است، می‌تواند درخواست اجرا باشد؛ سؤال کلی مثل «می‌تونی فایل‌ها رو باز کنی؟» درخواست اجرا نیست.
 - اگر کاربر فقط می‌خواهد بداند چه فایل‌هایی در یک پوشه هستند، list_directory را انتخاب کن؛ semantic_search و ask_files جایگزین فهرست واقعی پوشه نیستند.
+- برای فهرست یا شمارش بازگشتی در تمام زیرپوشه‌ها از query_files با location دقیق، recursive=true، kind=file|folder|all و count_only متناسب استفاده کن. برای «همه» در فهرست، limit=200 و offset=0؛ ادامه با offset واقعی انجام می‌شود. در حالت معمول فایل‌های مخفی و پوشه‌های کش/وابستگی مستثنا هستند؛ فقط در صورت درخواست صریح include_hidden/include_excluded را فعال کن. هرگز نتیجه محدود را فهرست کامل معرفی نکن.
 - تشخیص «رفتن به پوشه» از «دیدن محتویات پوشه» یک تصمیم معنایی مستقل است، نه تطبیق چند کلمه.
 - اگر هدف اصلی کاربر فقط تغییر پوشه فعلی ELSA است، پاسخ navigate بده؛ list_directory را اجرا نکن و هیچ فایلی را نمایش نده.
 - اگر کاربر صریحاً می‌خواهد محتویات، فایل‌ها، عکس‌ها یا زیرپوشه‌ها را ببیند، ابزار مناسب فهرست را انتخاب کن.
@@ -142,7 +143,7 @@ get_file_info -> {"path":"مسیر کامل"}
 recent_files -> {"root":"computer|home|desktop|documents|downloads|هر مسیر قابل‌خواندن","days":7,"limit":20}
 largest_files -> {"root":"computer|home|desktop|documents|downloads|هر مسیر قابل‌خواندن","limit":20}
 find_projects -> {"query":"نام تقریبی پروژه یا خالی","root":"computer|home|desktop|documents|downloads|هر مسیر قابل‌خواندن","limit":20}
-list_directory -> {"path":"مسیر پوشه؛ اگر معلوم است مسیر نسبی مانند Parent/Child یا مسیر کامل استفاده کن","root":"فقط یکی از computer یا home یا desktop یا documents یا downloads؛ اگر path مشخص است root را حذف کن","limit":100}
+list_directory -> {"path":"مسیر پوشه؛ اگر معلوم است مسیر نسبی مانند Parent/Child یا مسیر کامل استفاده کن","root":"فقط یکی از computer یا home یا desktop یا documents یا downloads؛ اگر path مشخص است root را حذف کن","limit":100,"offset":0,"kind":"all|file|folder|image","types":"","include_hidden":false}
 count_directory_items -> {"path":"مسیر دقیق پوشه فعلی یا پوشه‌ای که کاربر مشخص کرده","kind":"image|file|folder|all"}
 path_exists -> {"name":"اسم دقیق فایل یا پوشه","root":"computer|home|desktop|documents|downloads|هر مسیر قابل‌خواندن","kind":"any|file|folder"}
 

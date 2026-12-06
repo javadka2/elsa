@@ -203,14 +203,14 @@ IMAGE_EXTENSIONS = {
 }
 
 
-def _directory_entries(directory: Path, kind: str, types: str = "") -> list[Path]:
+def _directory_entries(directory: Path, kind: str, types: str = "", include_hidden: bool = False) -> list[Path]:
     """One matching policy for directory listing and counting (never recursive)."""
     from search import taxonomy
 
     selected_types = taxonomy.resolve(types) if types.strip() else []
     entries: list[Path] = []
     for child in directory.iterdir():
-        if child.name.startswith(".") or child.is_symlink():
+        if (child.name.startswith(".") and not include_hidden) or child.is_symlink():
             continue
         try:
             is_file = child.is_file()
@@ -227,7 +227,7 @@ def _directory_entries(directory: Path, kind: str, types: str = "") -> list[Path
                 entries.append(child)
         except OSError:
             continue
-    return sorted(entries, key=lambda p: (0 if p.is_dir() else 1, p.name.casefold()))
+    return sorted(entries, key=lambda p: (0 if p.is_dir() else 1, p.name.casefold(), p.name))
 
 
 def count_directory_items(
@@ -274,48 +274,66 @@ def count_directory_items(
     return heading
 
 
-def list_directory(
-    path: str = "",
-    root: str = "home",
-    limit: int = 100,
-    language: str = "fa",
-    kind: str = "all",
-    types: str = "",
-) -> str:
-    """List immediate visible children with optional type filters, never recursing."""
+def list_directory_page(
+    path: str = "", root: str = "home", limit: int = 100, language: str = "fa",
+    kind: str = "all", types: str = "", offset: int = 0, include_hidden: bool = False,
+):
+    """Structured page of immediate children; no embedding or content reading."""
+    from tools.result import ToolResult
+    from search import taxonomy
+
     directory = resolve_read_path(path) if path.strip() else resolve_root(root)
+    def failure(fa, en, code):
+        _remember_paths([])
+        return ToolResult(text=_language_text(language, fa, en), ok=False, error=code)
     if not directory.exists():
-        _remember_paths([])
-        return _language_text(language, "این پوشه وجود نداره.", "That folder doesn't exist.")
+        return failure("این پوشه وجود نداره.", "That folder doesn't exist.", "path")
     if not directory.is_dir():
-        _remember_paths([])
-        return _language_text(language, "این مسیر پوشه نیست.", "That path isn't a folder.")
+        return failure("این مسیر پوشه نیست.", "That path isn't a folder.", "path")
     normalized_kind = (kind or "all").strip().lower()
     if normalized_kind not in {"image", "file", "folder", "all"}:
         raise ValueError("kind must be image, file, folder or all")
+    offset = int(offset)
+    if offset < 0:
+        raise ValueError("offset must be nonnegative")
     try:
-        matches = _directory_entries(directory, normalized_kind, types)
-    except (PermissionError, OSError) as exc:
-        _remember_paths([], listed_directory=directory)
-        return _language_text(language, f"نتونستم این پوشه رو بخونم: {exc}", f"I couldn't read that folder: {exc}")
-
-    max_results = max(1, min(int(limit), 200))
-    shown = matches[:max_results]
+        matches = _directory_entries(directory, normalized_kind, types, include_hidden)
+        total = len(matches)
+        shown = matches[offset:offset + max(1, min(int(limit), 200))]
+        items = []
+        for child in shown:
+            stat = child.stat()
+            is_dir = child.is_dir()
+            items.append({"path": str(child), "name": child.name, "folder": str(directory),
+                          "kind": "folder" if is_dir else taxonomy.kind_of(child),
+                          "size": 0 if is_dir else stat.st_size,
+                          "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds")})
+    except OSError:
+        return failure("نتونستم این پوشه رو کامل بخونم.", "I couldn't read this directory completely.", "path")
     _remember_paths(shown, listed_directory=directory)
-    label = directory.name or "Home"
-    if not matches:
-        return _language_text(language, f"موردی در پوشه «{label}» پیدا نشد.", f"Nothing found in {label}.")
-    if normalized_kind == "all" and not types:
-        heading = _language_text(language, f"محتویات {label}:", f"Contents of {label}:")
-    else:
-        from search import taxonomy
-        categories = taxonomy.resolve(types) if types.strip() else []
-        noun_fa = " و ".join(t.fa for t in categories) if categories else {"image": "عکس", "file": "فایل", "folder": "پوشه", "all": "مورد"}[normalized_kind]
-        noun_en = " / ".join(t.en for t in categories) if categories else {"image": "images", "file": "files", "folder": "folders", "all": "items"}[normalized_kind]
-        heading = _language_text(language, f"{noun_fa} در پوشه «{label}» ({len(matches)} مورد):", f"{noun_en} in {label} ({len(matches)} items):")
-    if len(matches) > max_results:
-        heading += _language_text(language, f" (نمایش {max_results} مورد اول)", f" (showing first {max_results})")
-    return heading + "\n" + "\n".join(f"{i}. {item.name}" for i, item in enumerate(shown, 1))
+    end = offset + len(shown)
+    start = offset + 1 if shown else 0
+    has_more = end < total and bool(shown)
+    heading = _language_text(language,
+        f"محتویات {directory} ({total:,} مورد؛ نمایش {start}–{end if shown else 0}):",
+        f"Contents of {directory} ({total:,} items; showing {start}–{end if shown else 0}):")
+    if not shown:
+        heading += "\n" + _language_text(language, "مورد دیگری برای نمایش نیست.", "No items to display.")
+    text = heading + ("\n" + "\n".join(f"{i}. {item.name}" for i, item in enumerate(shown, 1)) if shown else "")
+    if has_more:
+        text += "\n" + _language_text(language, f"{total - end:,} مورد باقی مانده؛ صفحه بعد را بخواه.", f"{total - end:,} remaining; ask for the next page.")
+    return ToolResult(text=text, data={"items": items, "count": total, "offset": offset,
+        "returned": len(items), "has_more": has_more, "next_offset": end if has_more else None,
+        "scan_complete": True, "truncated": False, "denied": []})
+
+
+def list_directory(
+    path: str = "", root: str = "home", limit: int = 100, language: str = "fa",
+    kind: str = "all", types: str = "", offset: int = 0, include_hidden: bool = False,
+) -> str:
+    """Compatibility string API for existing callers."""
+    return list_directory_page(path=path, root=root, limit=limit, language=language,
+        kind=kind, types=types, offset=offset, include_hidden=include_hidden).text
 
 
 def search_files(

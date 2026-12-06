@@ -150,6 +150,14 @@ class Router:
     ) -> dict:
         normalized = routing_text(text).strip().casefold()
 
+        # Page navigation is a continuation of a verified tool result, not a new inferred search.
+        if re.fullmatch(r"(?:next page|show (?:me )?(?:the )?next page|show (?:me )?(?:the )?remaining (?:files|items)|صفحه\s*بعد(?:ی)?|بقیه\s*(?:رو|را)?\s*(?:نشون|نشان)\s*بده)[.!؟? ]*", normalized):
+            latest = (tool_activity or [])[-1:]
+            page = latest[0].get("file_page") if latest and latest[0].get("status") == "completed" else None
+            if isinstance(page, dict) and page.get("tool") in {"query_files", "list_directory", "ask_computer"} and isinstance(page.get("arguments"), dict):
+                return {"type": "tool", "tool": page["tool"], "arguments": dict(page["arguments"])}
+            return {"type": "clarify", "response": "No remaining page from the latest complete listing." if not re.search(r"[\u0600-\u06FF]", text) else "از فهرست کامل قبلی صفحه دیگری برای نمایش ندارم."}
+
         # Clear one-action app commands are executed locally. This avoids
         # spending a Groq Router call on unambiguous "open/close Spotify" requests.
         app_command = self._deterministic_app_command(text)

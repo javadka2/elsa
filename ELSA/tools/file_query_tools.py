@@ -55,6 +55,8 @@ def _notes(qr: QueryResult, language: str) -> list[str]:
     if qr.truncated:
         notes.append(msg(language, f"(فقط {qr.scanned:,} فایل اول رو بررسی کردم؛ ممکنه نتیجه کامل نباشه)",
                          f"(I only scanned the first {qr.scanned:,} files, so the result may be incomplete)"))
+    if qr.errors:
+        notes.append(msg(language, f"در خواندن {qr.errors} مورد خطا رخ داد؛ نتیجه ممکن است ناقص باشد.", f"{qr.errors} filesystem read errors; results may be incomplete."))
     if qr.denied:
         names = ", ".join(Path(d).name for d in qr.denied[:4])
         code = "files_folders" if any(Path(d).name in {"Desktop", "Documents", "Downloads"} for d in qr.denied) else "full_disk_access"
@@ -63,7 +65,7 @@ def _notes(qr: QueryResult, language: str) -> list[str]:
 
 
 def render(q: FileQuery, qr: QueryResult, intent: str, language: str, where: str = "", date_label: str = "") -> str:
-    label = _label(q.types, language)
+    label = _label(q.types, language) if q.kind == "file" or q.types else msg(language, "پوشه" if q.kind == "folder" else "مورد", "folders" if q.kind == "folder" else "items")
     place = f" {where}" if where else ""
     when = ((f" — بازه: {date_label}" if language != "en" else f" — period: {date_label}") if date_label else "")
     if intent == "count" or q.count_only:
@@ -84,15 +86,23 @@ def render(q: FileQuery, qr: QueryResult, intent: str, language: str, where: str
         body = head + "\n" + "\n".join(_line(i, it) for i, it in enumerate(qr.items, 1))
     else:
         sort_name = SORT_LABEL.get(q.sort, SORT_LABEL["modified"])[1 if language == "en" else 0]
-        head = msg(language, f"{len(qr.items)} از {qr.total:,} {label}{place}{when} (بر اساس {sort_name}):",
-                   f"{len(qr.items)} of {qr.total:,} {label}{place}{when} (by {sort_name}):")
+        start = qr.offset + 1 if qr.items else 0
+        end = qr.offset + len(qr.items) if qr.items else 0
+        head = msg(language, f"{len(qr.items)} از {qr.total:,} {label}{place}{when} (بر اساس {sort_name}؛ {start}–{end}):",
+                   f"{len(qr.items)} of {qr.total:,} {label}{place}{when} (by {sort_name}; {start}–{end}):")
         body = head + "\n" + "\n".join(_line(i, it) for i, it in enumerate(qr.items, 1))
+        if qr.next_offset is not None:
+            remaining = qr.total - qr.next_offset
+            body += "\n" + msg(language, f"{remaining:,} مورد باقی مانده؛ برای ادامه صفحه بعد را بخواه.", f"{remaining:,} remaining; ask for the next page.")
     return "\n".join([body, *_notes(qr, language)])
 
 
 def _result(qr: QueryResult, text: str, intent: str) -> ToolResult:
     return ToolResult(text=text, data={"items": [item.as_dict() for item in qr.items], "count": qr.total, "total_size": qr.total_size,
-                                       "intent": intent, "truncated": qr.truncated, "denied": qr.denied})
+                                       "intent": intent, "truncated": qr.truncated, "denied": qr.denied,
+                                       "scan_complete": qr.scan_complete, "scan_errors": qr.errors,
+                                       "offset": qr.offset, "returned": len(qr.items), "has_more": qr.has_more,
+                                       "next_offset": qr.next_offset})
 
 
 async def _execute(q: FileQuery, intent: str, language: str, where: str, date_label: str, open_it: bool) -> ToolResult:
@@ -110,6 +120,8 @@ async def query_files(
     types: str = "", location: str = "computer", name_contains: str = "", modified_after: str = "", modified_before: str = "",
     min_size: str = "", max_size: str = "", sort: str = "modified", descending: bool = True, limit: int = 10,
     count_only: bool = False, random_count: int = 0, open: bool = False, language: str = "fa",  # noqa: A002
+    offset: int = 0, kind: str = "file", recursive: bool = True, include_hidden: bool = False,
+    include_excluded: bool = False,
 ) -> ToolResult:
     arguments = {k: v for k, v in locals().items() if k not in {"language", "open"}}
     q = query_from_arguments(arguments)
@@ -119,11 +131,14 @@ async def query_files(
     return await _execute(q, intent, language, where, "", bool(open) and (q.random_count == 1 or q.limit == 1))
 
 
-async def ask_computer(question: str, language: str = "fa") -> ToolResult:
+async def ask_computer(question: str, language: str = "fa", offset: int = 0) -> ToolResult:
     parsed: Parsed | None = parse_file_question(question)
     if parsed is not None:
+        parsed.query.offset = offset
         where = msg(language, f"روی {parsed.location_label}", f"on {parsed.location_label}") if parsed.location_names else ""
-        return await _execute(parsed.query, parsed.intent, language, where, parsed.date_label, parsed.query.open_after)
+        return await _execute(parsed.query, parsed.intent, language, where, parsed.date_label, parsed.query.open_after and offset == 0)
+    if offset:
+        return ToolResult(text=msg(language, "صفحه‌بندی این جست‌وجو در دسترس نیست.", "Paging is unavailable for this search."), ok=False, error="invalid")
     return await deep_search(query=question, language=language)
 
 

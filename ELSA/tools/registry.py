@@ -11,7 +11,7 @@ from search.service import (
     find_projects,
     get_file_info,
     largest_files,
-    list_directory,
+    list_directory_page as list_directory,
     path_exists,
     preview_file,
     recent_files,
@@ -146,7 +146,7 @@ FILE_RESULT_TOOLS = {
 def _remember_result_items(tool_name: str, arguments: dict, result: ToolResult) -> None:
     """Feed verified file paths into short-lived working memory for follow-ups."""
     items = result.items
-    if not items and tool_name in FILE_RESULT_TOOLS:
+    if not items and "items" not in result.data and tool_name in FILE_RESULT_TOOLS:
         try:
             from search.service import get_last_result_paths
             from search import taxonomy

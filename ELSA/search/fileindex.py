@@ -71,6 +71,9 @@ class FileQuery:
     recursive: bool = True
     include_hidden: bool = False
     open_after: bool = False
+    offset: int = 0
+    kind: str = "file"                # file | folder | all
+    include_excluded: bool = False
 
 
 @dataclass
@@ -84,6 +87,21 @@ class QueryResult:
     by_folder: dict[str, int]
     by_kind: dict[str, int]
     seconds: float
+    offset: int = 0
+    paginated: bool = False
+    errors: int = 0
+
+    @property
+    def scan_complete(self) -> bool:
+        return not self.truncated and not self.denied and not self.errors
+
+    @property
+    def has_more(self) -> bool:
+        return self.paginated and self.offset + len(self.items) < self.total
+
+    @property
+    def next_offset(self) -> int | None:
+        return self.offset + len(self.items) if self.has_more and self.items and self.scan_complete else None
 
 
 def external_volumes() -> list[Path]:
@@ -100,17 +118,22 @@ def _skip_dir(name: str, parent_is_home: bool) -> bool:
     return parent_is_home and name == "Library"
 
 
-def iter_files(roots: list[Path], *, recursive: bool, include_hidden: bool, deadline: float, counters: dict, denied: list[str]):
+def iter_files(roots: list[Path], *, recursive: bool, include_hidden: bool, deadline: float, counters: dict, denied: list[str], include_dirs: bool = False, include_excluded: bool = False):
     home = Path.home()
-    stack = [Path(r) for r in roots]
+    stack = [Path(r).resolve() for r in roots]
+    visited: set[Path] = set()
     while stack:
         folder = stack.pop()
+        if folder in visited:
+            continue
+        visited.add(folder)
         try:
             with os.scandir(folder) as entries:
                 for entry in entries:
-                    if counters["scanned"] >= MAX_SCAN or time.monotonic() > deadline:
+                    if counters.get("entries", 0) >= MAX_SCAN or time.monotonic() > deadline:
                         counters["truncated"] = True
                         return
+                    counters["entries"] = counters.get("entries", 0) + 1
                     name = entry.name
                     if name.startswith(".") and not include_hidden:
                         continue
@@ -118,19 +141,21 @@ def iter_files(roots: list[Path], *, recursive: bool, include_hidden: bool, dead
                         if entry.is_symlink():
                             continue
                         if entry.is_dir(follow_symlinks=False):
-                            if recursive and not _skip_dir(name, folder == home):
+                            if recursive and (include_excluded or not _skip_dir(name, folder == home)):
                                 stack.append(Path(entry.path))
+                            if include_dirs:
+                                yield entry
                             continue
                         if not entry.is_file(follow_symlinks=False):
                             continue
                         counters["scanned"] += 1
                         yield entry
                     except OSError:
-                        continue
+                        counters["errors"] = counters.get("errors", 0) + 1
         except PermissionError:
             denied.append(str(folder))
         except OSError:
-            continue
+            counters["errors"] = counters.get("errors", 0) + 1
 
 
 def _matches(entry, stat, q: FileQuery) -> bool:
@@ -162,7 +187,7 @@ class _ReverseKey:
 
 def run_query(q: FileQuery, *, rng: random.Random | None = None) -> QueryResult:
     started = time.monotonic()
-    counters = {"scanned": 0, "truncated": False}
+    counters = {"scanned": 0, "truncated": False, "errors": 0, "entries": 0}
     denied: list[str] = []
     by_folder: dict[str, int] = {}
     by_kind: dict[str, int] = {}
@@ -170,7 +195,15 @@ def run_query(q: FileQuery, *, rng: random.Random | None = None) -> QueryResult:
     matched_count = 0
     roots = [str(Path(r).resolve()) for r in q.roots]
     limit = max(1, min(int(q.limit or 10), 200))
+    offset = int(q.offset)
+    if not 0 <= offset <= MAX_SCAN:
+        raise ValueError(f"offset must be between 0 and {MAX_SCAN}")
+    if q.kind not in {"file", "folder", "all"}:
+        raise ValueError("kind must be file, folder or all")
     random_mode = q.random_count > 0 or q.sort == "random"
+    if offset and (random_mode or q.count_only):
+        raise ValueError("offset applies only to ordered listings")
+    window = min(MAX_SCAN, offset + limit)
     sample_size = max(1, min(int(q.random_count or limit), 50)) if random_mode else 0
     chooser = rng or random.SystemRandom()
     sample: list[FileItem] = []
@@ -184,18 +217,27 @@ def run_query(q: FileQuery, *, rng: random.Random | None = None) -> QueryResult:
         "created": lambda item: item.ctime,
     }.get(q.sort, lambda item: item.mtime)
 
+    primary_sort = sort_key
+    # Stable tie-breaker, independent of filesystem traversal order.
+    sort_key = lambda item: (primary_sort(item), item.path.casefold(), item.path)
+
     for entry in iter_files(q.roots, recursive=q.recursive, include_hidden=q.include_hidden,
-                            deadline=started + MAX_SECONDS, counters=counters, denied=denied):
+                            deadline=started + MAX_SECONDS, counters=counters, denied=denied,
+                            include_dirs=q.kind != "file", include_excluded=q.include_excluded):
         try:
             stat = entry.stat(follow_symlinks=False)
+            is_dir = entry.is_dir(follow_symlinks=False)
         except OSError:
+            counters["errors"] += 1
+            continue
+        if (q.kind == "folder" and not is_dir) or (is_dir and q.types):
             continue
         if not _matches(entry, stat, q):
             continue
 
         item = FileItem(
-            entry.path, entry.name, stat.st_size, stat.st_mtime,
-            getattr(stat, "st_birthtime", stat.st_ctime), taxonomy.kind_of(entry.name),
+            entry.path, entry.name, 0 if is_dir else stat.st_size, stat.st_mtime,
+            getattr(stat, "st_birthtime", stat.st_ctime), "folder" if is_dir else taxonomy.kind_of(entry.name),
         )
         matched_count += 1
         total_size += item.size
@@ -225,7 +267,7 @@ def run_query(q: FileQuery, *, rng: random.Random | None = None) -> QueryResult:
         heap_key = original_key if q.descending else _ReverseKey(original_key)
         entry_tuple = (heap_key, sequence, item, original_key)
         sequence += 1
-        if len(heap) < limit:
+        if len(heap) < window:
             heapq.heappush(heap, entry_tuple)
         elif heap_key > heap[0][0]:
             heapq.heapreplace(heap, entry_tuple)
@@ -237,6 +279,7 @@ def run_query(q: FileQuery, *, rng: random.Random | None = None) -> QueryResult:
     else:
         chosen = [row[2] for row in heap]
         chosen.sort(key=sort_key, reverse=q.descending)
+        chosen = chosen[offset:offset + limit]
 
     return QueryResult(
         chosen, matched_count, total_size, counters["scanned"], counters["truncated"],
@@ -244,6 +287,7 @@ def run_query(q: FileQuery, *, rng: random.Random | None = None) -> QueryResult:
         dict(sorted(by_folder.items(), key=lambda kv: kv[1], reverse=True)[:6]),
         dict(sorted(by_kind.items(), key=lambda kv: kv[1], reverse=True)),
         time.monotonic() - started,
+        offset=offset, paginated=not (q.count_only or random_mode), errors=counters["errors"],
     )
 
 

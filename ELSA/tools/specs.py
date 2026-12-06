@@ -117,7 +117,7 @@ SPECS: list[ToolSpec] = [
         'list_directory', 'files', 'read',
         'محتوای یک پوشه',
         'List a folder',
-        '{"path":"مسیر کامل پوشه، اگر معلوم است","root":"computer|home|desktop|documents|downloads","limit":100,"kind":"all|file|folder|image","types":"pdf|image|..."}',
+        '{"path":"مسیر کامل پوشه، اگر معلوم است","root":"computer|home|desktop|documents|downloads","limit":100,"offset":0,"kind":"all|file|folder|image","types":"pdf|image|...","include_hidden":false}',
     ),
     ToolSpec(
         'path_exists', 'files', 'read',
@@ -141,7 +141,7 @@ SPECS: list[ToolSpec] = [
         'query_files', 'files', 'read',
         'پرس\u200cوجوی ساختاریافته\u200cی فایل\u200cها',
         'Structured file query',
-        '{"types":"عکس|ویدیو|pdf|کد|... یا خالی","location":"computer|home|desktop|documents|downloads|pictures|movies|music|icloud|هر مسیر","name_contains":"","modified_after":"ISO یا today|yesterday|this_week|last_7_days|this_month|this_year","modified_before":"","min_size":"مثلاً 10MB","max_size":"","sort":"name|size|modified|created|random","descending":true,"limit":10,"count_only":false,"random_count":0}',
+        '{"types":"عکس|ویدیو|pdf|کد|... یا خالی","location":"computer|home|desktop|documents|downloads|pictures|movies|music|icloud|هر مسیر","name_contains":"","modified_after":"ISO یا today|yesterday|this_week|last_7_days|this_month|this_year","modified_before":"","min_size":"مثلاً 10MB","max_size":"","sort":"name|size|modified|created|random","descending":true,"limit":10,"offset":0,"count_only":false,"random_count":0,"kind":"file|folder|all","recursive":true,"include_hidden":false,"include_excluded":false}',
     ),
     ToolSpec(
         'pick_random', 'files', 'read',

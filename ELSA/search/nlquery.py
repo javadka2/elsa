@@ -98,7 +98,7 @@ def resolve_roots(names: list[str]) -> list[Path]:
             path = Path(raw).expanduser()
             if not path.is_absolute():
                 home_candidate = Path.home() / path
-                if home_candidate.exists():
+                if home_candidate.exists() or "/" in raw:
                     path = home_candidate
                 else:
                     path = find_folder(raw) or home_candidate
@@ -279,4 +279,7 @@ def query_from_arguments(arguments: dict, now: datetime | None = None) -> FileQu
         sort=sort, descending=bool(arguments.get("descending", True)),
         limit=max(1, min(int(arguments.get("limit") or 10), 200)),
         count_only=bool(arguments.get("count_only", False)), random_count=max(0, min(int(arguments.get("random_count") or 0), 50)),
+        offset=int(arguments.get("offset") or 0), kind=str(arguments.get("kind") or "file"),
+        recursive=bool(arguments.get("recursive", True)), include_hidden=bool(arguments.get("include_hidden", False)),
+        include_excluded=bool(arguments.get("include_excluded", False)),
     )

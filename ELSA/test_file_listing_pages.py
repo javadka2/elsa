@@ -1,0 +1,60 @@
+"""Read-only listing regression contracts (temporary synthetic tree, no API)."""
+from pathlib import Path
+import tempfile
+import asyncio
+from search.fileindex import FileQuery, run_query
+from search import taxonomy
+from search.service import list_directory_page, list_directory
+from tools.file_query_tools import query_files
+from conversation.router import Router
+
+class NoLLM:
+    async def chat(self, *args, **kwargs):
+        raise AssertionError("Page navigation must not call Groq")
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        for i in range(589):
+            sub = root / ("one" if i % 2 else "two")
+            sub.mkdir(exist_ok=True)
+            (sub / f"file-{i // 2:03d}.unknown").write_text("x")
+        paths = []
+        for offset, size in [(0, 200), (200, 200), (400, 189)]:
+            page = run_query(FileQuery(roots=[root], sort="name", descending=False, limit=200, offset=offset))
+            assert page.scan_complete and page.total == 589 and len(page.items) == size
+            assert page.has_more == (offset < 400)
+            assert page.next_offset == (offset + size if offset < 400 else None)
+            paths.extend(item.path for item in page.items)
+        assert len(paths) == len(set(paths)) == 589
+        assert set(paths) == {str(p) for p in root.rglob("*.unknown")}
+        assert run_query(FileQuery(roots=[root, root / "one"], count_only=True)).total == 589
+        assert run_query(FileQuery(roots=[root], kind="folder", count_only=True)).total == 2
+        assert run_query(FileQuery(roots=[root], kind="all", count_only=True)).total == 591
+        assert run_query(FileQuery(roots=[root], recursive=False)).total == 0
+        assert run_query(FileQuery(roots=[root], types=taxonomy.resolve("pdf"))).total == 0
+        (root / ".hidden").touch()
+        assert run_query(FileQuery(roots=[root], count_only=True)).total == 589
+        assert run_query(FileQuery(roots=[root], count_only=True, include_hidden=True)).total == 590
+        (root / "node_modules").mkdir()
+        (root / "node_modules" / "ignored.js").touch()
+        assert run_query(FileQuery(roots=[root], count_only=True)).total == 589
+        assert run_query(FileQuery(roots=[root], count_only=True, include_excluded=True)).total == 590
+        result = asyncio.run(query_files(location=str(root), sort="name", descending=False, limit=200, language="en"))
+        assert result.data["count"] == 589 and result.data["next_offset"] == 200
+        assert result.data["scan_complete"] and result.data["has_more"]
+        direct = list_directory_page(path=str(root / "two"), limit=200, language="en")
+        assert direct.data["count"] == 295 and direct.data["next_offset"] == 200
+        last = list_directory_page(path=str(root / "two"), limit=200, offset=200, language="en")
+        assert last.data["returned"] == 95 and last.data["next_offset"] is None
+        assert not {p["path"] for p in direct.items} & {p["path"] for p in last.items}
+        assert isinstance(list_directory(path=str(root), language="en"), str)
+        assert not list_directory_page(path=str(root / "missing")).ok
+        args = {"location": str(root), "limit": 200, "offset": 200}
+        activity = [{"status": "completed", "file_page": {"tool": "query_files", "arguments": args}}]
+        routed = asyncio.run(Router(NoLLM()).route("next page", [{"role":"user","content":"next page"}], tool_activity=activity))
+        assert routed == {"type": "tool", "tool": "query_files", "arguments": args}
+        print("File listing pagination regression tests passed (589 unique files, 3 pages).")
+
+if __name__ == "__main__":
+    main()
