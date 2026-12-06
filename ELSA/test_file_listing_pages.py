@@ -7,6 +7,8 @@ from search import taxonomy
 from search.service import list_directory_page, list_directory
 from tools.file_query_tools import query_files
 from conversation.router import Router
+from conversation.engine import ConversationEngine
+from search.nlquery import parse_file_question
 
 class NoLLM:
     async def chat(self, *args, **kwargs):
@@ -59,10 +61,55 @@ def main():
         (root / "two" / "new.unknown").unlink()
         assert isinstance(list_directory(path=str(root), language="en"), str)
         assert not list_directory_page(path=str(root / "missing")).ok
-        args = {"location": str(root), "limit": 200, "offset": 200}
-        activity = [{"status": "completed", "file_page": {"tool": "query_files", "arguments": args}}]
-        routed = asyncio.run(Router(NoLLM()).route("next page", [{"role":"user","content":"next page"}], tool_activity=activity))
-        assert routed == {"type": "tool", "tool": "query_files", "arguments": args}
+        # The local NL parser must recognize an unfiltered "all files" listing
+        # and a recursive audio count; neither should require a Groq route.
+        all_files = parse_file_question("List all files in Downloads, including subfolders")
+        assert all_files is not None and all_files.intent == "list"
+        assert all_files.query.limit == 200 and all_files.query.recursive
+        audio_count = parse_file_question("Count all audio files in Downloads, including subfolders")
+        assert audio_count is not None and audio_count.intent == "count"
+        assert audio_count.query.count_only and audio_count.query.recursive
+        assert {item.key for item in audio_count.query.types} == {"audio"}
+
+        router = Router(NoLLM())
+        all_route = asyncio.run(router.route(
+            "List all files in Downloads, including subfolders",
+            [{"role":"user","content":"List all files in Downloads, including subfolders"}],
+        ))
+        assert all_route == {"type":"tool","tool":"ask_computer","arguments":{"question":"List all files in Downloads, including subfolders"}}
+        count_route = asyncio.run(router.route(
+            "Count all audio files in Downloads, including subfolders",
+            [{"role":"user","content":"Count all audio files in Downloads, including subfolders"}],
+        ))
+        assert count_route["type"] == "tool" and count_route["tool"] == "ask_computer"
+        folder_route = asyncio.run(router.route(
+            "List the contents of Downloads/extension",
+            [{"role":"user","content":"List the contents of Downloads/extension"}],
+        ))
+        assert folder_route["tool"] == "list_directory"
+        assert folder_route["arguments"]["path"] == "Downloads/extension"
+
+        # "ok" after a page is an acknowledgement, never a request to invent
+        # the next page. It must not wake the LLM.
+        ack = asyncio.run(router.route(
+            "ok", [{"role":"user","content":"ok"}], tool_activity=activity,
+        ))
+        assert ack["type"] == "answer" and "next page" in ack["response"].lower()
+        stop = asyncio.run(router.route(
+            "leave it, its ok", [{"role":"user","content":"leave it, its ok"}], tool_activity=activity,
+        ))
+        assert stop["type"] == "answer" and stop["response"].startswith("Okay")
+
+        # Query parameters retain their original JSON types in the audit trail.
+        engine = object.__new__(ConversationEngine)
+        engine.recent_tool_activity = []
+        complete_args = {
+            "location": "downloads", "types": "audio", "recursive": True,
+            "count_only": True, "descending": False, "limit": 200,
+            "offset": 200, "expected_snapshot": "590:fixture",
+        }
+        engine._record_tool_activity("query_files", complete_args, "completed")
+        assert engine.recent_tool_activity[-1]["arguments"] == complete_args
         print("File listing pagination regression tests passed (589 unique files, 3 pages).")
 
 if __name__ == "__main__":

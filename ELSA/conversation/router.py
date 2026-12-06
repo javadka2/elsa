@@ -12,6 +12,7 @@ from config import (
 )
 from conversation.prompts import ROUTER_PROMPT, build_router_prompt
 from conversation.normalize import routing_text
+from conversation.language import detect_language
 from conversation.directory_context import (
     DirectoryResolutionError, resolve_directory_target, resolve_directory_tool_path,
 )
@@ -158,6 +159,24 @@ class Router:
                 return {"type": "tool", "tool": page["tool"], "arguments": dict(page["arguments"])}
             return {"type": "clarify", "response": "No remaining page from the latest complete listing." if not re.search(r"[\u0600-\u06FF]", text) else "از فهرست کامل قبلی صفحه دیگری برای نمایش ندارم."}
 
+        latest = (tool_activity or [])[-1:]
+        latest_page = latest[0].get("file_page") if latest and latest[0].get("status") == "completed" else None
+        # Acknowledging or stopping after a paginated result is not a request for
+        # another page. Answer locally so the chat model cannot invent file rows.
+        if isinstance(latest_page, dict) and re.fullmatch(
+            r"(?:ok(?:ay)?|got it|thanks?(?: a lot)?|thank you|leave it(?:\s*,?\s*(?:it'?s|its)\s+ok)?|"
+            r"that'?s (?:fine|enough)|stop here|never mind|nevermind|cancel|"
+            r"باشه|اوکی|بیخیال|بی خیال|ولش کن|همین کافیه)[.!؟? ]*",
+            normalized,
+        ):
+            language = detect_language(text, fallback="en")
+            response = (
+                "Okay, I'll stop here. Ask for the next page whenever you want."
+                if language == "en" else
+                "باشه، همین‌جا متوقف می‌شم. هر وقت خواستی بگو صفحه بعد."
+            )
+            return {"type": "answer", "response": response}
+
         # Clear one-action app commands are executed locally. This avoids
         # spending a Groq Router call on unambiguous "open/close Spotify" requests.
         app_command = self._deterministic_app_command(text)
@@ -199,23 +218,27 @@ class Router:
         if re.search(r"(?:مجوز|مجوزهای|اجازه های|اجازه‌های|دسترسی های|دسترسی‌های).*(?:مک|macos|سیستم|چک|بررسی)|(?:check|show).*(?:macos )?permissions", normalized):
             return {"type": "tool", "tool": "check_permissions", "arguments": {}}
 
-        # Directory/file-system speech acts are classified semantically by the
-        # configured router model. This is only a high-recall wake-up gate; it
-        # never selects navigation, listing, counting, or a filesystem path.
-        if self._directory_semantic_candidate(text, active_directory):
-            return await self._route_tool(
-                messages, tool_activity=tool_activity or [],
-                active_directory=active_directory,
-            )
-
-        # Natural-language whole-computer file questions can use the existing
-        # bounded local parser without waking the semantic router.
+        # Well-formed natural-language file queries are parsed locally before
+        # the semantic router. This avoids Groq for ordinary list/count/filter
+        # requests and keeps their type, location and recursive scope explicit.
         try:
             parsed_file_question = parse_file_question(text)
         except Exception:
             parsed_file_question = None
         if parsed_file_question is not None:
             return {"type": "tool", "tool": "ask_computer", "arguments": {"question": text}}
+
+        directory_listing = self._deterministic_directory_listing(text)
+        if directory_listing is not None:
+            return directory_listing
+
+        # Other directory/file-system speech acts still use semantic routing;
+        # this wake-up gate never invents a path or operation.
+        if self._directory_semantic_candidate(text, active_directory):
+            return await self._route_tool(
+                messages, tool_activity=tool_activity or [],
+                active_directory=active_directory,
+            )
 
         # A random pick from the current result set needs no new filesystem scan.
         if working_memory.fresh and re.search(r"(?:رندوم|تصادفی|random|pick one|choose one)", normalized) and not re.search(
@@ -236,6 +259,37 @@ class Router:
             messages, tool_activity=tool_activity or [],
             active_directory=active_directory,
         )
+
+    @staticmethod
+    def _deterministic_directory_listing(text: str) -> dict | None:
+        """Route explicit 'list/show contents of <path>' requests without Groq."""
+        patterns = (
+            r"^(?:please\s+)?(?:list|show|display)\s+(?:me\s+)?(?:the\s+)?(?:contents?|items)\s+of\s+(.+?)$",
+            r"^(?:please\s+)?(?:list|show|display)\s+(?:me\s+)?(?:the\s+)?(?:files|folders|files\s+and\s+folders)\s+in\s+(.+?)$",
+            r"^(?:what(?:'s|\s+is)\s+inside|show\s+(?:me\s+)?what(?:'s|\s+is)\s+inside)\s+(.+?)$",
+        )
+        raw = text.strip()
+        for pattern in patterns:
+            match = re.fullmatch(pattern, raw, flags=re.IGNORECASE)
+            if not match:
+                continue
+            target = match.group(1).strip().strip('"').strip("'")
+            target = re.sub(r"[.!?؟،,;]+$", "", target).strip()
+            if not target:
+                return None
+            return {
+                "type": "tool",
+                "tool": "list_directory",
+                "arguments": {
+                    "path": target,
+                    "limit": 100,
+                    "offset": 0,
+                    "kind": "all",
+                    "types": "",
+                    "include_hidden": False,
+                },
+            }
+        return None
 
     @staticmethod
     def _directory_semantic_candidate(text: str, active_directory: str | None = None) -> bool:

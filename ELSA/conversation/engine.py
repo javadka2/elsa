@@ -636,12 +636,21 @@ class ConversationEngine:
             "action", "root", "path", "name", "new_name", "app_name",
             "category", "section", "kind", "extension", "days", "limit", "location",
             "minutes", "city", "mode", "target",
+            # Preserve the complete, typed query so a later page is exactly the
+            # same filesystem query, not a subtly different one.
+            "types", "name_contains", "modified_after", "modified_before",
+            "min_size", "max_size", "sort", "descending", "count_only",
+            "random_count", "recursive", "include_hidden", "include_excluded",
+            "offset", "expected_snapshot", "question", "open",
         }
-        safe_arguments = {
-            key: str(value)[:500]
-            for key, value in (arguments or {}).items()
-            if key in safe_keys and value is not None
-        }
+        safe_arguments = {}
+        for key, value in (arguments or {}).items():
+            if key not in safe_keys or value is None:
+                continue
+            if isinstance(value, (str, int, float, bool)):
+                safe_arguments[key] = value
+            else:
+                safe_arguments[key] = str(value)[:500]
         item = {
             "tool": str(tool_name),
             "status": status,

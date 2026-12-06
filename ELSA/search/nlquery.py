@@ -214,7 +214,8 @@ def parse_file_question(text: str, now: datetime | None = None) -> Parsed | None
     name = _name_filter(text)
     if rand and not (types or has_noun):
         return None                                   # «یه عدد رندوم بگو» is not about files
-    constraints = bool(types or name or after or sizes["min"] or sizes["max"] or sort or rand or (count and has_noun))
+    wants_all = bool(re.search(r"\b(?:all|every)\b|(?:همه|تمام)\s*(?:ی|\u200cی)?", t)) and bool(LIST.search(t)) and not count and not rand
+    constraints = bool(types or name or after or sizes["min"] or sizes["max"] or sort or rand or (count and has_noun) or wants_all)
     asking = (count or rand or bool(sort) or bool(LIST.search(t)) or bool(after) or bool(sizes["min"] or sizes["max"])
               or "؟" in text or "?" in text)
     if not (constraints and asking and (types or has_noun)):
@@ -247,7 +248,6 @@ def parse_file_question(text: str, now: datetime | None = None) -> Parsed | None
     plural = bool(re.search(r"\bها\b|\bهای\b|\bهام\b|photos|videos|files|images|pdfs|songs|documents|screenshots|projects", t))
     explicit = _numbers(t)
     singular_newest = bool(sort and sort[0] == "modified" and not count and not plural)
-    wants_all = bool(re.search(r"\b(?:all|every)\b|(?:همه|تمام)\s*(?:ی|\u200cی)?", t)) and bool(LIST.search(t)) and not count and not rand
     limit = explicit or (200 if wants_all else (1 if (singular_newest or (sort and OPEN.search(t) and not plural)) else 10))
     random_count = (explicit or 1) if rand else 0
     query = FileQuery(
