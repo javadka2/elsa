@@ -17,6 +17,14 @@ How it works
    The approval is signed, so the model cannot approve for you.
 5. After each step the model sees what really happened, and its answer must come only from that.
 
+Runtime state
+
+- `app_action(action="status", app_name=...)` refreshes the installed-app catalog and checks live macOS process state separately.
+- It reports installed-catalog membership, running, foreground, and visible as distinct facts; one is never inferred from another.
+- `app_action(action="foreground")` reports the current frontmost application.
+- `app_action(action="list")` lists visible GUI apps and marks the foreground app. Hidden apps can still be running and are reported by `status`.
+- Runtime facts come from System Events at request time, not from the 24-hour installed-app cache or conversation history.
+
 Permissions (macOS 27)
 - Accessibility and Screen Recording: Terminal (System Settings > Privacy & Security).
 - Automation: macOS asks once per app. To answer all questions now:

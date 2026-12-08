@@ -178,7 +178,7 @@ SPECS: list[ToolSpec] = [
         'app_action', 'mac', 'system',
         'مدیریت برنامه\u200cهای باز',
         'Manage running apps',
-        '{"action":"open|activate|hide|quit|list|status","app_name":"نام برنامه در صورت نیاز"}',
+        '{"action":"open|activate|hide|quit|list|status|foreground","app_name":"برای status نام برنامه؛ برای foreground خالی"}',
     ),
     ToolSpec(
         'audio_control', 'mac', 'system',

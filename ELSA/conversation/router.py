@@ -34,7 +34,7 @@ class Router:
 
     TOOL_PATTERNS = (
         # Unambiguous system verbs/nouns.
-        r"\b(?:open|launch|close|quit|remind|reveal|rename|duplicate|compress|extract|unzip|zip|delete|trash|hide|activate|volume|mute|unmute|brightness|clipboard|screenshot|pause|resume|battery|disk|cpu|network|lock|shutdown|restart)\b",
+        r"\b(?:open|launch|close|quit|remind|reveal|rename|duplicate|compress|extract|unzip|zip|delete|trash|hide|activate|volume|mute|unmute|brightness|clipboard|screenshot|pause|resume|battery|disk|cpu|network|lock|shutdown|restart|foreground|frontmost)\b",
         # Everyday verbs only count when a file/system object follows, so
         # "write me a poem" or "make it shorter" never wakes the routing model.
         r"\b(?:create|make|write|find|search|locate|move|copy)\b.*(?:\b(?:file|files|folder|folders|directory|document|documents|pdf|note|notes|reminder|project|projects|desktop|downloads)\b|\.\w{2,5}\b)",
@@ -63,7 +63,10 @@ class Router:
         r"(?:کلیپ.?بورد|clipboard|کپی کردم)",
         r"(?:اسکرین.?شات|screenshot)",
         r"(?:موزیک|آهنگ|spotify|music).*(?:پخش|pause|مکث|بعدی|قبلی)",
-        r"(?:برنامه|اپ).*(?:ببند|مخفی|بیار جلو|لیست)",
+        r"(?:برنامه|اپ).*(?:ببند|مخفی|بیار جلو|لیست|فعاله|فعال|اجرا|نصب)",
+        r"\\b(?:which|what)\\s+(?:app|application)\\b.*\\b(?:foreground|frontmost|active|in front)\\b|\\b(?:foreground|frontmost)\\s+app\\b",
+        r"\\b(?:is|isn't|is not)\\b.*\\b(?:installed|running)\\b.*\\b(?:app|application)\\b|\\b(?:is|isn't|is not)\\b.*\\b(?:app|application)\\b.*\\b(?:installed|running)\\b",
+        r"(?:کدوم|چه)\\s*(?:برنامه|اپ).*(?:جلوی صفحه|پیش.?زمینه|فعال|foreground|frontmost)|(?:برنامه|اپ).*(?:نصب شده|در حال اجرا|جلوی صفحه|پیش.?زمینه)",
         r"(?:اسم|rename|تغییر نام|جابجا|منتقل|کپی|duplicate|زیپ|zip|extract|trash|سطل زباله).*(?:فایل|پوشه|این|اونو|اون)",
         r"(?:اسمش|اسمشو|اسم فایل|اسم فولدر|اسم پوشه).*(?:بکن|کن|بذار|عوض|تغییر)",
         r"(?:rename|تغییر نام).*(?:کن|بکن|بده)",

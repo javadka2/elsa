@@ -34,7 +34,13 @@ See DEEP_SEARCH.md for the local quality/resource benchmark.
 
 ## 2. Desktop & App Intelligence
 
-Only after Deep Search v4 is complete.
+Only after Deep Search v4 is complete. Its acceptance gate remains open while the final integrated tests and real-Mac measurements are deferred as requested.
+
+Implementation progress:
+- [x] Dynamic installed-app catalog (existing).
+- [x] Live running / foreground / visible process-state detection, kept separate from installed state.
+- [ ] Verified per-app media state and controls (start with IINA and Spotify).
+- [ ] App-specific capabilities through documented, permission-aware interfaces.
 
 - Reliably identify running apps and distinguish running, foreground, and installed apps.
 - Read real per-app media state: playing/paused, current track/title, artist, and playback source when the app exposes it.
