@@ -46,6 +46,7 @@ TESTS = (
     "test_search_index_engine.py",
     "test_search_bench.py",
     "test_file_listing_pages.py",
+    "test_pdf_ocr.py",
     "test_conversation_reliability.py",
 )
 

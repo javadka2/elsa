@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 from search.common import TEXT_EXTENSIONS
+from search import pdf_ocr
 
 MAX_DEFAULT_BYTES = 8 * 1024 * 1024
 
@@ -29,7 +30,7 @@ def _read_ipynb(path: Path, max_chars: int) -> str:
         return _read_text(path, max_chars)
 
 
-def _read_pdf(path: Path, max_chars: int) -> str:
+def _read_pdf(path: Path, max_chars: int, *, ocr: bool = False) -> str:
     try:
         from pypdf import PdfReader
     except Exception as exc:
@@ -38,8 +39,15 @@ def _read_pdf(path: Path, max_chars: int) -> str:
     reader = PdfReader(str(path))
     parts: list[str] = []
     total = 0
-    for page in reader.pages:
+    session = None
+    for number, page in enumerate(reader.pages, start=1):
         text = page.extract_text() or ""
+        # Never OCR pages already containing native text. Mixed documents
+        # retain native text while scanned pages can contribute OCR text.
+        if ocr and not text.strip():
+            if session is None:
+                session = pdf_ocr.PDFOCR()
+            text = session.page_text(path, number)
         parts.append(text)
         total += len(text)
         if total >= max_chars:
@@ -123,7 +131,7 @@ def _read_rtf(path: Path, max_chars: int) -> str:
     return ""
 
 
-def extract_text(path: Path, *, max_chars: int = 120_000, max_bytes: int = MAX_DEFAULT_BYTES) -> str:
+def extract_text(path: Path, *, max_chars: int = 120_000, max_bytes: int = MAX_DEFAULT_BYTES, ocr: bool | None = None) -> str:
     try:
         if path.stat().st_size > max_bytes and path.suffix.lower() not in {".pdf", ".docx", ".xlsx", ".pptx"}:
             return ""
@@ -138,7 +146,7 @@ def extract_text(path: Path, *, max_chars: int = 120_000, max_bytes: int = MAX_D
     if suffix in TEXT_EXTENSIONS:
         return _read_text(path, max_chars)
     if suffix == ".pdf":
-        return _read_pdf(path, max_chars)
+        return _read_pdf(path, max_chars, ocr=pdf_ocr.enabled() if ocr is None else ocr)
     if suffix == ".docx":
         return _read_docx(path, max_chars)
     if suffix == ".xlsx":

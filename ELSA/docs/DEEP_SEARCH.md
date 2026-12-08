@@ -67,7 +67,27 @@ It only re-embeds files whose size or modification time changed.
 
 ## Notes
 
-Scanned-image PDFs are not OCR'd yet. Text PDFs are searchable. OCR can be added later as a dedicated extension if needed.
+### Optional local PDF OCR
+
+Install the tools on macOS with `brew install poppler tesseract tesseract-lang`.
+Check that `tesseract --list-langs` includes eng and fas, then add
+`SEARCH_PDF_OCR=1` to the existing ELSA/.env (do not replace other settings).
+Restart ELSA. Defaults: `SEARCH_PDF_OCR_LANGUAGES=eng+fas`,
+`SEARCH_PDF_OCR_MAX_PAGES=20` (OCR pages per file),
+`SEARCH_PDF_OCR_TIMEOUT_SECONDS=120` (per OCR session). OCR is disabled by default.
+Native text is preferred per page; only text-empty pages are rendered locally.
+Image regions on pages already containing text, handwriting, and standalone
+images are not covered. Blank OCR output is not proof of a blank page.
+The original PDFs remain untouched; temporary page images are cleaned up.
+Existing PDF rows are refreshed at the next index build when OCR is enabled,
+without invalidating non-PDF rows. Changing language/budget settings requires a
+targeted force rebuild if a PDF was already indexed successfully. OCR errors
+are reported as partial builds and do not downgrade the embedding engine.
+Raw keyword scans do not OCR on every request; use the hybrid index for OCR text.
+Cloud file-content upload permissions are unchanged.
+Run `python test_pdf_ocr.py` for regression tests and
+`python test_pdf_ocr.py --live` for a real local raster PDF smoke test.
+No live Mac test is implied by these instructions.
 
 ## v4 — hybrid index, per-request planning, honest results
 
