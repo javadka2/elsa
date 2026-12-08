@@ -89,6 +89,34 @@ def main():
         assert folder_route["tool"] == "list_directory"
         assert folder_route["arguments"]["path"] == "Downloads/extension"
 
+        # Simulate the activity record produced by the engine after a completed
+        # first page. The engine stores the verified continuation separately
+        # from the original arguments, including its snapshot token.
+        engine = object.__new__(ConversationEngine)
+        engine.recent_tool_activity = []
+        first_page_args = {
+            "location": str(root), "sort": "name", "descending": False,
+            "limit": 200, "offset": 0, "recursive": True, "kind": "file",
+        }
+        next_page_args = {
+            **first_page_args, "offset": 200, "expected_snapshot": "589:fixture",
+        }
+        engine._record_tool_activity(
+            "query_files", first_page_args, "completed", result_count=589,
+        )
+        engine.recent_tool_activity[-1]["file_page"] = {
+            "tool": "query_files", "arguments": next_page_args,
+        }
+        activity = engine.recent_tool_activity
+
+        # "next page" reuses only the verified continuation and must not wake Groq.
+        next_route = asyncio.run(router.route(
+            "next page", [{"role":"user","content":"next page"}], tool_activity=activity,
+        ))
+        assert next_route == {
+            "type": "tool", "tool": "query_files", "arguments": next_page_args,
+        }
+
         # "ok" after a page is an acknowledgement, never a request to invent
         # the next page. It must not wake the LLM.
         ack = asyncio.run(router.route(
@@ -101,8 +129,6 @@ def main():
         assert stop["type"] == "answer" and stop["response"].startswith("Okay")
 
         # Query parameters retain their original JSON types in the audit trail.
-        engine = object.__new__(ConversationEngine)
-        engine.recent_tool_activity = []
         complete_args = {
             "location": "downloads", "types": "audio", "recursive": True,
             "count_only": True, "descending": False, "limit": 200,
