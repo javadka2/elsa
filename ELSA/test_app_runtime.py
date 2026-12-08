@@ -26,7 +26,7 @@ def test_parse_process_snapshot_keeps_runtime_dimensions_separate():
     parsed = apps.parse_process_snapshot(raw)
     assert len(parsed) == 3
     assert parsed[0]["frontmost"] and parsed[0]["visible"]
-    assert parsed[1]["running"] if "running" in parsed[1] else parsed[1]["visible"] is True
+    assert parsed[1]["visible"] and not parsed[1]["frontmost"]
     assert parsed[2]["background_only"] and not parsed[2]["visible"]
 
 
