@@ -82,23 +82,25 @@ def _matches_process(query: str, app: dict | None, process: dict) -> bool:
     ) or process["name"].casefold() in names
 
 
-def app_runtime_state(app: dict, osascript: Callable[..., str] = apple_script) -> dict:
-    """Live runtime state for a catalog entry; installed does not imply running."""
-    processes = running_processes(osascript)
-    matches = [p for p in processes if _matches_process("", app, p)]
+def app_runtime_state(
+    app: dict | None,
+    osascript: Callable[..., str] = apple_script,
+    *,
+    processes: list[dict] | None = None,
+    query: str = "",
+) -> dict:
+    """Keep installed-catalog membership separate from live process state."""
+    processes = processes if processes is not None else running_processes(osascript)
+    matches = [p for p in processes if _matches_process(query, app, p)]
     active = next((p for p in matches if p["frontmost"]), None)
     visible = any(p["visible"] for p in matches)
     return {
-        "installed": True,
+        "installed": app is not None,
         "running": bool(matches),
         "foreground": active is not None,
         "visible": visible,
         "process_name": active["name"] if active else (matches[0]["name"] if matches else ""),
     }
-
-
-def _find_process(query: str, app: dict | None, processes: list[dict]) -> dict | None:
-    return next((p for p in processes if _matches_process(query, app, p)), None)
 
 
 def app_action(action: str, app_name: str = "", language: str = "fa") -> str:
@@ -144,15 +146,15 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str:
         # the catalog instead of trusting a possibly stale 24-hour cache.
         installed = app_catalog.load_catalog(rescan=True)
         entry = app_catalog.find_app(app_name, installed)
-        process = _find_process(app_name, entry, processes)
+        state = app_runtime_state(entry, processes=processes, query=app_name)
         installed_text = (
-            msg(language, "بله", "yes") if entry else
+            msg(language, "بله", "yes") if state["installed"] else
             msg(language, "در فهرست برنامه‌های نصب‌شده پیدا نشد", "not found in the installed-app catalog")
         )
-        running_text = msg(language, "بله", "yes") if process else msg(language, "نه", "no")
-        foreground_text = msg(language, "بله", "yes") if process and process["frontmost"] else msg(language, "نه", "no")
-        visible_text = msg(language, "بله", "yes") if process and process["visible"] else msg(language, "نه", "no")
-        display_name = (entry or {}).get("name") or (process or {}).get("name") or app_name
+        running_text = msg(language, "بله", "yes") if state["running"] else msg(language, "نه", "no")
+        foreground_text = msg(language, "بله", "yes") if state["foreground"] else msg(language, "نه", "no")
+        visible_text = msg(language, "بله", "yes") if state["visible"] else msg(language, "نه", "no")
+        display_name = (entry or {}).get("name") or state["process_name"] or app_name
         return msg(
             language,
             f"وضعیت {display_name}:\n- نصب‌شده در فهرست برنامه‌ها: {installed_text}\n- در حال اجرا: {running_text}\n- برنامه‌ی فعال جلوی صفحه: {foreground_text}\n- قابل‌مشاهده: {visible_text}",
