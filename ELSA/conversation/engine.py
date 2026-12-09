@@ -86,6 +86,7 @@ class ConversationEngine:
         # instance. It changes only after a verified navigation or successful
         # directory read; it is never inferred from chat prose.
         self.active_directory: str | None = None
+        self._web_previous: dict | None = None
         self._turn_active = False
         self._summarizing = False
         self._background: set[asyncio.Task] = set()
@@ -727,15 +728,29 @@ class ConversationEngine:
         self._emit({"type": "tool", "name": tool_name, "status": "running"})
         tool_started = time.monotonic()
         try:
-            result = await execute_tool(
-                tool_name=tool_name,
-                arguments=arguments,
-                language=self.last_language,
-                raise_errors=True,
-                structured=True,
-            )
+            if tool_name == "web_search":
+                from tools.web_tools import web_context
+                context = {"request": self._last_user_message(), "previous": getattr(self, "_web_previous", None), "emit": self._emit}
+                token = web_context.set(context)
+                try:
+                    result = await execute_tool(tool_name=tool_name, arguments=arguments,
+                                                language=self.last_language, raise_errors=True, structured=True)
+                    if "next" in context:
+                        self._web_previous = context["next"]
+                finally:
+                    web_context.reset(token)
+            else:
+                result = await execute_tool(
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    language=self.last_language,
+                    raise_errors=True,
+                    structured=True,
+                )
             print(f"[latency] tool={tool_name} execution_ms={(time.monotonic()-tool_started)*1000:.0f}", flush=True)
         except asyncio.CancelledError:
+            if tool_name == "web_search":
+                self._emit({"type":"web","stage":"cancelled"})
             self._record_tool_activity(tool_name, arguments, "cancelled")
             self._emit({"type": "tool", "name": tool_name, "status": "cancelled"})
             raise
@@ -764,6 +779,8 @@ class ConversationEngine:
                 self._emit({"type":"tool","name":tool_name,"status":"done" if result.ok else "error"})
                 return result.text
             if not result.ok:
+                if tool_name == "web_search":
+                    self._emit({"type":"web","stage":"error","code":result.error or "failed"})
                 self._record_tool_activity(tool_name, arguments, "failed")
                 self._emit({"type": "tool", "name": tool_name, "status": "error"})
                 settings_url = str(result.data.get("settings_url") or "")
