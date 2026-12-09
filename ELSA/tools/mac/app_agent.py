@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from search.planner import _extract_json
-from tools.mac import app_catalog, gui
+from tools.mac import app_catalog, gui, visual
 from tools.mac.app_control import (
     AUTO, CONFIRM, DENY, AutomationDenied, Runner, SCRIPT_FRONTMOST, SCRIPT_PASTE, classify_action,
     describe_step, format_snapshot, script_activate, script_key, script_menu_click, script_press,
@@ -235,8 +235,10 @@ async def run_app_task(
     settle: float = SETTLE_SECONDS,
     locked_bundle: str = "",
     read_only_ui: bool = False,
+    visual_backend=None,
 ) -> ToolResult:
     runner = runner or Runner()
+    visual_backend = visual_backend or visual.VisualBackend()
     if llm is None:
         from llm.runtime import get_llm
         llm = get_llm()
@@ -263,10 +265,12 @@ async def run_app_task(
 
     try:
         context = _profile(current, runner)
+        if visual.enabled() and visual.allowed(current):
+            context += "\nOptional visual fallback (only if scripting/AX is inadequate): {\"action\":\"look\"} obtains a window-only image observation. Then use {\"action\":\"mouse_click\",\"frame\":\"exact frame ID\",\"label\":\"observed control\",\"x\":500,\"y\":500}, or mouse_scroll with signed integer lines (-5..5, nonzero), or mouse_drag with to_x,to_y. Coordinates are integers 10..990 on the observed 0..1000 grid. Use only visible targets with clear positions. Every pointer mutation needs user approval and a fresh unchanged frame. Inspect again after pointer input before done. Max two look calls per task; do not use repeated vision for routine actions."
         if locked_bundle:
             context += "\nOnly operate this bundle; use UI primitives, not free-form scripts or links."
         if read_only_ui:
-            context += "\nRead-only UI inspection: only read, read_menu, activate, done or give_up are available. Do not start playback."
+            context += "\nRead-only UI inspection: only read, read_menu, look, activate, done or give_up are available. Do not start playback."
         messages = [{"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": f"User request: {request}\n\n{context}"}]
         for item in history:                                        # replay what already happened
@@ -309,11 +313,14 @@ async def run_app_task(
                 messages += [{"role": "assistant", "content": json.dumps(step, ensure_ascii=False)},
                              {"role": "user", "content": f"Observation: {observation}"}]
                 continue
-            if read_only_ui and step["action"] not in {"read", "read_menu", "activate", "done", "give_up"}:
+            if read_only_ui and step["action"] not in {"read", "read_menu", "look", "activate", "done", "give_up"}:
                 observation = "REFUSED: read-only playback inspection cannot change app state."
                 trace.append({"step": step, "observation": observation})
                 messages += [{"role": "assistant", "content": json.dumps(step, ensure_ascii=False)},
                              {"role": "user", "content": f"Observation: {observation}"}]
+                continue
+            if step["action"] == "done" and trace and trace[-1].get("step", {}).get("action") in {"mouse_click", "mouse_scroll", "mouse_drag"}:
+                messages.append({"role": "user", "content": "Pointer dispatch alone does not verify task completion. Read the actual state or give_up."})
                 continue
             if step["action"] in {"done", "give_up"}:
                 finished = step["action"] == "done"
@@ -324,6 +331,16 @@ async def run_app_task(
                 current = target
                 messages.append({"role": "user", "content": "Current target changed. Discovered capabilities:\n" + _profile(current, runner)})
             decision = classify_action(step, target)
+            visual_frame = None
+            pointer = step["action"] in {"mouse_click", "mouse_scroll", "mouse_drag"}
+            if pointer and decision.level != DENY:
+                visual_frame = visual.latest_frame(trace, target, step)
+                if visual_frame is None:
+                    from tools.mac.app_control import Decision
+                    decision = Decision(DENY, "no immediately preceding matching visual frame; inspect the window again")
+            if step["action"] == "look" and sum(item.get("step", {}).get("action") == "look" for item in trace) >= 2:
+                from tools.mac.app_control import Decision
+                decision = Decision(DENY, "visual inspection budget reached; use Accessibility or report the limitation")
             if locked_bundle and step["action"] in {"script", "open_url"}:
                 from tools.mac.app_control import Decision
                 decision = Decision(DENY, "this fallback is bound to one app; use its UI rather than free-form scripts or links")
@@ -341,8 +358,17 @@ async def run_app_task(
                 )
             else:
                 try:
-                    observation = _trim(await asyncio.to_thread(execute, step, target, runner),
-                                        5000 if step["action"] in {"read", "read_menu"} else 3000)
+                    if step["action"] == "look":
+                        observation, visual_frame = await visual.look(request, target, llm, runner, visual_backend)
+                    elif pointer:
+                        # Re-activate after confirmation (the HUD may have focus),
+                        # then re-capture and compare exact pixels before input.
+                        await asyncio.to_thread(runner.osascript, script_activate(target))
+                        await asyncio.sleep(UI_SETTLE_SECONDS)
+                        observation = await asyncio.to_thread(visual_backend.dispatch, target, visual_frame, step)
+                    else:
+                        observation = _trim(await asyncio.to_thread(execute, step, target, runner),
+                                            5000 if step["action"] in {"read", "read_menu"} else 3000)
                     if "\nREADBACK UNAVAILABLE:" in observation:
                         trace.append({"step": step, "observation": observation})
                         return ToolResult(ok=False, error="action_unverified", text=(
@@ -358,14 +384,17 @@ async def run_app_task(
                         "Privacy & Security > Automation, then ask again."))
                 except Exception as error:
                     observation = f"ERROR: {str(error)[:300]}"
-                    if step["action"] in {"menu", "press", "focus", "type", "key", "scroll", "script", "open_url"}:
+                    if pointer or step["action"] in {"menu", "press", "focus", "type", "key", "scroll", "script", "open_url"}:
                         trace.append({"step": step, "observation": observation})
                         return ToolResult(ok=False, error="action_unverified", text=(
                             "نتیجهٔ این عملیات تأیید نشد؛ برای جلوگیری از اجرای دوباره متوقف شدم." if fa else
                             "The action could not be verified; I stopped to avoid repeating it."),
                             data={"app": target["name"], "steps": trace})
                 await asyncio.sleep(settle)
-            trace.append({"step": step, "observation": observation})
+            record = {"step": step, "observation": observation}
+            if step["action"] == "look" and visual_frame is not None:
+                record["visual_frame"] = visual_frame
+            trace.append(record)
             messages += [{"role": "assistant", "content": json.dumps(step, ensure_ascii=False)},
                          {"role": "user", "content": f"Observation: {observation}"}]
 

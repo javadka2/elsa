@@ -45,6 +45,29 @@ Universal GUI automation (implementation; acceptance pending)
 - After UI input, read the current window without reactivation. Unavailable readback and mutating exceptions stop the task rather than automatically retrying. Dispatch is not proof of task completion. Keyboard input refuses a focused secure field when Accessibility identifies it.
 - Accessibility may omit controls; no claim of full application coverage or semantic success verification. Vision/coordinate actions and robust multi-app workflow acceptance remain future work.
 
+Window-only visual fallback (implementation; real Mac acceptance pending)
+
+- Uses existing VISION_MODEL and GROQ_ALLOW_IMAGE_UPLOAD. Disabled by default.
+- Optional PyObjC Quartz/Cocoa and Pillow bridge in requirements.txt; imported
+  lazily. Requires Screen Recording and Accessibility for visual input.
+- Captures a normal on-screen window of the frontmost exact bundle via its
+  Quartz window ID (no desktop screenshot fallback). Downscale to 1280 pixels.
+  Vision sees the entire captured window, so enable only if comfortable with
+  that window's contents being sent to Groq. Protected and terminal apps excluded.
+- Model describes visible controls on a normalized 0..1000 grid. Max two vision
+  observations per task; metadata only is retained in the signed local trace.
+- Coordinate click, wheel scroll (1..5 lines), and drag within one window are
+  bounded and always require signed approval. Use an immediately preceding
+  frame; check app PID, window ID, geometry, image digest and point visibility
+  again before dispatch. Frame expires after 180 seconds.
+- Exact image comparison may reject animated windows; do not relax silently.
+  Obstruction checks use Quartz window bounds, not perfect pixel hit testing.
+  Input remains subject to macOS focus races; no promise of complete coverage.
+- Input dispatch and pixel change are not proof of goal completion. Inspect
+  fresh state; if the window closes or readback fails, stop without retrying.
+- Cross-window drag, screen-wide menus, vision-only secure controls, and
+  unattended pointer execution are intentionally not supported.
+
 Permissions (macOS 27)
 - Accessibility and Screen Recording: Terminal (System Settings > Privacy & Security).
 - Automation: macOS asks once per app. To answer all questions now:

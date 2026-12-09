@@ -43,6 +43,7 @@ Implementation progress:
 - [x] Bundle-bound GUI inspection, unique controls, menu inspection, focus, bounded keyboard scrolling and post-action readback implemented; live acceptance pending.
 - [x] Central per-model Groq admission, bounded temporary rate-limit retries, measured usage counters, low-priority summaries and compact app planning context implemented; live acceptance pending.
 - [ ] Measure real router/chat/agent token usage and refine routing/context without reducing correctness.
+- [x] Opt-in window-only visual observation and guarded coordinate click, wheel scroll and same-window drag implemented; live acceptance pending.
 - [ ] Verify UI-only media and browser playback via the universal agent; strengthen evidence validation.
 - [ ] App-specific capabilities through documented, permission-aware interfaces.
 

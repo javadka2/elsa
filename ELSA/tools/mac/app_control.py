@@ -112,6 +112,13 @@ def classify_action(action: dict, app: dict | None) -> Decision:
         return Decision(AUTO)
     if bundle in PROTECTED_BUNDLES:
         return Decision(DENY, "this app holds passwords and secrets; ELSA never reads or operates it")
+    if kind in {"look", "mouse_click", "mouse_scroll", "mouse_drag"}:
+        from tools.mac.visual import allowed, enabled
+        if not enabled() or not allowed(app or {}):
+            return Decision(DENY, "window vision is disabled or this app is excluded")
+        if kind == "look":
+            return Decision(AUTO)
+        return Decision(CONFIRM, "coordinate input is estimated from an image; the control's meaning is not independently verified")
     if kind in {"read", "read_menu"}:
         return Decision(AUTO)
     if kind in {"focus", "scroll"}:
@@ -160,8 +167,11 @@ def validate_action(action: object) -> tuple[bool, str]:
     kind = action.get("action")
     if kind in {"done", "give_up"}:
         return (isinstance(action.get("reply"), str) and bool(action["reply"].strip())), "done/give_up needs a non-empty reply"
-    if kind == "activate":
+    if kind in {"activate", "look"}:
         return True, ""
+    if kind in {"mouse_click", "mouse_scroll", "mouse_drag"}:
+        from tools.mac.visual import validate_mouse
+        return validate_mouse(action)
     if kind == "read":
         offset = action.get("offset", 0)
         return (type(offset) is int and 0 <= offset <= 300), "read offset must be an integer from 0 to 300"
@@ -339,6 +349,15 @@ def describe_step(action: dict, app_name: str, language: str = "en") -> str:
         return f"منوی «{path}» را در {app_name} بزنم" if fa else f'choose the menu item "{path}" in {app_name}'
     if kind == "press":
         return f"دکمه‌ی «{action.get('label')}» را در {app_name} بزنم" if fa else f'press "{action.get("label")}" in {app_name}'
+    if kind in {"mouse_click", "mouse_scroll", "mouse_drag"}:
+        label = action["label"]
+        details = f"{kind} at ({action['x']}, {action['y']})"
+        if kind == "mouse_drag":
+            details += f" to ({action['to_x']}, {action['to_y']})"
+        if kind == "mouse_scroll":
+            details += f", {action['lines']} lines"
+        return (f"عملیات ماوس در {app_name} روی «{label}» (هدف تخمینی): {details}" if fa
+                else f"{details} in {app_name}, estimated target: {label}")
     if kind == "focus":
         return f"فیلد «{action.get('label')}» در {app_name} را فعال کنم" if fa else f"focus the field {action.get('label')} in {app_name}"
     if kind == "scroll":
