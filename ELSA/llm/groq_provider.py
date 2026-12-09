@@ -251,6 +251,8 @@ class GroqProvider:
             output = min(output, GROQ_APP_MAX_COMPLETION_TOKENS)
         elif purpose == "summary":
             output = min(output, GROQ_SUMMARY_MAX_COMPLETION_TOKENS)
+        elif purpose == "web_search":
+            output = min(output, 1536)
         budget = self._rate_budget().budgets[model]
         limit = budget.limit or GROQ_INITIAL_REQUEST_BUDGET
         fit_limit = min(limit, budget.fit_ceiling or limit)
@@ -285,7 +287,7 @@ class GroqProvider:
         payload["messages"] = self._normalize_messages(fitted, allow_image_upload=self.allow_image_upload)
         payload["max_completion_tokens"] = cap
         effort = self._reasoning_effort(model)
-        if effort and purpose in {"app_agent", "summary"}:
+        if effort and purpose in {"app_agent", "summary", "web_search"}:
             effort = "low"
         if effort:
             payload["reasoning_effort"] = effort
@@ -601,7 +603,7 @@ class GroqProvider:
 
     def _purpose(self, model: str, purpose: str | None) -> str:
         # Explicit role labels avoid confusing Chat and Expert sharing a model.
-        if purpose in {"router", "chat", "expert", "vision", "app_agent", "summary", "search"}:
+        if purpose in {"router", "chat", "expert", "vision", "app_agent", "summary", "search", "web_search"}:
             return purpose
         return "router" if model == ROUTER_MODEL else "vision" if model == VISION_MODEL else "chat"
 
@@ -639,7 +641,7 @@ class GroqProvider:
                 wait = None if background else self._retry_wait(error, attempt, allow_empty=False)
                 # A planner/router tool-use failure is a formatting error, not
                 # permission to repeatedly resend the same expensive prompt.
-                if purpose in {"router", "app_agent"} and isinstance(error, GroqToolCallError) and attempt >= 1:
+                if purpose in {"router", "app_agent", "web_search"} and isinstance(error, GroqToolCallError) and attempt >= 1:
                     wait = None
                 rate_retry = isinstance(error, GroqRateLimitError)
                 if wait is None or (rate_retry and wait_spent + wait > self.AUTO_RETRY_MAX_WAIT_SECONDS):
