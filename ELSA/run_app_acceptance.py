@@ -25,7 +25,7 @@ TESTS = (
     "test_install_intelligence.py", "test_task_verification.py",
     "test_groq_provider.py", "test_groq_invalid_json.py", "test_groq_resilience.py",
     "test_rate_budget.py", "test_conversation_reliability.py",
-    "test_live_app_regressions.py",
+    "test_live_app_regressions.py", "test_web_search.py",
 )
 BOOTSTRAP = '''
 import runpy, sys
@@ -52,6 +52,21 @@ def snapshot(destination):
         if not source.is_file() or source.is_symlink() or not source.resolve().is_relative_to(ROOT):
             continue
         target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        copied.append(target)
+    # The new worker lives beside ELSA, not inside it. Copy only its tracked
+    # Python sources into the sibling package of the isolated snapshot.
+    repo = ROOT.parent
+    web_files = subprocess.check_output(["git", "ls-files", "-z", "--", "web_search/*.py"], cwd=repo)
+    for name in web_files.split(b"\0"):
+        if not name:
+            continue
+        relative = Path(os.fsdecode(name))
+        source = repo / relative
+        if not source.is_file() or source.is_symlink() or not source.resolve().is_relative_to(repo / "web_search"):
+            continue
+        target = destination.parent / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         copied.append(target)
@@ -92,9 +107,9 @@ def main():
         for path in copied:
             if path.suffix == ".py":
                 try:
-                    compile(path.read_bytes(), str(path.relative_to(source)), "exec")
+                    compile(path.read_bytes(), str(path.relative_to(base)), "exec")
                 except (SyntaxError, ValueError) as error:
-                    syntax_errors.append(f"{path.relative_to(source)}:{getattr(error, 'lineno', '?')}: {error.msg if isinstance(error, SyntaxError) else type(error).__name__}")
+                    syntax_errors.append(f"{path.relative_to(base)}:{getattr(error, 'lineno', '?')}: {error.msg if isinstance(error, SyntaxError) else type(error).__name__}")
         for error in syntax_errors:
             print("SYNTAX ERROR:", error, flush=True)
         rows.append({"test": "tracked Python syntax", "status": "failed" if syntax_errors else "passed",
