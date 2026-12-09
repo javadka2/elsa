@@ -120,8 +120,8 @@ export default function ElsaHUD({
         <div className="frame-top-accent frame-top-accent-right" />
       </div>
 
-      <WebIntelligence state={webState} connection={connection} isProcessing={isProcessing}
-        onSend={onSendMessage} onCancel={onCancel} onOpenSource={onOpenWebSource} />
+      {import.meta.env.VITE_ELSA_WEB_PANEL !== '0' && <WebIntelligence state={webState} connection={connection} isProcessing={isProcessing}
+        onSend={onSendMessage} onCancel={onCancel} onOpenSource={onOpenWebSource} />}
       <section className="main-hud-panel" ref={dockRef}>
         <div className="dock-tab dock-tab-top" />
         <div className="dock-tab dock-tab-bottom" />
