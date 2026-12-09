@@ -21,10 +21,16 @@ async def main():
             ("Which song is playing in Music?","media_control",{"action":"status","target":"music"}),
             ("What's playing on my laptop?","media_control",{"action":"status","target":"auto"}),
             ("What track is currently playing in New Player?","media_control",{"action":"status","target":"new player"}),
+            ("What media is playing right now?","media_control",{"action":"status","target":"auto"}),
+            ("Which audio is playing on this Mac?","media_control",{"action":"status","target":"auto"}),
+            ("What music is playing in a New Player?","media_control",{"action":"status","target":"a new player"}),
             ("Which application is currently in the foreground?","app_action",{"action":"foreground"}),
         ]:
             result=await Router(NoLLM()).route(text,[{"role":"user","content":text}])
             assert result["tool"] == tool and result["arguments"] == args, (text,result)
+    from conversation.engine import ConversationEngine
+    assert ConversationEngine._is_tool_directive_reply('{"tool":"media_control","action":"status","target":"iina"}')
+    assert not ConversationEngine._is_tool_directive_reply('{"title":"normal JSON"}')
     print("Live HUD regression contracts passed")
 
 if __name__ == "__main__":

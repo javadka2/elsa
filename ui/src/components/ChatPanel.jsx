@@ -30,8 +30,8 @@ function MessageCopy({ content }) {
   };
   return <button type="button" onClick={copy} title={status === 'failed' ? 'Copy failed' : 'Copy message'}
     aria-label={status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy message'}
-    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 6, padding: '4px 6px', border: 0, background: 'transparent', color: 'inherit', opacity: .75, cursor: 'pointer' }}>
-    {status === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+    style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 3, padding: '2px 3px', fontSize: 10, lineHeight: 1, border: 0, background: 'transparent', color: 'inherit', opacity: .75, cursor: 'pointer' }}>
+    {status === 'copied' ? <Check size={11} /> : <Copy size={11} />}
     <span>{status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy'}</span>
   </button>;
 }

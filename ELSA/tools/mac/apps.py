@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import subprocess
+import json
 import time
+from pathlib import Path
 from collections.abc import Callable
 
 from tools.mac.common import apple_script, esc_applescript, msg
@@ -65,12 +67,74 @@ def parse_process_snapshot(raw: str) -> list[dict]:
     return processes
 
 
+def _workspace_rows(workspace) -> list[dict]:
+    """One local NSWorkspace snapshot; no per-process Apple Events."""
+    front = workspace.frontmostApplication()
+    front_pid = int(front.processIdentifier()) if front is not None else None
+    rows = []
+    for app in workspace.runningApplications():
+        if app.isTerminated():
+            continue
+        pid = int(app.processIdentifier())
+        bundle = str(app.bundleIdentifier() or "")
+        rows.append({"name": str(app.localizedName() or bundle or f"PID {pid}"),
+                     "bundle_id": bundle, "frontmost": pid == front_pid if front_pid is not None else None,
+                     "visible": not bool(app.isHidden()),
+                     "background_only": int(app.activationPolicy()) == 2})
+    return rows
+
+
+# Same public AppKit API for installations without PyObjC. One subprocess,
+# bounded timeout, no Accessibility permission or per-process Apple Events.
+_WORKSPACE_JXA = r'''
+ObjC.import('AppKit');
+var ws = $.NSWorkspace.sharedWorkspace;
+var front = ws.frontmostApplication;
+function unwrap(v) { try { return ObjC.unwrap(v); } catch (_) { return null; } }
+var frontPID = unwrap(front) == null ? null : Number(front.processIdentifier);
+var apps = ws.runningApplications;
+var rows = [];
+for (var i = 0; i < Number(apps.count); i++) {
+    var a = apps.objectAtIndex(i);
+    if (a.isTerminated) continue;
+    var pid = Number(a.processIdentifier);
+    var bundle = unwrap(a.bundleIdentifier) || "";
+    rows.push({name: unwrap(a.localizedName) || bundle || ("PID " + pid),
+               bundle_id: bundle, frontmost: frontPID === null ? null : pid === frontPID,
+               visible: !a.isHidden, background_only: Number(a.activationPolicy) === 2});
+}
+JSON.stringify(rows);
+'''
+
+
 def running_processes(osascript: Callable[..., str] | None = None) -> list[dict]:
-    """Refuse an empty or malformed live process snapshot."""
-    raw = (osascript or apple_script)(_PROCESS_SNAPSHOT_SCRIPT, timeout=15)
-    rows = parse_process_snapshot(raw)
-    if not rows or len(rows) != len([line for line in raw.splitlines() if line.strip()]):
-        raise RuntimeError("Incomplete process snapshot")
+    """Live runtime facts, independent of Accessibility and the app catalog.
+
+    The injected AppleScript path is retained for existing parser fixtures;
+    production never falls back to the slow per-process System Events loop.
+    """
+    if osascript is not None:
+        raw = osascript(_PROCESS_SNAPSHOT_SCRIPT, timeout=15)
+        rows = parse_process_snapshot(raw)
+        if len(rows) != len([line for line in raw.splitlines() if line.strip()]):
+            raise RuntimeError("Incomplete process snapshot")
+    else:
+        try:
+            from AppKit import NSWorkspace
+        except ImportError:
+            proc = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", _WORKSPACE_JXA],
+                                  capture_output=True, text=True, timeout=3, check=True)
+            rows = json.loads(proc.stdout)
+        else:
+            from objc import autorelease_pool
+            with autorelease_pool():
+                rows = _workspace_rows(NSWorkspace.sharedWorkspace())
+        if not isinstance(rows, list) or not all(isinstance(p, dict) and isinstance(p.get("name"), str)
+                  and isinstance(p.get("bundle_id"), str)
+                  and all(p.get(k) is None or type(p.get(k)) is bool for k in ("frontmost","visible","background_only")) for p in rows):
+            raise RuntimeError("Invalid native process snapshot")
+    if not rows:
+        raise RuntimeError("Empty process snapshot")
     return rows
 
 
@@ -162,8 +226,10 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
 
         # A status question explicitly asks for current installed state, so refresh
         # the catalog instead of trusting a possibly stale 24-hour cache.
-        installed = app_catalog.load_catalog(rescan=True)
-        entry = app_catalog.find_app(app_name, installed)
+        installed = app_catalog.load_catalog(max_age_hours=1/12)
+        entry = app_catalog.exact_identity(app_name, installed)
+        if entry is None:
+            entry = app_catalog.exact_identity(app_name, app_catalog.load_catalog(rescan=True))
         state = app_runtime_state(entry, processes=processes, query=app_name)
         installed_text = (
             msg(language, "بله", "yes") if state["installed"] else
@@ -189,9 +255,9 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
     # Non-destructive lifecycle actions use the same unique observed identity.
     # Quit still requires an exact name/alias/bundle, not a prefix guess.
     resolve = app_catalog.resolve_launch_target if action in {"open", "activate", "hide"} else workflow.exact_app
-    catalog = app_catalog.load_catalog(max_age_hours=1/60)
+    catalog = app_catalog.load_catalog(max_age_hours=1/12)
     entry = resolve(app_name, catalog)
-    if entry is None:
+    if entry is None or (entry.get("path") and not Path(entry["path"]).is_dir()):
         entry = resolve(app_name, app_catalog.load_catalog(rescan=True))
     if not entry or not entry.get("bundle_id"):
         return ToolResult(ok=False, error="app_not_found",
@@ -224,6 +290,9 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
         }
         return ToolResult(text=msg(language,*phrases[action]),data={"verification":"runtime_state","bundle_id":bundle,"action":action,"already":already})
 
+    dispatched = False
+    last_rows = None
+    began = time.monotonic()
     try:
         # Open is a LaunchServices reopen request, even for an already active
         # process. A foreground app can still have no open document window.
@@ -241,18 +310,27 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
             apple_script(f'tell application "System Events" to set visible of every application process whose bundle identifier is "{safe}" to false')
         elif action == "quit":
             apple_script(f'tell application id "{safe}" to quit')
+        dispatched = True
+        print(f"[app-latency] action={action} dispatch_ms={(time.monotonic()-began)*1000:.0f}", flush=True)
         # Poll only the read-only postcondition, never reissue the mutation.
         # Launches can take longer than a hide/quit. Do not re-launch during
         # polling. A fast app returns immediately; slow apps get extra time.
         deadline = time.monotonic() + (5.0 if action in {"open", "activate"} else 2.0)
         for _ in range(16 if action in {"open", "activate"} else 5):
-            if achieved(snapshot()):
+            last_rows = snapshot()
+            if achieved(last_rows):
+                print(f"[app-latency] action={action} verified_ms={(time.monotonic()-began)*1000:.0f}", flush=True)
                 return success(False)
             if time.monotonic() >= deadline:
                 break
             time.sleep(.25)
     except Exception:
         pass
+    if dispatched and action in {"open", "activate"} and last_rows:
+        return ToolResult(ok=False,error="foreground_unverified",text=msg(language,
+                          f"{name} در حال اجراست؛ درخواست نمایش ارسال شد اما پیش‌زمینه تأیید نشد.",
+                          f"{name} is running. The show request was sent, but foreground could not be verified."),
+                          data={"bundle_id":bundle,"verification":"running_only"})
     return ToolResult(ok=False,error="action_unverified",text=msg(language,
                       f"نتیجهٔ عملیات {name} تأیید نشد؛ فرمان رو خودکار تکرار نمی‌کنم.",
                       f"The outcome for {name} could not be verified; I will not automatically repeat the command."),

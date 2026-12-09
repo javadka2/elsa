@@ -410,7 +410,7 @@ class Router:
         t = routing_text(text).strip().casefold().rstrip("?.!؟")
         t = re.sub(r"^(?:ok(?:ay)?|please|باشه|اوکی)[, ]+", "", t)
         match = re.fullmatch(
-            r"(?:what(?:'s| is)|which (?:song|track|video|episode) is|what (?:song|track|video|episode) is)"
+            r"(?:what(?:[’']s| is)|(?:which|what) (?:song|track|video|episode|media|music|audio|film|movie) is)"
             r"\s+(?:currently |now )?playing(?:\s+(?:right now|now))?"
             r"(?:\s+(?:in|on|from)\s+(.+))?", t)
         if not match:

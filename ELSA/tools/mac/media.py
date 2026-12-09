@@ -184,6 +184,32 @@ def _direct(action: str, target: str, language: str, runner: Runner, catalog: li
                       data={"before": before, "after": after, "verified": verified})
 
 
+def _window_status(app: dict, language: str, runner: Runner) -> ToolResult:
+    bundle = esc(app["bundle_id"])
+    # Do not activate, start playback, inspect text fields, or infer playback
+    # state from a window title. A title is only a local observation.
+    script = f'''tell application "System Events"
+    set candidates to every application process whose bundle identifier is "{bundle}"
+    if (count of candidates) is not 1 then error "App process missing or ambiguous"
+    set names to name of every window of item 1 of candidates
+    set AppleScript's text item delimiters to linefeed
+    return names as text
+end tell'''
+    titles = []
+    try:
+        raw = runner.osascript(script, timeout=3)
+        titles = [line.strip()[:160] for line in raw.splitlines() if line.strip() and line.strip() != "missing value"][:5]
+    except Exception:
+        pass
+    text = msg(language, f"وضعیت پخش {app['name']} قابل تأیید نیست.",
+               f"I can't verify playback in {app['name']}.")
+    if titles:
+        text += msg(language, "\nعنوان پنجره‌های قابل خواندن (نه الزاماً رسانه در حال پخش): ",
+                    "\nObserved window titles (not confirmed playing media): ") + " | ".join(titles)
+    return ToolResult(ok=False, error="playback_unverified", text=text,
+                      data={"app":app["name"],"state":"unknown","window_titles":titles})
+
+
 async def media_control(action: str, target: str = "auto", language: str = "fa") -> ToolResult:
     action = action.strip().lower()
     target = target.strip() or "auto"
@@ -193,7 +219,7 @@ async def media_control(action: str, target: str = "auto", language: str = "fa")
         return ToolResult(ok=False, error="invalid", text=msg(language, "عملیات مدیا معتبر نیست.", "Unknown media action."))
     runner = Runner()
     try:
-        catalog = await asyncio.to_thread(app_catalog.load_catalog, max_age_hours=1/60)
+        catalog = await asyncio.to_thread(app_catalog.load_catalog, max_age_hours=1/12)
         if target.casefold() != "auto" and not app_catalog.exact_identity(target, catalog):
             catalog = await asyncio.to_thread(app_catalog.load_catalog, rescan=True)
         processes = await asyncio.to_thread(apps.running_processes)
@@ -202,6 +228,11 @@ async def media_control(action: str, target: str = "auto", language: str = "fa")
         return ToolResult(ok=False, error="unavailable", text=msg(language, "خواندن وضعیت زندهٔ اپ‌ها ممکن نشد.", "Could not read live app state."))
     if isinstance(result, ToolResult):
         return result
+    if action == "status":
+        # A simple status query must not activate a player or run a multi-step
+        # cloud planner when no readable playback dictionary exists. Collect
+        # window titles locally, distinguish them from actual playing media.
+        return await asyncio.to_thread(_window_status, result, language, runner)
     # The explicit app is known, but its direct interface is insufficient.
     # Preserve the existing permission-aware generic planner, not another app.
     from tools.mac.app_agent import run_app_task

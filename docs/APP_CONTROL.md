@@ -141,3 +141,5 @@ Permissions (macOS 27)
 - Automation: macOS asks once per app. To answer all questions now:
   `cd ELSA && .venv/bin/python -m tools.mac.grant_automation` (running apps) or add `--launch`.
 - Check what is missing: `.venv/bin/python apps_report.py`.
+
+Runtime latency follow-up: use native NSWorkspace process observations rather than serial System Events property calls. App catalog entries are cached briefly and rescanned on misses. Explicit UI-only media status may return window titles, not verified playback. Do not present an unsupported status as a playing track.

@@ -51,6 +51,16 @@ def main():
     assert _direct("pause", "auto", "en", runner, catalog, live).error == "ambiguous"
     assert _direct("status", "New Player", "en", runner, catalog, []).data["running"] is False
     assert find_app("Duplicate", [app("Duplicate", "test.a"), app("Duplicate", "test.b")]) is None
+    from tools.mac.media import _window_status
+    class WindowRunner:
+        def osascript(self, script, timeout=5):
+            assert "activate" not in script and 'test.other' in script
+            assert timeout <= 3
+            return "Observed video title"
+    result = _window_status(other, "en", WindowRunner())
+    assert not result.ok and result.data["state"] == "unknown"
+    assert result.data["window_titles"] == ["Observed video title"]
+    assert "not confirmed playing" in result.text
     print("Media discovery regression checks passed.")
 
 if __name__ == "__main__":

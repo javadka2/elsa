@@ -145,6 +145,27 @@ def test_open_and_show_always_reopen_arbitrary_app():
         assert launch.call_count==1
 
 
+def test_native_workspace_does_not_send_per_process_events():
+    class NativeApp:
+        def __init__(self, pid, name, bundle, hidden=False, policy=0):
+            self.pid,self.name,self.bundle,self.hidden,self.policy=pid,name,bundle,hidden,policy
+        def processIdentifier(self): return self.pid
+        def localizedName(self): return self.name
+        def bundleIdentifier(self): return self.bundle
+        def isHidden(self): return self.hidden
+        def isTerminated(self): return False
+        def activationPolicy(self): return self.policy
+    front=NativeApp(10,"Fresh Editor","org.example.editor")
+    hidden=NativeApp(11,"Another App","org.example.other",True)
+    helper=NativeApp(12,None,None,False,2)
+    class Workspace:
+        def frontmostApplication(self): return front
+        def runningApplications(self): return [front,hidden,helper]
+    rows=apps._workspace_rows(Workspace())
+    assert rows[0]["frontmost"] is True and rows[0]["visible"] is True
+    assert rows[1]["frontmost"] is False and rows[1]["visible"] is False
+    assert rows[2]["background_only"] is True and rows[2]["bundle_id"] == ""
+
 if __name__ == "__main__":
     tests=[fn for name,fn in globals().copy().items() if name.startswith("test_") and callable(fn)]
     for fn in tests:

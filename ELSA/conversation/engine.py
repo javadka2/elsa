@@ -579,7 +579,8 @@ class ConversationEngine:
         return (isinstance(payload, dict)
                 and isinstance(payload.get("tool"), str)
                 and (isinstance(payload.get("input"), dict)
-                     or isinstance(payload.get("arguments"), dict)))
+                     or isinstance(payload.get("arguments"), dict)
+                     or isinstance(payload.get("action"), str)))
 
     async def _run_chat_stream(self, on_chunk) -> str:
         """Stream prose normally, but keep raw JSON tool directives off the HUD.
