@@ -4,13 +4,23 @@ import {
   FolderOpen, Image as ImageIcon, Mic, Music, Send, Square, UserRound,
 } from 'lucide-react';
 
+async function writeClipboard(text) {
+  const value = String(text ?? '');
+  if (window.elsaDesktop?.copyText) {
+    const copied = await window.elsaDesktop.copyText(value);
+    if (copied !== true) throw new Error('Clipboard write failed');
+    return;
+  }
+  await navigator.clipboard.writeText(value);
+}
+
 function MessageCopy({ content }) {
   const [status, setStatus] = useState('idle');
   const timeout = useRef(null);
   useEffect(() => () => window.clearTimeout(timeout.current), []);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(String(content ?? ''));
+      await writeClipboard(content);
       setStatus('copied');
     } catch {
       setStatus('failed');
@@ -22,7 +32,7 @@ function MessageCopy({ content }) {
     aria-label={status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy message'}
     style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 6, padding: '4px 6px', border: 0, background: 'transparent', color: 'inherit', opacity: .75, cursor: 'pointer' }}>
     {status === 'copied' ? <Check size={14} /> : <Copy size={14} />}
-    {status === 'failed' && <span>Copy failed</span>}
+    <span>{status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy'}</span>
   </button>;
 }
 
@@ -30,7 +40,7 @@ function CodeBlock({ code }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(code);
+      await writeClipboard(code);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
     } catch { /* clipboard blocked: nothing to do */ }
@@ -64,7 +74,7 @@ function FileCard({ file, onFileAction }) {
   const Icon = KIND_ICON[file.kind] ?? File;
   const copyPath = async () => {
     try {
-      await navigator.clipboard.writeText(file.path);
+      await writeClipboard(file.path);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
     } catch { /* clipboard blocked */ }

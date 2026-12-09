@@ -13,6 +13,7 @@ async def main():
     assert app_catalog.exact_identity("Editor",[app]) == app
     assert app_catalog.resolve_launch_target("Studio Editor",[app]) == app
     assert app_catalog.resolve_launch_target("Editro",[app]) is None
+    assert app_catalog.resolve_launch_target("Editor",[{**app,"background_only":True}]) is None
     assert app_catalog.resolve_launch_target("Studio Editor",[app,{**app,"bundle_id":"other.editor"}]) is None
     with patch.object(app_catalog,"load_catalog",return_value=[app]):
         for text, tool, args in [

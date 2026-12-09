@@ -19,6 +19,7 @@ class _Stream:
     def __init__(self):
         self.q: "queue.Queue" = queue.Queue()
         self.closed = False
+        self.created_at = time.monotonic()
 
     def put(self, text):
         if not self.closed:
@@ -115,6 +116,7 @@ class ChatSpeaker:
                 continue
             self._current = stream
             try:
+                print(f"[voice-latency] reply_queue_ms={(time.monotonic()-stream.created_at)*1000:.0f}", flush=True)
                 self.speak(clean_stream(stream.iterate(), self.max_chars))
             except Exception as e:
                 print(f"[voice] could not speak chat reply: {e}")

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, screen } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -114,6 +114,19 @@ function createWindow() {
   }
 
 }
+
+// User-initiated text copy; only the trusted main HUD renderer may invoke it.
+// No shell, cloud request, clipboard read or logging.
+ipcMain.handle('clipboard:write-text', (event, text) => {
+  if (!mainWin || mainWin.isDestroyed() || event.sender !== mainWin.webContents) {
+    throw new Error('Untrusted clipboard sender');
+  }
+  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > 2 * 1024 * 1024) {
+    throw new Error('Invalid or oversized clipboard text');
+  }
+  clipboard.writeText(text);
+  return true;
+});
 
 ipcMain.on('window:close', (event) => {
   if (mainWin && event.sender === mainWin.webContents) app.quit();

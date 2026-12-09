@@ -190,11 +190,11 @@ def exact_identity(query: str, apps: list[dict]) -> dict | None:
 
 def resolve_launch_target(query: str, apps: list[dict]) -> dict | None:
     # Never resolve an ambiguous exact name as a prefix. A unique whole-word
-    # prefix is allowed only for a launch, not for closing/altering an app.
+    # prefix is for reversible lifecycle actions, not quitting/altering content.
     exact = exact_identity(query, apps)
     if exact:
-        return exact
-    wanted = query.strip().casefold()
+        return exact if not exact.get("background_only") else None
+    wanted = query.strip().casefold().removesuffix(".app")
     if not wanted or len(wanted) < 3 or any(wanted in identity_names(a) for a in apps):
         return None
     hits = [a for a in apps if not a.get("background_only") and

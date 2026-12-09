@@ -225,6 +225,7 @@ class Bridge:
 
             self.pending_files = []
             started = time.monotonic()
+            self.latency_ms = None  # never reuse the previous turn's latency
             first_chunk_at: float | None = None
             queue: asyncio.Queue = asyncio.Queue()
 
@@ -241,6 +242,7 @@ class Bridge:
                 if first_chunk_at is None:
                     first_chunk_at = time.monotonic()
                     self.latency_ms = int((first_chunk_at - started) * 1000)
+                    print(f"[latency] first_text_ms={self.latency_ms}", flush=True)
                 queue.put_nowait(chunk)
 
             pump_task = asyncio.create_task(pump())
@@ -265,8 +267,11 @@ class Bridge:
 
             queue.put_nowait(None)
             await pump_task
-            if not turn.streamed and self.latency_ms is None:
-                self.latency_ms = int((time.monotonic() - started) * 1000)
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            if first_chunk_at is None:
+                self.latency_ms = elapsed_ms
+                print(f"[latency] first_text_ms={self.latency_ms} (non-streaming)", flush=True)
+            print(f"[latency] turn_total_ms={elapsed_ms}", flush=True)
             done_payload = {"type": "done", "id": msg_id, "text": turn.response}
             if self.pending_files:
                 done_payload["files"] = self.pending_files[-100:]

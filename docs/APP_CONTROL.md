@@ -122,8 +122,11 @@ Task verification and recovery (implementation; real Mac acceptance pending)
   App-agent done results use verification=evidence_backed, and the engine
   records observed rather than completed. Existing tool APIs remain intact.
 - Pending approvals are recorded separately rather than as finished work.
-- Direct open/activate/hide/quit use exact bundle identity and poll live runtime
-  postconditions without retrying the command. Unknown process flags are not
+- Direct open/activate/hide/quit use resolved bundle identity and poll live runtime
+  postconditions without retrying the command. Open/show send one LaunchServices
+  reopen request even if already running or foreground; hide uses the same
+  unambiguous aliases. Quit retains exact identity matching. Foreground and
+  app visibility are verified, not individual document-window visibility. Unknown process flags are not
   treated as false; hidden running GUI apps remain in the listing.
 - Model interruption, uncertain mutation, step limit and give_up can return
   a signed, expiring, single-use inspection-only recovery. Confirmation reads

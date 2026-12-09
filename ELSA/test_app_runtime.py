@@ -101,12 +101,49 @@ def test_open_existing_app_brings_it_forward():
     before=_snapshot()+[{"name":"Editor","bundle_id":entry["bundle_id"],"frontmost":False,"visible":False,"background_only":False}]
     after=[{**p,"frontmost":p["bundle_id"]==entry["bundle_id"],"visible":True} for p in before]
     with patch.object(apps.app_catalog,"load_catalog",return_value=[entry]), \
-         patch.object(apps,"running_processes",side_effect=[before,after]), \
+         patch.object(apps,"running_processes",return_value=after) as state, \
          patch.object(apps.subprocess,"run") as command:
         result=apps.app_action("open","Editor","en")
         assert result.ok and command.call_count==1 and "foreground" in result.text
+        assert state.call_count == 1
+        assert command.call_args.args[0] == ["/usr/bin/open","-b",entry["bundle_id"]]
     assert apps.app_catalog.resolve_launch_target("Example Editor",[entry]) == entry
     assert apps.app_catalog.resolve_launch_target("Editro",[entry]) is None
+
+def test_open_and_show_always_reopen_arbitrary_app():
+    entry={"name":"Design Studio Advanced","file_name":"Design Studio Advanced",
+           "bundle_id":"org.example.design","aliases":["Design Studio"]}
+    base={"name":"Design Studio","bundle_id":entry["bundle_id"],
+          "frontmost":False,"visible":False,"background_only":False}
+    active={**base,"frontmost":True,"visible":True}
+    # Stopped, hidden, running behind another app, and already foreground:
+    # each request dispatches exactly one reopen, then verifies live state.
+    for prior in ([], [base], [{**base,"visible":True}], [active]):
+        for action in ("open","activate"):
+            snapshots=[prior,[active]] if prior != [active] else [[active]]
+            with patch.object(apps.app_catalog,"load_catalog",return_value=[entry]), \
+                 patch.object(apps,"running_processes",side_effect=snapshots), \
+                 patch.object(apps.subprocess,"run") as launch, \
+                 patch.object(apps.time,"sleep"):
+                result=apps.app_action(action,"Design Studio","en")
+                assert result.ok, result
+                assert launch.call_count==1 and launch.call_args.args[0][-1]==entry["bundle_id"]
+    # Reuse the same unique observed short name for hide, not arbitrary guesses.
+    with patch.object(apps.app_catalog,"load_catalog",return_value=[entry]), \
+         patch.object(apps,"running_processes",side_effect=[[active],[base]]), \
+         patch.object(apps,"apple_script") as hide:
+        assert apps.app_action("hide","Design","en").ok
+        assert hide.call_count==1
+    with patch.object(apps.app_catalog,"load_catalog",return_value=[entry]), \
+         patch.object(apps.subprocess,"run") as launch:
+        assert not apps.app_action("open","Desgin Studio","en").ok
+        assert not launch.called
+    with patch.object(apps.app_catalog,"load_catalog",return_value=[entry]), \
+         patch.object(apps,"running_processes",return_value=[base]), \
+         patch.object(apps.subprocess,"run") as launch, patch.object(apps.time,"sleep"):
+        assert not apps.app_action("open","Design Studio","en").ok
+        assert launch.call_count==1
+
 
 if __name__ == "__main__":
     tests=[fn for name,fn in globals().copy().items() if name.startswith("test_") and callable(fn)]

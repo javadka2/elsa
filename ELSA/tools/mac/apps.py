@@ -186,7 +186,9 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
 
     if action not in {"open", "activate", "hide", "quit"}:
         raise ValueError(msg(language, "عملیات برنامه معتبر نیست.", "Unknown app action."))
-    resolve = app_catalog.resolve_launch_target if action in {"open", "activate"} else workflow.exact_app
+    # Non-destructive lifecycle actions use the same unique observed identity.
+    # Quit still requires an exact name/alias/bundle, not a prefix guess.
+    resolve = app_catalog.resolve_launch_target if action in {"open", "activate", "hide"} else workflow.exact_app
     catalog = app_catalog.load_catalog(max_age_hours=1/60)
     entry = resolve(app_name, catalog)
     if entry is None:
@@ -223,23 +225,31 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
         return ToolResult(text=msg(language,*phrases[action]),data={"verification":"runtime_state","bundle_id":bundle,"action":action,"already":already})
 
     try:
-        before = snapshot()
-        if achieved(before):
-            return success(True)
-        if action == "hide" and not before:
-            return ToolResult(ok=False,error="not_running",text=msg(language,f"{name} در حال اجرا نیست.",f"{name} is not running."))
-        if action == "open":
+        # Open is a LaunchServices reopen request, even for an already active
+        # process. A foreground app can still have no open document window.
+        # Do not spend a full pre-action process scan on this unconditional
+        # non-destructive request. Verify visibility and foreground afterward.
+        if action in {"open", "activate"}:
             subprocess.run(["/usr/bin/open", "-b", bundle], check=True, timeout=15)
-        elif action == "activate":
-            apple_script(f'tell application id "{safe}" to activate')
-        elif action == "hide":
-            apple_script(f'tell application "System Events" to set visible of every application process whose bundle identifier is "{safe}" to false')
         else:
+            before = snapshot()
+            if achieved(before):
+                return success(True)
+            if action == "hide" and not before:
+                return ToolResult(ok=False,error="not_running",text=msg(language,f"{name} در حال اجرا نیست.",f"{name} is not running."))
+        if action == "hide":
+            apple_script(f'tell application "System Events" to set visible of every application process whose bundle identifier is "{safe}" to false')
+        elif action == "quit":
             apple_script(f'tell application id "{safe}" to quit')
         # Poll only the read-only postcondition, never reissue the mutation.
-        for _ in range(5):
+        # Launches can take longer than a hide/quit. Do not re-launch during
+        # polling. A fast app returns immediately; slow apps get extra time.
+        deadline = time.monotonic() + (5.0 if action in {"open", "activate"} else 2.0)
+        for _ in range(16 if action in {"open", "activate"} else 5):
             if achieved(snapshot()):
                 return success(False)
+            if time.monotonic() >= deadline:
+                break
             time.sleep(.25)
     except Exception:
         pass

@@ -57,9 +57,9 @@ Implementation progress:
 - Separate generic app discovery from app-specific capabilities; never claim an action succeeded without verifying the result.
 - Use Accessibility, AppleScript, Shortcuts, or supported APIs only where appropriate and permissioned.
 
-### Integrated acceptance — prepared, not passed
+### Integrated acceptance — offline baseline passed, live regressions open
 
-Use `python run_app_acceptance.py --report app-acceptance.json` for the isolated app/provider suite. See APP_ACCEPTANCE.md for real Mac verification and stop conditions. Do not claim completion until actual results are recorded. The broader legacy suite and real Deep Search/OCR/Voice checks remain pending.
+User-run offline baseline: 18/18 checks passed before the subsequent live-HUD corrections. The newer revision must be revalidated. Live testing found launch/foreground, app identity, media routing and request-size problems. Use `python run_app_acceptance.py --report app-acceptance.json` for the isolated app/provider suite. See APP_ACCEPTANCE.md for real Mac verification and stop conditions. Do not claim completion until actual results are recorded. The broader legacy suite and real Deep Search/OCR/Voice checks remain pending.
 
 ## 3. Web Search
 
@@ -80,6 +80,38 @@ After Web Search is stable.
 - Add wake-word / hands-free behavior only after the core voice path is reliable.
 - Add barge-in, interruption handling, and clear microphone/listening state.
 - Measure latency and resource use on the target Mac.
+
+## 5. Product identity — ALEXA
+
+Rename ELSA to ALEXA consistently across HUD, launchers, prompts, documentation
+and public interfaces. Preserve existing sessions, configuration, local data
+and Keychain compatibility through explicit non-destructive migration.
+No offline chat model is introduced.
+
+## 6. Affective simulation & personality — final phase
+
+Only after all preceding phases are stable and measured. Experimental,
+optional, and transparently simulated: not evidence of consciousness or
+subjective feelings. The goal is a consistent, expressive assistant rather
+than a claim of real emotion.
+
+- A small local, bounded affect state (e.g. calm, curiosity, enthusiasm,
+  concern, confidence) that responds to conversational context and decays
+  naturally toward a neutral baseline.
+- Stable personality and expressive style across turns, with contextual
+  variation rather than fixed responses or per-sentence emotion scripts.
+- Optional emotional memory/continuity with user control, clear retention,
+  reset and opt-out; do not infer sensitive traits or fabricate shared history.
+- Adapt wording and permitted voice expressiveness; do not change the
+  existing speaking rate or voice settings without user approval.
+- Keep affect separate from factual reasoning, tool authority, safety,
+  confirmation policy, and truthfulness. Never manufacture distress,
+  dependency, jealousy, guilt, or a claim that the user owes the assistant.
+- Prefer deterministic state updates and short model context rather than a
+  separate LLM call every turn. Measure added tokens, latency, consistency,
+  user comfort and ability to disable the feature.
+- No claims of actual subjective experience or consciousness; explain the
+  simulation honestly when asked.
 
 ## Global constraints
 
