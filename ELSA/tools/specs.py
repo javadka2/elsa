@@ -359,6 +359,14 @@ SPECS: list[ToolSpec] = [
     ),
 ]
 
+# Public retrieval only; the worker never receives file/tool content.
+SPECS.append(ToolSpec(
+    "web_search", "web", "read",
+    "جست‌وجوی وب و خواندن صفحات عمومی با منابع واقعی",
+    "Search public web pages and answer with sources (configured provider)",
+    '{"query":"current user public question","site":"optional public domain without scheme","url":"exact public URL explicitly in user request or empty","mode":"quick|smart|deep","followup":false}',
+))
+
 SPEC_BY_NAME = {spec.name: spec for spec in SPECS}
 
 CATEGORY_HEADINGS = {
@@ -369,10 +377,14 @@ CATEGORY_HEADINGS = {
     "mac_apps": "برنامه‌های مک و هوا:",
     "apps": "کنترل داخل برنامه‌ها:",
     "time": "زمان و خودکارسازی:",
+    "web": "Web Intelligence (public read-only):",
 }
 
 # Which request words make a category relevant (matched against the normalised text).
+from tools.web_tools import WEB_PATTERN
+
 CATEGORY_TRIGGERS = {
+    "web": WEB_PATTERN,
     "files": r"فایل|پوشه|فولدر|file|folder|pdf|عکس|تصویر|ویدیو|فیلم|آهنگ|پروژه|دسکتاپ|دانلود|داکیومنت|desktop|downloads|documents|پیدا|بگرد|جست|سرچ|search|find|کجا|where|بزرگ|جدید|قدیم|اخیر|ایندکس|index|رندوم|تصادفی|random|چند تا|چند|how many|count|اولی|دومی|سومی|آخری|همون|اون|first|second|last|photo|image|video|code|کد",
     "mac": r"باز کن|بازش|open|کپی|copy|move|rename|trash|پاک|حذف|منتقل|فشرده|zip|برنامه|\bapp\b|صدا|volume|mute|روشنایی|brightness|کلیپ|clipboard|اسکرین|screenshot|آهنگ|موزیک|music|spotify|باتری|battery|\bرم\b|\bram\b|cpu|disk|دیسک|شبکه|network|wifi|قفل|lock|sleep|shutdown|restart|خاموش|ریستارت",
     "knowledge": r"سیستم|مک|کامپیوتر|لپ ?تاپ|mac|specs|مشخصات|اطلاعات|نصب|install|صفحه|مانیتور|اسکرین|screen|عکس|تصویر|image|photo|توی فایل|از روی|بر اساس|خلاصه|summar|قبلا|earlier|previously|کار(?:ی|ها)|می ?تونی|بلدی|can you|what can|capabilit|دسترسی|اجازه|permission|access|پوشه|پروژه|folder|project",
