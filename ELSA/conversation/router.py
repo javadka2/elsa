@@ -196,9 +196,18 @@ class Router:
 
         # A few narrow, independently verified system queries remain local.
         # Directory intent itself is deliberately NOT decided by regex here.
+        system_request = self._deterministic_os_query(text)
+        if system_request is not None:
+            return system_request
         app_request = self._deterministic_app_query(text)
         if app_request is not None:
             return app_request
+        # Explicit in-app search already identifies the agent and destination.
+        # Do not pay a second model just to rediscover that dispatch decision.
+        # The app agent still interprets the complete task and verifies it.
+        app_task = self._explicit_app_search(text)
+        if app_task is not None:
+            return app_task
         # The active directory is explicit per-conversation state. The
         # execution trail is only a compatibility fallback for older callers.
         if not active_directory:
@@ -560,6 +569,80 @@ class Router:
                     "arguments": {"action": action, "app_name": canonical},
                 }
         return None
+
+    @staticmethod
+    def _deterministic_os_query(text: str) -> dict | None:
+        """Narrow local OS fact lookup, not a canned answer or general OS parser."""
+        t = routing_text(text).strip().casefold().rstrip("?.!؟ ")
+        t = re.sub(r"^(?:please\s+|(?:can|could|would) you (?:tell|show) me\s+|(?:tell|show) me\s+)", "", t)
+        os_name = r"(?:macos|mac os(?: x)?|os x|operating system|os|system software)"
+        version = r"(?:version|release)"
+        device = r"(?:my|this|the) (?:mac(?:book(?: pro| air)?)?|computer|laptop|machine|system)"
+        subject = rf"(?:{version} of {os_name}|{os_name}(?: {version})?)"
+        patterns = (
+            rf"{os_name} {version}",
+            rf"{version} of {os_name}",
+            rf"(?:what|which) {subject}(?: am i (?:running|using)| do i have| is (?:installed|running)(?: on {device})?| is {device} (?:running|using))",
+            rf"(?:what(?:'s| is)|which is) (?:the )?{subject}(?: on {device})?",
+            rf"(?:what|which) {os_name} (?:is {device} (?:running|using)|do i have|am i (?:running|using))",
+            rf"(?:what(?:'s| is)|which is) (?:my|this) {os_name} {version}",
+            rf"(?:check|show|tell me|read|report) (?:the |my )?{subject}(?: on {device})?",
+        )
+        fa_os = r"(?:macos|مک او اس|مک.?اواس|سیستم.?عامل)"
+        fa_version = r"(?:نسخه|ورژن)"
+        fa_device = r"(?:مک(?:م| من| بوک(?:م| من)?)?|سیستم(?:م| من)?|کامپیوتر(?:م| من)?|لپ.?تاپ(?:م| من)?)"
+        fa_end = r"(?:چیه|چیست|چنده|چند است|چیه الان|کدومه|رو بگو|را بگو|بگو|رو نشون بده|رو بررسی کن)"
+        fa_patterns = (
+            rf"(?:الان\s+)?{fa_version}\s+{fa_os}(?:\s+{fa_device})?(?:\s+{fa_end})?",
+            rf"(?:الان\s+)?{fa_os}(?:\s+{fa_device})?\s+(?:چه|کدوم|چند)\s+{fa_version}(?:\s+(?:داره|هست|است))?",
+            rf"(?:الان\s+)?{fa_device}\s+(?:چه|کدوم)\s+{fa_version}\s+(?:از\s+)?{fa_os}(?:\s+(?:داره|هست|است))?",
+        )
+        if any(re.fullmatch(pattern, t) for pattern in (*patterns, *fa_patterns)):
+            return {"type": "tool", "tool": "system_profile", "arguments": {"section": "os_version"}}
+        return None
+
+    @staticmethod
+    def _explicit_app_search(text: str) -> dict | None:
+        """Dispatch a clear search inside a uniquely installed app.
+
+        No app whitelist, no query extraction for execution, no model-written
+        script here. Questions, ambiguous destinations and filesystem tasks
+        retain their existing semantic path.
+        """
+        t = routing_text(text).strip().casefold().rstrip("?.!؟ ")
+        t = re.sub(r"^(?:please\s+|(?:can|could|would) you\s+)", "", t)
+        if not re.match(r"^(?:search(?: for)?|find|look for|play)\s+\S", t):
+            return None
+        if re.search(r"\b(?:file|files|folder|folders|directory|directories|path|explain|how to)\b|[/\\]", t):
+            return None
+        matches = list(re.finditer(r"\b(?:in|on|inside)\s+(?:the\s+)?", t))
+        if not matches:
+            return None
+        from tools.mac import app_catalog
+        try:
+            catalog = app_catalog.load_catalog()
+        except (OSError, ValueError):
+            return None
+        candidates = {}
+        for match in matches:
+            tail = t[match.end():].strip()
+            for item in catalog:
+                if item.get("background_only") or not item.get("bundle_id"):
+                    continue
+                names = app_catalog.identity_names(item) | {item["bundle_id"].casefold()}
+                for name in names:
+                    if not name or not re.match(re.escape(name) + r"(?=$|\s|[,.;])", tail):
+                        continue
+                    remainder = tail[len(name):].strip(" ,.;")
+                    if remainder and not re.match(r"^(?:app(?:lication)?\b|without\b|and\b|then\b|but\b|only\b|for me\b)", remainder):
+                        continue
+                    exact = app_catalog.exact_identity(name, catalog)
+                    if exact is not None and exact.get("bundle_id") == item["bundle_id"]:
+                        candidates[item["bundle_id"]] = item
+        if len(candidates) != 1:
+            return None
+        target = next(iter(candidates.values()))
+        return {"type": "tool", "tool": "app_do", "arguments": {"request": text, "app": target["bundle_id"]}}
 
     @staticmethod
     def _deterministic_app_query(text: str) -> dict | None:
@@ -1065,9 +1148,16 @@ class Router:
                     # gpt-oss models. Retry once, then treat it like any other
                     # malformed router payload: continue as normal chat.
                     if attempt == 1:
-                        print("Router output warning: Groq JSON validation failed twice. Continuing with normal chat.")
-                        return {"type": "message"}
+                        print("[router] invalid JSON after bounded retry; no chat fallback", flush=True)
+                        current = user_turns[-1]["content"] if user_turns else ""
+                        return {"type": "answer", "response": (
+                            "نتونستم درخواست رو با اطمینان تفسیر کنم؛ هیچ کاری انجام ندادم."
+                            if detect_language(current, fallback="en") == "fa" else
+                            "I couldn't safely interpret that request. I haven't performed any action."
+                        )}
             action = self._parse_json(raw)
+            if not isinstance(action, dict):
+                raise ValueError("Router response must be an object")
         except GroqError:
             # A cloud-provider failure is a real request failure. Do not retry
             # the same turn through chat or silently imply the router succeeded.
@@ -1075,8 +1165,13 @@ class Router:
         except Exception as error:
             # A malformed router payload can still fall back to ordinary chat;
             # transport/auth/quota failures above are always surfaced.
-            print(f"Router output warning: {error}. Continuing with normal chat.")
-            return {"type": "message"}
+            print(f"[router] invalid decision ({type(error).__name__}); no chat fallback", flush=True)
+            current = user_turns[-1]["content"] if user_turns else ""
+            return {"type": "answer", "response": (
+                "نتونستم درخواست رو با اطمینان تفسیر کنم؛ هیچ کاری انجام ندادم."
+                if detect_language(current, fallback="en") == "fa" else
+                "I couldn't safely interpret that request. I haven't performed any action."
+            )}
 
         response_type = action.get("type")
         if response_type == "clarify":
@@ -1112,7 +1207,15 @@ class Router:
             return {"type": "message"}
 
         if response_type not in {"tool", "navigate"}:
-            return {"type": "message"}
+            if response_type == "message":
+                return {"type": "message"}
+            print("[router] invalid decision type; no chat fallback", flush=True)
+            current = user_turns[-1]["content"] if user_turns else ""
+            return {"type": "answer", "response": (
+                "نتونستم درخواست رو با اطمینان تفسیر کنم؛ هیچ کاری انجام ندادم."
+                if detect_language(current, fallback="en") == "fa" else
+                "I couldn't safely interpret that request. I haven't performed any action."
+            )}
 
         # Any action that touches the filesystem requires an explicit execute
         # speech-act classification and a calibrated confidence score.
