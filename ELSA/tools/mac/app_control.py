@@ -119,8 +119,12 @@ def classify_action(action: dict, app: dict | None) -> Decision:
         if kind == "look":
             return Decision(AUTO)
         return Decision(CONFIRM, "coordinate input is estimated from an image; the control's meaning is not independently verified")
-    if kind in {"read", "read_menu"}:
+    if kind in {"read", "read_menu", "find_apps"}:
         return Decision(AUTO)
+    if kind == "open_document":
+        if not bundle or bundle in TERMINAL_BUNDLES or (app or {}).get("background_only"):
+            return Decision(DENY, "document destination not permitted")
+        return Decision(CONFIRM, "opens a verified local document in the specified app")
     if kind in {"focus", "scroll"}:
         if bundle in TERMINAL_BUNDLES:
             return Decision(CONFIRM, "interacts with a terminal input or view")
@@ -172,6 +176,12 @@ def validate_action(action: object) -> tuple[bool, str]:
     if kind in {"mouse_click", "mouse_scroll", "mouse_drag"}:
         from tools.mac.visual import validate_mouse
         return validate_mouse(action)
+    if kind == "find_apps":
+        query = action.get("query")
+        return isinstance(query, str) and 0 < len(query.strip()) <= 80, "find_apps needs an app name or category"
+    if kind == "open_document":
+        path, source = action.get("path"), action.get("source_step")
+        return (isinstance(path, str) and 0 < len(path) <= 4096 and (source is None or type(source) is int and source > 0)), "open_document needs exact path and optional source step"
     if kind == "read":
         offset = action.get("offset", 0)
         return (type(offset) is int and 0 <= offset <= 300), "read offset must be an integer from 0 to 300"
@@ -370,6 +380,8 @@ def describe_step(action: dict, app_name: str, language: str = "en") -> str:
         key, mods = normalize_key(action)
         combo = "+".join(list(mods) + [key])
         return f"کلید {combo} را در {app_name} بزنم" if fa else f"press {combo} in {app_name}"
+    if kind == "open_document":
+        return f"فایل «{action.get('path')}» را در {app_name} باز کنم" if fa else f"open document {action.get('path')} in {app_name}"
     if kind == "open_url":
         return f"این لینک را باز کنم: {action.get('url')}" if fa else f"open this link: {action.get('url')}"
     if kind == "script":

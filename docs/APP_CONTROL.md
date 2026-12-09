@@ -70,6 +70,25 @@ Window-only visual fallback (implementation; real Mac acceptance pending)
 - Cross-window drag, screen-wide menus, vision-only secure controls, and
   unattended pointer execution are intentionally not supported.
 
+Multi-app workflow (implementation; real Mac acceptance pending)
+
+- One original request and a local numbered trace with app name, exact bundle
+  ID and observation status per step. Later steps retain the current target.
+- Discover additional installed destinations by name/category without launching
+  them. Explicit agent targets require a unique exact name or bundle ID.
+- Default six steps; up to twelve for a multi-app task. Explicit evaluation
+  limits remain bounded. Compact old observations using the existing planner.
+- Open-document handoff accepts an absolute existing non-executable regular
+  file from the original request or an exact line of an earlier script result.
+  The user approves the destination and file. Check file identity, size and
+  modification time again; dispatch through open -b to the exact bundle and
+  inspect foreground/UI. This does not prove document content is loaded/saved.
+- Signed approval is tied to exact target, task, trace and file fingerprint;
+  expires after five minutes and cannot be consumed twice within the process.
+- Report partial trace on model failure after steps; never replay the workflow
+  automatically. Script semantics and final goal verification still require
+  stronger validation. No arbitrary cross-window drag or clipboard capture.
+
 Permissions (macOS 27)
 - Accessibility and Screen Recording: Terminal (System Settings > Privacy & Security).
 - Automation: macOS asks once per app. To answer all questions now:

@@ -51,6 +51,7 @@ TESTS = (
     "test_media_discovery.py",
     "test_universal_gui.py",
     "test_visual_control.py",
+    "test_multi_app_workflow.py",
     "test_pdf_ocr.py",
     "test_conversation_reliability.py",
 )

@@ -306,7 +306,7 @@ def build_router_prompt(text: str = "") -> str:
         extra.append(
             "To operate INSIDE an installed app (play/pause/search, send or write something, create a note or event, "
             "click a menu or button, read what the app shows, export or save) use app_do with the user's own words and the app name "
-            "when it is clear. Do not split the task into steps and do not invent per-app commands: app_do plans each step, checks it "
+            "when it is clear. Keep multi-app requests intact in one app_do call; set app to the first explicit app when clear. Do not split the task into steps and do not invent per-app commands: app_do plans each step, checks it "
             "and asks the user before anything risky. Just opening, hiding or quitting an app stays app_action."
         )
     return ROUTER_PROMPT + "\n\n" + "\n".join(extra)
