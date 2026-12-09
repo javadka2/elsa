@@ -55,6 +55,10 @@ def test_foreground_and_list_use_live_snapshot():
     assert "Finder" in listing and "foreground" in listing
     assert "Spotify" in listing
     assert "SpotHelper" not in listing
+    hidden = _snapshot()
+    hidden[1]["visible"] = False
+    with patch.object(apps,"running_processes",return_value=hidden):
+        assert "Spotify (hidden)" in apps.app_action("list",language="en")
 
 
 def test_status_distinguishes_installed_running_foreground_and_visible():
@@ -71,3 +75,29 @@ def test_status_distinguishes_installed_running_foreground_and_visible():
     assert "Installed-app catalog: yes" in spotify
     assert "Running: yes" in spotify and "Foreground: no" in spotify
     assert "Installed-app catalog: yes" in iina and "Running: no" in iina
+
+
+def test_mutations_require_live_postcondition_and_do_not_repeat():
+    entry={"name":"Spotify","file_name":"Spotify","bundle_id":"com.spotify.client"}
+    before=_snapshot()
+    after=[p for p in before if p["bundle_id"] != entry["bundle_id"]]
+    with patch.object(apps.app_catalog,"load_catalog",return_value=[entry]), \
+         patch.object(apps,"running_processes",side_effect=[before,after]), \
+         patch.object(apps,"apple_script") as command:
+        result=apps.app_action("quit","Spotify","en")
+        assert result.ok and command.call_count==1
+    with patch.object(apps.app_catalog,"load_catalog",return_value=[entry]), \
+         patch.object(apps,"running_processes",return_value=before), \
+         patch.object(apps,"apple_script") as command, \
+         patch.object(apps.time,"sleep"):
+        result=apps.app_action("quit","Spotify","en")
+        assert not result.ok and command.call_count==1
+    conflict={**before[1],"bundle_id":"other.bundle"}
+    assert not apps._matches_process("Spotify",entry,conflict)
+    assert apps.parse_process_snapshot("Spotify\tcom.spotify.client\tunknown\tunknown\tfalse")[0]["visible"] is None
+
+if __name__ == "__main__":
+    tests=[fn for name,fn in globals().copy().items() if name.startswith("test_") and callable(fn)]
+    for fn in tests:
+        fn()
+    print(f"App runtime checks passed ({len(tests)})")

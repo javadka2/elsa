@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import subprocess
+import time
 from collections.abc import Callable
 
 from tools.mac.common import apple_script, esc_applescript, msg
-from tools.mac import app_catalog
+from tools.mac import app_catalog, workflow
+from tools.result import ToolResult
 
 
 # Read runtime facts from macOS, not from chat history or the installed-app cache.
@@ -13,12 +16,11 @@ _PROCESS_SNAPSHOT_SCRIPT = r'''
 tell application "System Events"
     set outputRows to {}
     repeat with p in (every application process)
-        try
             set processName to name of p as text
             set bundleID to ""
-            set isFrontmost to false
-            set isVisible to false
-            set isBackgroundOnly to false
+            set isFrontmost to "unknown"
+            set isVisible to "unknown"
+            set isBackgroundOnly to "unknown"
             try
                 set bundleID to bundle identifier of p as text
             end try
@@ -33,7 +35,6 @@ tell application "System Events"
             end try
             set rowText to processName & (ASCII character 9) & bundleID & (ASCII character 9) & (isFrontmost as text) & (ASCII character 9) & (isVisible as text) & (ASCII character 9) & (isBackgroundOnly as text)
             set end of outputRows to rowText
-        end try
     end repeat
     set AppleScript's text item delimiters to linefeed
     set resultText to outputRows as text
@@ -51,10 +52,12 @@ def parse_process_snapshot(raw: str) -> list[dict]:
         if len(fields) != 5 or not fields[0].strip():
             continue
         name, bundle_id, frontmost, visible, background_only = fields
-        truth = lambda value: value.strip().casefold() in {"true", "yes", "1"}
+        def truth(value):
+            value = value.strip().casefold()
+            return True if value in {"true", "yes", "1"} else False if value in {"false", "no", "0"} else None
         processes.append({
             "name": name.strip(),
-            "bundle_id": bundle_id.strip(),
+            "bundle_id": "" if bundle_id.strip().casefold() == "missing value" else bundle_id.strip(),
             "frontmost": truth(frontmost),
             "visible": truth(visible),
             "background_only": truth(background_only),
@@ -62,9 +65,13 @@ def parse_process_snapshot(raw: str) -> list[dict]:
     return processes
 
 
-def running_processes(osascript: Callable[..., str] = apple_script) -> list[dict]:
-    """Return a live process snapshot. Permission errors deliberately propagate."""
-    return parse_process_snapshot(osascript(_PROCESS_SNAPSHOT_SCRIPT, timeout=15))
+def running_processes(osascript: Callable[..., str] | None = None) -> list[dict]:
+    """Refuse an empty or malformed live process snapshot."""
+    raw = (osascript or apple_script)(_PROCESS_SNAPSHOT_SCRIPT, timeout=15)
+    rows = parse_process_snapshot(raw)
+    if not rows or len(rows) != len([line for line in raw.splitlines() if line.strip()]):
+        raise RuntimeError("Incomplete process snapshot")
+    return rows
 
 
 def _matches_process(query: str, app: dict | None, process: dict) -> bool:
@@ -77,14 +84,14 @@ def _matches_process(query: str, app: dict | None, process: dict) -> bool:
         })
         if app.get("bundle_id"):
             bundle_ids.add(str(app["bundle_id"]).casefold())
-    return (
-        bool(process.get("bundle_id")) and process["bundle_id"].casefold() in bundle_ids
-    ) or process["name"].casefold() in names
+    if bundle_ids and process.get("bundle_id"):
+        return process["bundle_id"].casefold() in bundle_ids
+    return process["name"].casefold() in names
 
 
 def app_runtime_state(
     app: dict | None,
-    osascript: Callable[..., str] = apple_script,
+    osascript: Callable[..., str] | None = None,
     *,
     processes: list[dict] | None = None,
     query: str = "",
@@ -93,17 +100,24 @@ def app_runtime_state(
     processes = processes if processes is not None else running_processes(osascript)
     matches = [p for p in processes if _matches_process(query, app, p)]
     active = next((p for p in matches if p["frontmost"]), None)
-    visible = any(p["visible"] for p in matches)
+    def flag(key):
+        values = [p.get(key) for p in matches]
+        if any(v is True for v in values):
+            return True
+        if any(v is None for v in values):
+            return None
+        return False
+    visible = flag("visible")
     return {
         "installed": app is not None,
         "running": bool(matches),
-        "foreground": active is not None,
+        "foreground": flag("frontmost"),
         "visible": visible,
         "process_name": active["name"] if active else (matches[0]["name"] if matches else ""),
     }
 
 
-def app_action(action: str, app_name: str = "", language: str = "fa") -> str:
+def app_action(action: str, app_name: str = "", language: str = "fa") -> str | ToolResult:
     action = action.strip().lower()
     app_name = app_name.strip()
 
@@ -111,16 +125,16 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str:
         try:
             processes = running_processes()
         except Exception:
-            return msg(
+            return ToolResult(ok=False,error="state_unavailable",text=msg(
                 language,
                 "نتونستم وضعیت برنامه‌های در حال اجرا رو از macOS بخونم. اجازه‌ی Automation برای System Events رو در تنظیمات حریم خصوصی مک بررسی کن.",
                 "I couldn't read running-app state from macOS. Check the Automation permission for System Events in macOS Privacy & Security.",
-            )
+            ))
 
         if action == "foreground":
             active = next((p for p in processes if p["frontmost"]), None)
             if not active:
-                return msg(language, "برنامه‌ی پیش‌زمینه‌ای پیدا نکردم.", "I couldn't identify a foreground app.")
+                return ToolResult(ok=False,error="state_unavailable",text=msg(language, "برنامه‌ی پیش‌زمینه‌ای پیدا نکردم.", "I couldn't identify a foreground app."))
             return msg(
                 language,
                 f"برنامه‌ی فعال و جلوی صفحه: {active['name']}",
@@ -128,16 +142,20 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str:
             )
 
         if action == "list":
-            # Hidden apps are still running, but this command intentionally lists
-            # only visible GUI apps. The foreground app is marked from live state.
-            visible = [p for p in processes if p["visible"] and not p["background_only"]]
-            if not visible:
-                return msg(language, "برنامه‌ی قابل‌مشاهده‌ای در حال اجرا نیست.", "No visible apps are running.")
-            lines = [
-                f"- {p['name']}" + (msg(language, " ← فعال", " ← foreground") if p["frontmost"] else "")
-                for p in visible
-            ]
-            return msg(language, "برنامه‌های قابل‌مشاهده‌ی در حال اجرا:\n", "Visible running apps:\n") + "\n".join(lines)
+            # Hidden foreground-capable apps are still running. Unknown
+            # background classification is reported, not silently excluded.
+            running = [p for p in processes if p["background_only"] is not True]
+            if not running:
+                return msg(language, "برنامه گرافیکی در حال اجرا پیدا نشد.", "No running GUI apps found.")
+            lines = []
+            for p in running:
+                suffix = msg(language," ← فعال"," ← foreground") if p["frontmost"] is True else ""
+                if p["visible"] is False:
+                    suffix += msg(language," (مخفی)"," (hidden)")
+                elif p["visible"] is None:
+                    suffix += msg(language," (نمایش نامشخص)"," (visibility unknown)")
+                lines.append(f"- {p['name']}" + suffix)
+            return msg(language, "برنامه‌های در حال اجرا:\n", "Running apps:\n") + "\n".join(lines)
 
         if not app_name:
             raise ValueError(msg(language, "اسم برنامه لازمه.", "App name is required."))
@@ -152,8 +170,10 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str:
             msg(language, "در فهرست برنامه‌های نصب‌شده پیدا نشد", "not found in the installed-app catalog")
         )
         running_text = msg(language, "بله", "yes") if state["running"] else msg(language, "نه", "no")
-        foreground_text = msg(language, "بله", "yes") if state["foreground"] else msg(language, "نه", "no")
-        visible_text = msg(language, "بله", "yes") if state["visible"] else msg(language, "نه", "no")
+        def label(value):
+            return msg(language,"نامشخص","unknown") if value is None else msg(language,"بله","yes") if value else msg(language,"نه","no")
+        foreground_text = label(state["foreground"])
+        visible_text = label(state["visible"])
         display_name = (entry or {}).get("name") or state["process_name"] or app_name
         return msg(
             language,
@@ -164,19 +184,65 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str:
     if not app_name:
         raise ValueError(msg(language, "اسم برنامه لازمه.", "App name is required."))
 
-    safe = esc_applescript(app_name)
-    if action == "open":
-        import subprocess
-        subprocess.run(["/usr/bin/open", "-a", app_name], check=True)
-        return msg(language, f"آره، {app_name} رو باز کردم.", f"Yep, I opened {app_name}.")
-    if action == "activate":
-        apple_script(f'tell application "{safe}" to activate')
-        return msg(language, f"{app_name} رو آوردم جلو.", f"I brought {app_name} to the front.")
-    if action == "hide":
-        apple_script(f'tell application "System Events" to set visible of process "{safe}" to false')
-        return msg(language, f"{app_name} رو مخفی کردم.", f"I hid {app_name}.")
-    if action == "quit":
-        apple_script(f'tell application "{safe}" to quit')
-        return msg(language, f"{app_name} رو بستم.", f"I quit {app_name}.")
+    if action not in {"open", "activate", "hide", "quit"}:
+        raise ValueError(msg(language, "عملیات برنامه معتبر نیست.", "Unknown app action."))
+    entry = workflow.exact_app(app_name, app_catalog.load_catalog(rescan=True))
+    if not entry or not entry.get("bundle_id"):
+        return ToolResult(ok=False, error="app_not_found",
+                          text=msg(language, "برنامه با این نام دقیق پیدا نشد؛ اسم دقیقش رو بگو.", "No unique app with that exact name was found."))
+    bundle = entry["bundle_id"]
+    safe = esc_applescript(bundle)
+    name = entry["name"]
 
-    raise ValueError(msg(language, "عملیات برنامه معتبر نیست.", "Unknown app action."))
+    def snapshot():
+        rows = running_processes()
+        matches = [p for p in rows if p.get("bundle_id") == bundle]
+        ambiguous = any(not p.get("bundle_id") and _matches_process(app_name, entry, p) for p in rows)
+        if ambiguous:
+            raise RuntimeError("Process identity could not be verified")
+        return matches
+
+    def achieved(rows):
+        if action == "open":
+            return bool(rows)
+        if action == "activate":
+            return any(p.get("frontmost") is True for p in rows)
+        if action == "hide":
+            return bool(rows) and all(p.get("visible") is False for p in rows)
+        return not rows
+
+    def success(already):
+        phrases = {
+            "open": (f"{name} از قبل در حال اجراست." if already else f"برنامه {name} در حال اجراست.",
+                     f"{name} was already running." if already else f"{name} is running."),
+            "activate": (f"{name} جلوی صفحه است.", f"{name} is foreground."),
+            "hide": (f"{name} مخفی است.", f"{name} is hidden."),
+            "quit": (f"{name} دیگر در حال اجرا نیست.", f"{name} is no longer running."),
+        }
+        return ToolResult(text=msg(language,*phrases[action]),data={"verification":"runtime_state","bundle_id":bundle,"action":action,"already":already})
+
+    try:
+        before = snapshot()
+        if achieved(before):
+            return success(True)
+        if action == "hide" and not before:
+            return ToolResult(ok=False,error="not_running",text=msg(language,f"{name} در حال اجرا نیست.",f"{name} is not running."))
+        if action == "open":
+            subprocess.run(["/usr/bin/open", "-b", bundle], check=True, timeout=15)
+        elif action == "activate":
+            apple_script(f'tell application id "{safe}" to activate')
+        elif action == "hide":
+            apple_script(f'tell application "System Events" to set visible of every application process whose bundle identifier is "{safe}" to false')
+        else:
+            apple_script(f'tell application id "{safe}" to quit')
+        # Poll only the read-only postcondition, never reissue the mutation.
+        for _ in range(5):
+            if achieved(snapshot()):
+                return success(False)
+            time.sleep(.25)
+    except Exception:
+        pass
+    return ToolResult(ok=False,error="action_unverified",text=msg(language,
+                      f"نتیجهٔ عملیات {name} تأیید نشد؛ فرمان رو خودکار تکرار نمی‌کنم.",
+                      f"The outcome for {name} could not be verified; I will not automatically repeat the command."),
+                      data={"bundle_id":bundle,"action":action,"verification":"unverified"})
