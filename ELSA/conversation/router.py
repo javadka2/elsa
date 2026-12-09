@@ -1022,7 +1022,7 @@ class Router:
         active_directory: str | None = None,
     ) -> dict:
         now = datetime.now().astimezone()
-        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate
+        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate, explicit_urls
         current = next((str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"), "")
         recent_web = bool(tool_activity and tool_activity[-1].get("tool") == "web_search"
                           and tool_activity[-1].get("status") == "completed")
@@ -1292,7 +1292,7 @@ class Router:
             # Never accept a model-invented query or URL from prior history.
             arguments = dict(arguments)
             arguments["query"] = current
-            if arguments.get("url") and (not isinstance(arguments["url"], str) or arguments["url"] not in current):
+            if arguments.get("url") and (not isinstance(arguments["url"], str) or arguments["url"] not in explicit_urls(current)):
                 return {"type":"answer","response": "The requested web link was not verified." if detect_language(current, fallback="en") == "en" else "لینک درخواست‌شده تأیید نشد."}
             if arguments.get("followup") and not recent_web:
                 arguments["followup"] = False
