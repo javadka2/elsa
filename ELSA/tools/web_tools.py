@@ -21,9 +21,10 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB_PATTERN = (
     r"https?://|\b(?:web search|search (?:the )?web|search online|on the internet|"
     r"look up online|website|webpage|web page|online sources?|latest|current news|"
-    r"breaking news|today(?:'s)? news|trending|stock price|release date|"
+    r"breaking news|today(?:'s)? news|trending|newest releases|newest films|up-to-date|stock price|release date|"
     r"current price|who is the current|recent news|research online)\b|"
     r"\b(?:on|in|from|at)\s+(?:the\s+)?(?:site|website)\b|"
+    r"\b(?:search|look up)\s+[\w.-]+(?:\s+[\w.-]+){0,2}\s+for\b|"
     r"\b(?:play|watch|find)\b[^\n]{0,80}\b(?:video|clip)\b[^\n]{0,60}\b(?:on|in|from)\s+\S+|"
     r"(?<![\w/])(?:www\.)?[a-z0-9-]+\.(?:com|org|net|edu|gov|io|de|ir|co|dev|ai)(?![\w.])|"
     r"اینترنت|وب.?سرچ|جست.?وجوی وب|آنلاین|سایت|وب.?سایت|آخرین اخبار|جدیدترین|به.?روز.?ترین|"
@@ -93,6 +94,9 @@ def _failure(code, language):
         "no_sources": "I couldn't retrieve usable sources. The site may require JavaScript, a login, or block automated access.",
         "no_context": "There are no recent web sources to continue from.",
         "worker_missing": "The Web Intelligence worker isn't installed with this checkout.",
+        "http_429": "The search provider is rate-limiting requests. No new verified result was retrieved.",
+        "http_401": "The search provider rejected its credentials. Check the configured search API key.",
+        "http_403": "The search provider denied access. Check its configuration and JSON API permissions.",
         "invalid_request": "I couldn't validate that web request.",
     }
     fa = {
@@ -105,6 +109,9 @@ def _failure(code, language):
         "no_sources": "منبع قابل استفاده پیدا نکردم. ممکنه سایت به جاوااسکریپت، ورود یا مرورگر نیاز داشته باشه یا دسترسی خودکار رو محدود کرده باشه.",
         "no_context": "منبع وب اخیر برای ادامه تحقیق ندارم.",
         "worker_missing": "ماژول Web Intelligence در این نسخه پیدا نشد.",
+        "http_429": "موتور جست‌وجو فعلاً تعداد درخواست‌ها رو محدود کرده و نتیجه جدید تأیید نشد.",
+        "http_401": "موتور جست‌وجو کلید API رو قبول نکرد. تنظیمات کلید رو بررسی کن.",
+        "http_403": "موتور جست‌وجو اجازه دسترسی نداد. تنظیمات سرویس و مجوز JSON API رو بررسی کن.",
         "invalid_request": "نتونستم درخواست وب رو اعتبارسنجی کنم.",
     }
     _event(stage="error", code=code, sources=[], query="", elapsed_ms=None)
@@ -241,7 +248,7 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
     query = context.get("request", query)
     if not isinstance(query, str) or not query.strip() or len(query) > 1000 or not isinstance(site, str) or not isinstance(url, str) or type(followup) is not bool or mode not in {"quick", "smart", "deep"}:
         return _failure("invalid_request", language)
-    if re.search(PRIVATE_PATTERN, query):
+    if re.search(PRIVATE_PATTERN, query) or re.search(LOCAL_PATTERN, query, re.I):
         return _failure("private_query", language)
     if url and url not in query:
         return _failure("invalid_request", language)
