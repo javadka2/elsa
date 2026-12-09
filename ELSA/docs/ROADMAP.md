@@ -63,7 +63,15 @@ User-run offline baseline: 18/18 checks passed before the subsequent live-HUD co
 
 ## 3. Web Search
 
-Only after Desktop & App Intelligence is stable.
+Desktop/App live acceptance remains explicitly deferred by the user; the Web Search feature branch starts from the latest isolated-test revision and must not be merged as a completed release until both acceptance gates are run. See WEB_INTELLIGENCE.md.
+
+Implementation progress (feature/web-search):
+- [x] Independent on-demand public web worker, Brave/SearXNG adapters and direct HTML/text page retrieval.
+- [x] Semantic web routing plus narrow explicit read-only dispatches, bounded shared Groq synthesis and programmatically attached source URLs.
+- [x] Short-lived per-engine source context/cache and top-left HUD module, source opening and cancellation events.
+- [x] Offline worker contracts; integrated router/adapter and HUD build/live acceptance pending.
+- [ ] Dedicated verified browser automation for JavaScript-only pages and playback; existing named-browser App Agent remains available.
+- [ ] Multi-query research planning, evidence ranking and permissioned local/web hybrid comparison.
 
 - Add live web search and page retrieval.
 - Cite sources and distinguish retrieved facts from inference.
