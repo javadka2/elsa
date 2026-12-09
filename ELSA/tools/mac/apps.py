@@ -77,8 +77,14 @@ def _workspace_rows(workspace) -> list[dict]:
             continue
         pid = int(app.processIdentifier())
         bundle = str(app.bundleIdentifier() or "")
+        bundle_path = ""
+        try:
+            url = app.bundleURL()
+            bundle_path = str(url.path() or "") if url is not None else ""
+        except (AttributeError, TypeError):
+            pass
         rows.append({"name": str(app.localizedName() or bundle or f"PID {pid}"),
-                     "bundle_id": bundle, "frontmost": pid == front_pid if front_pid is not None else None,
+                     "bundle_id": bundle, "bundle_path": bundle_path, "frontmost": pid == front_pid if front_pid is not None else None,
                      "visible": not bool(app.isHidden()),
                      "background_only": int(app.activationPolicy()) == 2})
     return rows
@@ -103,8 +109,10 @@ for (var i = 0; i < Number(apps.count); i++) {
     if (a.isTerminated) continue;
     var pid = Number(a.processIdentifier);
     var bundle = unwrap(a.bundleIdentifier) || "";
+    var bundlePath = "";
+    try { bundlePath = unwrap(a.bundleURL.path) || ""; } catch (_) {}
     rows.push({name: unwrap(a.localizedName) || bundle || ("PID " + pid),
-               bundle_id: bundle, frontmost: frontPID === null ? null : pid === frontPID,
+               bundle_id: bundle, bundle_path: bundlePath, frontmost: frontPID === null ? null : pid === frontPID,
                visible: !a.isHidden, background_only: Number(a.activationPolicy) === 2});
 }
 JSON.stringify(rows);
@@ -185,6 +193,20 @@ def app_runtime_state(
     }
 
 
+def _display_process_name(process: dict) -> str:
+    # The development Electron binary belongs to ELSA only if its observed
+    # bundle path is this repository's actual HUD binary, not just its name.
+    raw = process.get("bundle_path")
+    if raw:
+        hud = Path(__file__).resolve().parents[3] / "ui" / "node_modules" / "electron" / "dist" / "Electron.app"
+        try:
+            if Path(raw).resolve() == hud.resolve():
+                return "ELSA"
+        except (OSError, RuntimeError):
+            pass
+    return process["name"]
+
+
 def app_action(action: str, app_name: str = "", language: str = "fa") -> str | ToolResult:
     action = action.strip().lower()
     app_name = app_name.strip()
@@ -203,11 +225,8 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
             active = next((p for p in processes if p["frontmost"]), None)
             if not active:
                 return ToolResult(ok=False,error="state_unavailable",text=msg(language, "برنامه‌ی پیش‌زمینه‌ای پیدا نکردم.", "I couldn't identify a foreground app."))
-            return msg(
-                language,
-                f"برنامه‌ی فعال و جلوی صفحه: {active['name']}",
-                f"Foreground app: {active['name']}",
-            )
+            name = _display_process_name(active)
+            return msg(language, f"الان {name} جلوی صفحه‌ست.", f"{name} is currently in the foreground.")
 
         if action == "list":
             # Hidden foreground-capable apps are still running. Unknown
@@ -222,7 +241,7 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
                     suffix += msg(language," (مخفی)"," (hidden)")
                 elif p["visible"] is None:
                     suffix += msg(language," (نمایش نامشخص)"," (visibility unknown)")
-                lines.append(f"- {p['name']}" + suffix)
+                lines.append(f"- {_display_process_name(p)}" + suffix)
             return msg(language, "برنامه‌های در حال اجرا:\n", "Running apps:\n") + "\n".join(lines)
 
         if not app_name:
@@ -235,20 +254,31 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
         if entry is None:
             entry = app_catalog.exact_identity(app_name, app_catalog.load_catalog(rescan=True))
         state = app_runtime_state(entry, processes=processes, query=app_name)
-        installed_text = (
-            msg(language, "بله", "yes") if state["installed"] else
-            msg(language, "در فهرست برنامه‌های نصب‌شده پیدا نشد", "not found in the installed-app catalog")
-        )
-        running_text = msg(language, "بله", "yes") if state["running"] else msg(language, "نه", "no")
-        def label(value):
-            return msg(language,"نامشخص","unknown") if value is None else msg(language,"بله","yes") if value else msg(language,"نه","no")
-        foreground_text = label(state["foreground"])
-        visible_text = label(state["visible"])
+        # A negative result immediately after opening may be a transient
+        # workspace observation. Recheck once, without launching or guessing.
+        if entry is not None and not state["running"]:
+            try:
+                fresh = running_processes()
+                state = app_runtime_state(entry, processes=fresh, query=app_name)
+                processes = fresh
+            except Exception:
+                return ToolResult(ok=False, error="state_unavailable", text=msg(language,
+                    "نتونستم وضعیت برنامه رو با اطمینان بررسی کنم.", "I couldn't verify whether the app is running."))
         display_name = (entry or {}).get("name") or state["process_name"] or app_name
-        return msg(
-            language,
-            f"وضعیت {display_name}:\n- نصب‌شده در فهرست برنامه‌ها: {installed_text}\n- در حال اجرا: {running_text}\n- برنامه‌ی فعال جلوی صفحه: {foreground_text}\n- قابل‌مشاهده: {visible_text}",
-            f"{display_name} status:\n- Installed-app catalog: {installed_text}\n- Running: {running_text}\n- Foreground: {foreground_text}\n- Visible: {visible_text}",
+        if not state["running"]:
+            if entry is None:
+                return ToolResult(ok=False, error="app_not_found", text=msg(language,
+                    f"برنامه‌ای با نام {app_name} پیدا نکردم.", f"I couldn't identify an app named {app_name}."))
+            # Same visible name with a different bundle is ambiguous, not a
+            # reason to trust a name over a verified identity.
+            names = app_catalog.identity_names(entry)
+            if any(p.get("name", "").casefold() in names and p.get("bundle_id") != entry.get("bundle_id") for p in processes):
+                return ToolResult(ok=False, error="identity_unverified", text=msg(language,
+                    f"نتونستم وضعیت واقعی {display_name} رو تأیید کنم.", f"I couldn't verify whether {display_name} is running."))
+        print(f"[app-state] installed={state['installed']} running={state['running']} foreground={state['foreground']} snapshot_count={len(processes)}", flush=True)
+        return msg(language,
+            f"آره، {display_name} بازه." if state["running"] else f"نه، {display_name} باز نیست.",
+            f"Yes, {display_name} is running." if state["running"] else f"No, {display_name} isn't running.",
         )
 
     if not app_name:
