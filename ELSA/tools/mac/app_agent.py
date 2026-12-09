@@ -319,7 +319,14 @@ async def run_app_task(
                 messages += [{"role": "assistant", "content": json.dumps(step, ensure_ascii=False)},
                              {"role": "user", "content": f"Observation: {observation}"}]
                 continue
-            if step["action"] == "done" and trace and trace[-1].get("step", {}).get("action") in {"mouse_click", "mouse_scroll", "mouse_drag"}:
+            pointer_index = next((i for i in range(len(trace)-1, -1, -1)
+                                  if trace[i].get("step", {}).get("action") in {"mouse_click", "mouse_scroll", "mouse_drag"}
+                                  and str(trace[i].get("observation", "")).startswith("MOUSE INPUT DISPATCHED")), -1)
+            inspected_after_pointer = any(
+                item.get("step", {}).get("action") in {"read", "read_menu", "look"}
+                and not str(item.get("observation", "")).startswith(("ERROR:", "REFUSED:"))
+                for item in trace[pointer_index+1:])
+            if step["action"] == "done" and pointer_index >= 0 and not inspected_after_pointer:
                 messages.append({"role": "user", "content": "Pointer dispatch alone does not verify task completion. Read the actual state or give_up."})
                 continue
             if step["action"] in {"done", "give_up"}:

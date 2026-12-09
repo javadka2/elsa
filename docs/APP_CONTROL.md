@@ -59,7 +59,9 @@ Window-only visual fallback (implementation; real Mac acceptance pending)
 - Coordinate click, wheel scroll (1..5 lines), and drag within one window are
   bounded and always require signed approval. Use an immediately preceding
   frame; check app PID, window ID, geometry, image digest and point visibility
-  again before dispatch. Frame expires after 180 seconds.
+  again before dispatch. Frame expires after 180 seconds and is consumed once
+  even if dispatch fails. A focused AXSecureTextField is refused when it can
+  be identified; this is not comprehensive secret detection.
 - Exact image comparison may reject animated windows; do not relax silently.
   Obstruction checks use Quartz window bounds, not perfect pixel hit testing.
   Input remains subject to macOS focus races; no promise of complete coverage.

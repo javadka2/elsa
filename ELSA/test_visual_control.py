@@ -1,5 +1,6 @@
 """Offline contracts for window selection and coordinate input; no real screenshots."""
 from unittest.mock import patch
+import time
 from tools.mac import visual, app_control as ac
 
 APP = {"name":"Editor", "bundle_id":"test.editor"}
@@ -36,6 +37,14 @@ def main():
     assert visual.latest_frame(trace,APP,action) == frame
     assert visual.latest_frame(trace,{"bundle_id":"other"},action) is None
     assert visual.latest_frame(trace+[{"step":{"action":"read"}}],APP,action) is None
+    token = "b"*24
+    captured = time.monotonic()
+    visual.consume_frame(token, captured)
+    try:
+        visual.consume_frame(token, captured)
+        raise AssertionError("frame replay allowed")
+    except RuntimeError as exc:
+        assert "already consumed" in str(exc)
     print("Visual control contract checks passed")
 
 if __name__ == "__main__":

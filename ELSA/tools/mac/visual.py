@@ -15,6 +15,7 @@ import math
 import secrets
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -22,6 +23,9 @@ from tools.mac.app_control import PROTECTED_BUNDLES, TERMINAL_BUNDLES, script_ac
 
 MAX_SIDE = 1280
 MAX_PIXELS = 24_000_000
+FRAME_TTL = 180.0
+_FRAME_LOCK = threading.Lock()
+_USED_FRAMES: dict[str, float] = {}
 
 
 def validate_mouse(action: dict) -> tuple[bool, str]:
@@ -51,6 +55,20 @@ def enabled() -> bool:
 def allowed(app: dict) -> bool:
     bundle = str(app.get("bundle_id") or "")
     return bool(bundle) and bundle not in PROTECTED_BUNDLES and bundle not in TERMINAL_BUNDLES and not app.get("background_only")
+
+
+def consume_frame(frame: str, captured_at: float) -> None:
+    """Claim a frame once across backend instances and confirmation resumes."""
+    now = time.monotonic()
+    if not 0 <= now - captured_at <= FRAME_TTL:
+        raise RuntimeError("Visual observation expired; inspect again")
+    with _FRAME_LOCK:
+        for key in list(_USED_FRAMES):
+            if now - _USED_FRAMES[key] > FRAME_TTL:
+                del _USED_FRAMES[key]
+        if frame in _USED_FRAMES:
+            raise RuntimeError("Visual frame already consumed; inspect again")
+        _USED_FRAMES[frame] = captured_at
 
 
 def _imports():
@@ -125,6 +143,7 @@ class VisualBackend:
 
     def capture(self, app: dict) -> tuple[dict, bytes]:
         before, _ = self._state(app)
+        self._guard_secure_focus(before["pid"])
         _, _, Image = _imports()
         with tempfile.TemporaryDirectory(prefix="elsa-window-") as temp:
             path = Path(temp) / "window.png"
@@ -147,16 +166,40 @@ class VisualBackend:
                 image.save(buf, format="JPEG", quality=85)
                 data = buf.getvalue()
         after, _ = self._state(app)
+        self._guard_secure_focus(after["pid"])
         if before != after:
             raise RuntimeError("Window changed during capture")
         return {**before, "bundle": app["bundle_id"], "digest": digest,
                 "frame": secrets.token_hex(12), "captured_at": time.monotonic(),
                 "width": image.width, "height": image.height}, data
 
+    def _guard_secure_focus(self, pid: int) -> None:
+        # Best effort: apps may not expose an AX focused element, especially
+        # when this visual fallback is needed. Never claim all secrets are
+        # detectable. Refuse any positively identified secure input.
+        q, _, _ = _imports()
+        if not q.AXIsProcessTrusted():
+            return
+        try:
+            ax_app = q.AXUIElementCreateApplication(pid)
+            err, el = q.AXUIElementCopyAttributeValue(ax_app, "AXFocusedUIElement", None)
+            if err != 0 or el is None:
+                return
+            values = []
+            for key in ("AXRole", "AXSubrole"):
+                err, value = q.AXUIElementCopyAttributeValue(el, key, None)
+                if err == 0:
+                    values.append(str(value))
+        except Exception:
+            return
+        if "AXSecureTextField" in values:
+            raise RuntimeError("Secure input is focused; visual capture/input refused")
+
     def _check(self, app, frame, points):
         current, rows = self._state(app)
         if any(current[k] != frame[k] for k in ("pid", "window", "rect")):
             raise RuntimeError("Target window moved, changed or closed")
+        self._guard_secure_focus(current["pid"])
         if not unobscured(rows, frame["window"], points):
             raise RuntimeError("Target point is obscured or outside the target window")
 
@@ -169,8 +212,7 @@ class VisualBackend:
         if frame.get("bundle") != app["bundle_id"] or frame.get("frame") != action["frame"]:
             raise RuntimeError("Visual frame does not belong to this action")
         # A long approval must request a new observation, not replay stale input.
-        if not 0 <= time.monotonic() - frame["captured_at"] <= 180:
-            raise RuntimeError("Visual observation expired; inspect again")
+        consume_frame(frame["frame"], frame["captured_at"])
         fresh, _ = self.capture(app)
         if any(fresh[k] != frame[k] for k in ("bundle", "pid", "window", "rect", "digest")):
             raise RuntimeError("Visual observation is stale; inspect again")
