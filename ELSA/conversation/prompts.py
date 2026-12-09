@@ -159,7 +159,7 @@ system_info -> {"category":"all|battery|disk|memory|cpu|network"}
 power_control -> {"action":"lock|sleep|shutdown|restart","confirm":false}
 
 Mac، دانش و فایل‌ها:
-system_profile -> {"section":"all|hardware|software|storage|battery|displays"}
+system_profile -> {"section":"all|hardware|software|os_version|storage|battery|displays"}
 list_installed_apps -> {"query":"بخشی از اسم برنامه یا خالی","limit":80}
 app_catalog -> {"query":"اسم برنامه یا دسته یا خالی","limit":40,"rescan":false}
 describe_screen -> {"question":"سؤال کاربر درباره‌ی چیزی که روی صفحه است"}
@@ -202,7 +202,7 @@ daily_brief -> {}
 - برای وضعیت پخش یا play/pause/next/previous ساده از media_control با نام واقعی اپ یا auto استفاده کن. auto فقط پخش قابل مشاهده را بررسی می‌کند؛ اگر مقصد نامشخص است سؤال کن. برای پخش آهنگ، فیلم یا اپیزود مشخص، جستجو، انتخاب پلی‌لیست یا کار ترکیبی حتماً app_do با درخواست کامل کاربر را انتخاب کن؛ عنوان را حذف نکن و هرگز اپ مقصد را عوض نکن.
 - «چه برنامه‌هایی باز هستند؟» -> app_action با action=list. «آیا برنامه X باز است؟» -> app_action با action=status و app_name=X. فهرست برنامه‌های نصب‌شده با برنامه‌های درحال اجرا فرق دارد.
 - درخواست تحلیل یک پروژه -> analyze_project با دقیق‌ترین مسیر مقصد، نه list_directory روی پوشه والد. اگر مقصد وجود ندارد، خطای همان مسیر را گزارش کن و پوشه والد را جانشین نکن.
-- «اطلاعات/مشخصات سیستم، مک یا کامپیوتر من» -> system_profile (وضعیت لحظه‌ای باتری/رم/cpu همچنان system_info). «چه برنامه‌هایی نصبه» -> list_installed_apps.
+- «اطلاعات/مشخصات سیستم، مک یا کامپیوتر من» -> system_profile (برای فقط نسخه سیستم‌عامل section=os_version؛ وضعیت لحظه‌ای باتری/رم/cpu همچنان system_info). «چه برنامه‌هایی نصبه» -> list_installed_apps.
 - «با کدوم برنامه‌ها می‌تونی کار کنی؟ / برنامه X رو چطور کنترل می‌کنی؟ / کدوم برنامه‌ها اسکریپت‌پذیرن؟» -> app_catalog (فقط وقتی اسم برنامه‌ها یا راه کنترلشان مهم است؛ فهرست ساده‌ی اسم‌ها همچنان list_installed_apps).
 - «روی صفحه چی هست/صفحه‌م رو بخون» -> describe_screen. درباره‌ی یک عکس مشخص -> describe_image با مسیر دقیق؛ اگر مسیر معلوم نیست type=message.
 - سؤال درباره‌ی محتوای فایل‌های خود کاربر («توی فایل‌هام درباره X چی نوشتم؟») -> ask_files. سؤال یا خلاصه‌ی یک فایل مشخص با مسیر -> ask_document. اگر فقط می‌خواهد فایل پیدا شود همچنان semantic_search.
@@ -275,7 +275,7 @@ Execute only a current, authorized, concrete action, with calibrated numeric con
 
 _FILE_ROUTING = """File intent: navigate changes session directory, not Finder; list_directory displays immediate children, count_directory_items counts them. Open/show a file or folder in Finder uses file_action open; reveal shows its location. If navigating and listing together choose list_directory. Use explicit path first, otherwise verified active_directory_path and matching child; resolve relative targets there, never guess Home for this folder/here/it. If no verified referent clarify. A real immediate child can resolve an otherwise short target. Navigate reply is brief and natural. Use query_files for recursive filters/counts and ask_computer for clear natural file queries; root/location computer only for unscoped searches. All results: limit 200, offset 0; continue only on explicit next page, preserve filters/snapshot. Hidden/excluded only on request. search_files=name/extension/date; search_contents=exact content; semantic_search/deep_search=meaning/fuzzy topic; ask_document/ask_files=answer from content; find_projects/analyze_project=project discovery/analysis. path_exists for an exact name in a known parent. Use actual tool results for references, never fabricated files or counts. For writing into a just-created file, preserve verified name/location. Conceptual search questions are chat, not a search."""
 _APP_ROUTING = """INSIDE an installed app, use app_do with the complete original request and exact first app if clear. Keep multi-app operations together. Simple launch/show/hide/quit/list/status/foreground use app_action; simple media play/resume/pause/skip/status uses media_control, with an explicit target or auto. Named song, playlist, genre, video, search or selection uses app_do; never discard requested media, substitute another app, or drop constraints such as search without playback. Installation: App Store if requested, Terminal for Homebrew/CLI packages, clarify source if necessary. Terminal diagnostics are bounded; no arbitrary commands. Account/payment/security actions need approval. A question about general capabilities is not execution."""
-_OTHER_ROUTING = """Use system_profile for actual local hardware/software facts (software section for installed OS version or uptime); system_info for live resource status. A concrete question about this device's current facts is an authorized read, not a conceptual question or app status. General OS explanations remain chat. Installed-app catalog differs from running apps. Screen/image inspection uses describe_screen/describe_image. History questions use search_history when requested, not repeating actions. Calendar/Notes/Reminders use appropriate tools for actual app work; ordinary reminder uses create_reminder, recurring uses create_recurring_reminder. Interpret dates with supplied local time. Folder organization is preview unless explicitly requested to apply. Destructive or sensitive operations remain subject to the separate confirmation gate."""
+_OTHER_ROUTING = """Use system_profile for actual local hardware/software facts (os_version for just the installed OS version; software for broader software details or uptime); system_info for live resource status. A concrete question about this device's current facts is an authorized read, not a conceptual question or app status. General OS explanations remain chat. Installed-app catalog differs from running apps. Screen/image inspection uses describe_screen/describe_image. History questions use search_history when requested, not repeating actions. Calendar/Notes/Reminders use appropriate tools for actual app work; ordinary reminder uses create_reminder, recurring uses create_recurring_reminder. Interpret dates with supplied local time. Folder organization is preview unless explicitly requested to apply. Destructive or sensitive operations remain subject to the separate confirmation gate."""
 
 
 def build_router_prompt(text: str = "") -> str:
@@ -291,6 +291,8 @@ def build_router_prompt(text: str = "") -> str:
                   if re.search(pattern, text or "", re.I)}
     if mentions_installed_app(text):
         categories.add("apps")
+    if re.search(r"\b(?:macos|operating system|os version|system version|uptime)\b|سیستم.?عامل", text, re.I):
+        categories.add("knowledge")
     # Files and installed apps interact with the mac and knowledge tools.
     # Retain general core tools even when no domain is detected.
     if "apps" in categories:
