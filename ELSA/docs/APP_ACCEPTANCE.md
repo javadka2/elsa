@@ -21,6 +21,12 @@ Do not reset or discard local changes. If an import is missing, report it;
 do not install dependencies automatically. The original run_tests.py remains
 the broader legacy regression runner, not an isolated sandbox.
 
+First user-run result: 16/18 offline checks passed on revision 18122e4.
+All app-specific contract scripts passed. The Groq provider script was blocked
+by its missing explicit entry point; a contextual file-listing regression
+was also detected. Both are addressed in source; rerun the suite before
+claiming either fix passed. No live Mac/API acceptance yet.
+
 ## B. Real Mac acceptance (manual, after A is green)
 
 Use throwaway documents and non-sensitive windows. For external actions stop

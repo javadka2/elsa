@@ -194,10 +194,36 @@ def _name_filter(text: str) -> str:
     return value
 
 
+# Relative references need conversation state, not the broad default root.
+# Normalize half-spaces so «همین‌جا» and «همین جا» are equivalent.
+_RELATIVE_SCOPE = re.compile(
+    r"(?<!\w)(?:this|that|current|same)\s+(?:folder|directory|location)(?!\w)"
+    r"|\b(?:here|in it|inside it|in there|inside there|in this one|in that one)\b"
+    r"|(?:همین|همون|همان|این|اون|آن)\s*(?:پوشه|فولدر|مسیر|جا)"
+    r"|اینجا|اونجا|آنجا|داخلش|درونش|توش"
+)
+
+
+def needs_file_scope(text: str) -> bool:
+    """Identify a relative read-only file request that needs session context.
+
+    This is a scope gate, not a filename/utterance-to-action mapping. The
+    semantic router still decides the exact tool, filter, path and recursion.
+    """
+    t = routing_text(text).casefold()
+    if not _RELATIVE_SCOPE.search(t) or WRITE_VERBS.search(t):
+        return False
+    file_reference = taxonomy.types_in_text(t) or re.search(
+        r"فایل|پوشه|فولدر|\b(?:files?|folders?|directories|directory)\b", t)
+    action = COUNT.search(t) or RANDOM.search(t) or LIST.search(t) or OPEN.search(t) or re.search(
+        r"چند|فهرست|نشان|[?؟]", t)
+    return bool(file_reference and action)
+
+
 def parse_file_question(text: str, now: datetime | None = None) -> Parsed | None:
     """Return a Parsed query when `text` is a read-only question about files, else None."""
     t = routing_text(text).casefold()
-    if WRITE_VERBS.search(t):
+    if WRITE_VERBS.search(t) or needs_file_scope(text):
         return None
     now = now or datetime.now().astimezone()
     types = taxonomy.types_in_text(t)

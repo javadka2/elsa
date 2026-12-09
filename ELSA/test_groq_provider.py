@@ -185,4 +185,5 @@ async def main():
     print("Groq provider offline tests passed (10 checks) ✅")
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

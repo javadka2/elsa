@@ -17,7 +17,7 @@ from conversation.directory_context import (
     DirectoryResolutionError, resolve_directory_target, resolve_directory_tool_path,
 )
 from conversation.working_memory import working_memory
-from search.nlquery import parse_file_question
+from search.nlquery import parse_file_question, needs_file_scope
 from typing import Any
 
 from llm.groq_provider import GroqError, GroqInvalidJSONError, GroqProvider
@@ -222,6 +222,22 @@ class Router:
             return {"type": "tool", "tool": "list_capabilities", "arguments": {}}
         if re.search(r"(?:مجوز|مجوزهای|اجازه های|اجازه‌های|دسترسی های|دسترسی‌های).*(?:مک|macos|سیستم|چک|بررسی)|(?:check|show).*(?:macos )?permissions", normalized):
             return {"type": "tool", "tool": "check_permissions", "arguments": {}}
+
+        # Relative file queries require the current verified directory. The
+        # broad parser otherwise defaults to Home/computer and loses scope.
+        # Keep these on the directory-aware semantic route; without context,
+        # clarify rather than scan an unrelated location.
+        if needs_file_scope(text):
+            if not active_directory:
+                language = detect_language(text, fallback="en")
+                return {"type": "clarify", "response": (
+                    "کدوم پوشه رو می‌گی؟ اول مسیرش رو مشخص کن."
+                    if language == "fa" else "Which folder do you mean? Specify its path first."
+                )}
+            return await self._route_tool(
+                messages, tool_activity=tool_activity or [],
+                active_directory=active_directory,
+            )
 
         # Well-formed natural-language file queries are parsed locally before
         # the semantic router. This avoids Groq for ordinary list/count/filter
