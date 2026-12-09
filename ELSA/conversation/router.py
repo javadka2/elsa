@@ -88,7 +88,7 @@ class Router:
         # this Mac / installed apps
         # Domain wake-up only: let the semantic router distinguish local facts
         # (software version, OS build, uptime) from conceptual OS questions.
-        r"\b(?:macos|operating system|os version|os build|system version|uptime)\b|(?:سیستم.?عامل|ورژن|نسخه).*(?:مک|سیستم|macos)|(?:مک|سیستم).*(?:ورژن|نسخه)",
+        r"\b(?:macos|operating system|os|system)\b.*\b(?:version|running|installed|uptime|release|do i have|am i using)\b|\b(?:version|release)\b.*\b(?:macos|operating system|os|system)\b|\buptime\b|(?:سیستم.?عامل|ورژن|نسخه).*(?:مک|سیستم|macos)|(?:مک|سیستم).*(?:ورژن|نسخه)",
         r"(?:اطلاعات|مشخصات|specs?|specifications?).*(?:سیستم|مک|کامپیوتر|لپ.?تاپ|\bmac\b|computer|system)",
         r"(?:سیستم|مک|کامپیوتر|لپ.?تاپ).*(?:چند\s*گیگ|چیپ|مدل|نسخه|ورژن|روشنه)",
         r"\b(?:my|this)\s+(?:mac|macbook|computer|system)\b.*\b(?:specs?|specifications?|info|details)\b",
@@ -610,7 +610,7 @@ class Router:
             # A syntactic subject is not automatically an app name. Reject
             # interrogatives and clauses in the shortcut, so semantic routing
             # can distinguish device/software facts from process state.
-            request_words = r"^(?:what|which|who|where|when|why|how|is|are|am|do|does|did|can|could|would|will|please|pls|just|hey|hi|ok|okay|you|i|we|let|lets|let's|and|then|now)\b"
+            request_words = r"^(?:what|which|who|where|when|why|how|is|are|am|do|does|did|can|could|would|will|please|pls|just|hey|hi|ok|okay|you|i|we|my|our|your|this|that|let|lets|let's|and|then|now)\b"
             clause_words = r"\b(?:am i|are you|are we|do i|does it|is my|is this)\b"
             if (
                 name
