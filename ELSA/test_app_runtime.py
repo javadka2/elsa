@@ -72,9 +72,8 @@ def test_status_distinguishes_installed_running_foreground_and_visible():
          patch.object(apps.app_catalog, "load_catalog", return_value=catalog):
         spotify = apps.app_action("status", "Spotify", "en")
         iina = apps.app_action("status", "IINA", "en")
-    assert "Installed-app catalog: yes" in spotify
-    assert "Running: yes" in spotify and "Foreground: no" in spotify
-    assert "Installed-app catalog: yes" in iina and "Running: no" in iina
+    assert spotify == "Yes, Spotify is running."
+    assert iina == "No, IINA isn't running."
 
 
 def test_mutations_require_live_postcondition_and_do_not_repeat():
@@ -165,6 +164,28 @@ def test_native_workspace_does_not_send_per_process_events():
     assert rows[0]["frontmost"] is True and rows[0]["visible"] is True
     assert rows[1]["frontmost"] is False and rows[1]["visible"] is False
     assert rows[2]["background_only"] is True and rows[2]["bundle_id"] == ""
+
+def test_status_rechecks_negative_and_never_guesses_identity():
+    entry = {"name": "Spotify", "file_name": "Spotify", "bundle_id": "com.spotify.client"}
+    absent = [p for p in _snapshot() if p["bundle_id"] != entry["bundle_id"]]
+    with patch.object(apps.app_catalog, "load_catalog", return_value=[entry]), \
+         patch.object(apps, "running_processes", side_effect=[absent, _snapshot()]) as state:
+        assert apps.app_action("status", "Spotify", "en") == "Yes, Spotify is running."
+        assert state.call_count == 2
+    conflict = [*absent, {"name":"Spotify","bundle_id":"other.bundle","frontmost":False,"visible":True,"background_only":False}]
+    with patch.object(apps.app_catalog, "load_catalog", return_value=[entry]), \
+         patch.object(apps, "running_processes", return_value=conflict):
+        result = apps.app_action("status", "Spotify", "en")
+        assert not result.ok and result.error == "identity_unverified"
+
+
+def test_own_hud_name_requires_observed_bundle_path():
+    from pathlib import Path
+    hud = Path(apps.__file__).resolve().parents[3] / "ui/node_modules/electron/dist/Electron.app"
+    assert apps._display_process_name({"name":"Electron","bundle_path":str(hud)}) == "ELSA"
+    assert apps._display_process_name({"name":"Electron","bundle_path":"/Applications/Another/Electron.app"}) == "Electron"
+    assert apps._display_process_name({"name":"Electron"}) == "Electron"
+
 
 if __name__ == "__main__":
     tests=[fn for name,fn in globals().copy().items() if name.startswith("test_") and callable(fn)]
