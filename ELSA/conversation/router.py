@@ -86,6 +86,9 @@ class Router:
         r"(?:مک|سیستم|کامپیوتر|لپ.?تاپ).*(?:قفل|خاموش|ریستارت|restart|sleep)",
         r"\b(?:install|set up)\s+\S|\b(?:homebrew|brew|terminal|app store)\b|نصب\s*(?:کن|بکن)|ترمینال",
         # this Mac / installed apps
+        # Domain wake-up only: let the semantic router distinguish local facts
+        # (software version, OS build, uptime) from conceptual OS questions.
+        r"\b(?:macos|operating system|os version|os build|system version|uptime)\b|(?:سیستم.?عامل|ورژن|نسخه).*(?:مک|سیستم|macos)|(?:مک|سیستم).*(?:ورژن|نسخه)",
         r"(?:اطلاعات|مشخصات|specs?|specifications?).*(?:سیستم|مک|کامپیوتر|لپ.?تاپ|\bmac\b|computer|system)",
         r"(?:سیستم|مک|کامپیوتر|لپ.?تاپ).*(?:چند\s*گیگ|چیپ|مدل|نسخه|ورژن|روشنه)",
         r"\b(?:my|this)\s+(?:mac|macbook|computer|system)\b.*\b(?:specs?|specifications?|info|details)\b",
@@ -275,8 +278,18 @@ class Router:
         if self._matches_any(normalized, self.EXPERT_PATTERNS):
             return {"type": "expert"}
 
+        # An action inside a real app may not mention a file or transport verb.
+        # App identity comes from the cached installed catalog (plus the existing
+        # app-domain hints). This is only a wake-up gate, not permission to run.
+        from tools.specs import CATEGORY_TRIGGERS, mentions_installed_app
+        app_operation = bool(re.search(
+            r"\b(?:search|find|look for|select|browse|type|write|enter|choose|filter)\b|"
+            r"(?:جست.?وجو|سرچ|بگرد|پیدا|انتخاب|بنویس|تایپ|فیلتر)", normalized,
+        )) and (mentions_installed_app(normalized) or bool(re.search(
+            CATEGORY_TRIGGERS["apps"], normalized, re.I,
+        )))
         # Most ordinary conversation still avoids a routing-model round trip.
-        if not self._matches_any(normalized, self.TOOL_PATTERNS):
+        if not app_operation and not self._matches_any(normalized, self.TOOL_PATTERNS):
             return {"type": "message"}
 
         return await self._route_tool(
@@ -579,25 +592,30 @@ class Router:
             t,
         )
         if not match:
-            match = re.search(
-                r"\bis\s+(?:the\s+)?(?:app\s+)?([a-z0-9. +\-]{2,55}?)\s+(?:still\s+)?(?:running|open)\??$",
-                t,
+            match = re.fullmatch(
+                r"is\s+(?:the\s+)?(?:app\s+)?([a-z0-9. +\-]{2,55}?)\s+(?:still\s+)?(?:running|open)[?.! ]*",
+                t.strip(),
             )
         if not match:
             # "<app> running" / "<app> open?" — a bare English "open" only counts as a
             # status question when it ends the sentence; "can you open folder X"
             # is a request, and "can you" is not an app name.
             running_here = running.replace(r"|\bopen\b", "")
-            match = re.search(
-                rf"^(?:آیا\s+|الان\s+)?([a-z][a-z0-9_. -]{{1,40}})\s+(?:{running_here}\s*(?:هست|است|ه|ه؟|\?)?|open\s*\?)",
-                t,
+            match = re.fullmatch(
+                rf"(?:آیا\s+|الان\s+)?([a-z][a-z0-9_. -]{{1,40}})\s+(?:{running_here}\s*(?:هست|است|ه|ه؟|\?)?|open\s*\?)[?.!؟ ]*",
+                t.strip(),
             )
         if match:
             name = match.group(1).strip(" `\"«»؟?!.,")
-            request_words = r"^(?:can|could|would|will|please|pls|just|hey|hi|ok|okay|you|i|we|let|lets|let's|and|then|now)\b"
+            # A syntactic subject is not automatically an app name. Reject
+            # interrogatives and clauses in the shortcut, so semantic routing
+            # can distinguish device/software facts from process state.
+            request_words = r"^(?:what|which|who|where|when|why|how|is|are|am|do|does|did|can|could|would|will|please|pls|just|hey|hi|ok|okay|you|i|we|let|lets|let's|and|then|now)\b"
+            clause_words = r"\b(?:am i|are you|are we|do i|does it|is my|is this)\b"
             if (
                 name
                 and not re.search(request_words, name)
+                and not re.search(clause_words, name)
                 and not re.search(r"^(?:های|ها|هایی|ای|هاشون|هام|در|روی|همه)$", name)
             ):
                 return {"type": "tool", "tool": "app_action", "arguments": {"action": "status", "app_name": name}}
