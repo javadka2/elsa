@@ -65,6 +65,9 @@ async def test_context_cache_privacy_and_events():
             context["request"] = "Read https://example.com/a"
             result = await web.web_search("read", url="https://other.example.org", language="en")
             assert not result.ok and result.error == "invalid_request" and worker.await_count == 1
+            context["request"] = "Read https://example.com.evil.org/a"
+            result = await web.web_search("read", url="https://example.com", language="en")
+            assert not result.ok and result.error == "invalid_request" and worker.await_count == 1
             context["request"] = "Explain previous sources"
             context["previous"]["at"] = time.monotonic() - 901
             result = await web.web_search("follow up", followup=True, language="en")
