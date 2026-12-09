@@ -33,7 +33,8 @@ async def main():
         assert result["tool"] == "media_control" and result["arguments"] == {"action":action,"target":"studio editor"}, result
     for wording in ("Play Blue in Green on Studio Editor","Play jazz on Studio Editor","Play music on Studio Editor and open Notes","How can I play music on Studio Editor?"):
         assert Router._deterministic_media_command(wording) is None, wording
-    # The fast path must not treat a whole interrogative clause as an app.
+    # Actual routing contract with a fake provider (no cloud request).
+    import json
     from unittest.mock import AsyncMock
     from conversation.prompts import build_router_prompt
     from tools import specs
@@ -42,33 +43,58 @@ async def main():
         "Which operating system is this computer running?",
         "What macOS version is installed on this Mac?",
         "نسخه سیستم عامل مک من چیه؟",
-        "Explain how macOS works",
+        "OS version?",
     ):
         assert Router._deterministic_app_query(wording) is None, wording
-        semantic = AsyncMock(return_value={"type": "message"})
-        with patch.object(Router, "_route_tool", semantic):
-            await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}])
-        semantic.assert_awaited_once()
-        assert "system_profile ->" in build_router_prompt(wording) or "operating system" in wording
+        llm = NoLLM()
+        llm.chat = AsyncMock(return_value=json.dumps({
+            "type": "tool", "intent": "execute", "confidence": 0.96,
+            "tool": "system_profile", "arguments": {"section": "os_version"},
+        }))
+        result = await Router(llm).route(wording, [{"role": "user", "content": wording}])
+        assert result["tool"] == "system_profile" and result["arguments"] == {"section": "os_version"}, (wording, result)
+        llm.chat.assert_awaited_once()
+        schema = build_router_prompt(wording)
+        assert "system_profile ->" in schema and "os_version" in schema
+    wording = "Explain how macOS works"
+    assert Router._deterministic_app_query(wording) is None
+    assert await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}]) == {"type": "message"}
     for wording in ("Is Safari running?", "Studio Editor running?", "Is Studio Editor open?"):
         assert Router._deterministic_app_query(wording)["arguments"]["action"] == "status", wording
-    for wording in (
-        "Search for a jazz playlist in Spotify without playing it",
-        "Look for a jazz playlist in Studio Editor without playing it",
+    for wording, app_name in (
+        ("Search for a jazz playlist in Spotify without playing it", "Spotify"),
+        ("Look for a jazz playlist in Studio Editor without playing it", "Studio Editor"),
     ):
         with patch.object(specs, "installed_app_names", return_value=["studio editor", "spotify"]):
-            semantic = AsyncMock(return_value={"type": "message"})
-            with patch.object(Router, "_route_tool", semantic):
-                await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}])
-            semantic.assert_awaited_once()
+            llm = NoLLM()
+            llm.chat = AsyncMock(return_value=json.dumps({
+                "type": "tool", "intent": "execute", "confidence": 0.95,
+                "tool": "app_do", "arguments": {"app": app_name, "request": wording},
+            }))
+            result = await Router(llm).route(wording, [{"role": "user", "content": wording}])
+            assert result["tool"] == "app_do" and result["arguments"] == {"app": app_name, "request": wording}, result
+            llm.chat.assert_awaited_once()
             assert "app_do ->" in build_router_prompt(wording)
+    # The user-confirmed simple Spotify fast paths must stay model-free.
+    for wording, tool, args in (
+        ("open Spotify", "app_action", {"action": "open", "app_name": "Spotify"}),
+        ("Start playing music in Spotify", "media_control", {"action": "play", "target": "spotify"}),
+        ("Pause playback in Spotify", "media_control", {"action": "pause", "target": "spotify"}),
+    ):
+        result = await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}])
+        assert result["tool"] == tool and result["arguments"] == args, (wording, result)
     from tools.mac import system_profile as profile
-    with patch.object(profile, "_hardware", side_effect=AssertionError("Unneeded hardware probe")), \\
-         patch.object(profile, "_macos", return_value="macOS 99.1"), \\
-         patch.object(profile, "_uptime", return_value="2h"):
+    with (
+        patch.object(profile, "_hardware", side_effect=AssertionError("Unneeded hardware probe")),
+        patch.object(profile, "_macos", return_value="macOS 99.1"),
+        patch.object(profile, "_uptime", return_value="2h"),
+    ):
         assert "macOS 99.1" in profile.system_profile("software", language="en")
+        assert profile.system_profile("os_version", language="en") == "You're running macOS 99.1."
+        assert "macOS 99.1" in profile.system_profile("os_version", language="fa")
     with patch.object(profile, "_out", return_value=""):
         assert "Couldn't verify the macOS version" in profile.system_profile("software", language="en")
+        assert "couldn't verify" in profile.system_profile("os_version", language="en")
     from conversation.engine import ConversationEngine
     assert ConversationEngine._is_tool_directive_reply('{"tool":"media_control","action":"status","target":"iina"}')
     assert not ConversationEngine._is_tool_directive_reply('{"title":"normal JSON"}')
