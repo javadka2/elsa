@@ -1,0 +1,107 @@
+"""Collect real sources. No LLM, browser session, cookies, file access or execution."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
+import re
+import time
+from urllib.parse import urlsplit
+from .providers import search, domain
+from .security import WebError, get, public_url, safe_query
+
+MODES = {"quick": (4, 0), "smart": (5, 3), "deep": (8, 5)}
+
+
+class PageText(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form", "template"}
+    BLOCK = {"p", "article", "section", "h1", "h2", "h3", "li", "tr", "br", "div"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.ignored = []
+        self.parts = []
+        self.title = []
+        self.in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.ignored.append(tag)
+        if tag == "title":
+            self.in_title = True
+        if not self.ignored and tag in self.BLOCK:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.ignored:
+            while self.ignored:
+                if self.ignored.pop() == tag:
+                    break
+        if tag == "title":
+            self.in_title = False
+        if not self.ignored and tag in self.BLOCK:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if self.ignored:
+            return
+        if self.in_title:
+            self.title.append(data)
+        else:
+            self.parts.append(data)
+
+
+def extract(raw, content_type):
+    if content_type == "text/plain":
+        return "", re.sub(r"\s+", " ", raw).strip()
+    parser = PageText()
+    parser.feed(raw)
+    lines = [" ".join(line.split()) for line in "".join(parser.parts).splitlines()]
+    return " ".join("".join(parser.title).split())[:180], "\n".join(dict.fromkeys(line for line in lines if line))
+
+
+def read_page(row, *, transport=get, site=""):
+    result = dict(row)
+    try:
+        final, raw, content_type = transport(row["url"])
+        if site:
+            host = urlsplit(final).hostname.lower()
+            if host != site and not host.endswith("." + site):
+                raise WebError("site_redirect")
+        title, text = extract(raw, content_type)
+        if len(text) < 120:
+            raise WebError("insufficient_page_text")
+        result.update(url=final, title=title or row["title"], text=text[:9000], read=True)
+    except (WebError, OSError, ValueError, UnicodeError):
+        result.update(read=False, text="")
+    return result
+
+
+def collect(query, *, url="", site="", mode="smart", search_fn=search, reader=read_page, progress=lambda **kw: None):
+    query = safe_query(query)
+    if mode not in MODES:
+        raise WebError("invalid_mode")
+    if site:
+        site = domain(site)
+    started = time.monotonic()
+    count, pages = MODES[mode]
+    if url:
+        url = public_url(url)
+        rows = [{"url": url, "title": urlsplit(url).hostname, "snippet": "", "date": "", "provider": "direct"}]
+        provider = "direct"
+        pages = 1
+    else:
+        progress(stage="searching", mode=mode)
+        rows, provider = search_fn(query, site, count)
+    progress(stage="reading", mode=mode, provider=provider, total=min(len(rows), pages))
+    if pages:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            selected = list(pool.map(lambda row: reader(row, site=site), rows[:pages]))
+        rows = selected + rows[pages:]
+    sources = []
+    seen = set()
+    for row in rows:
+        if row["url"] in seen or not (row.get("read") or row.get("snippet")):
+            continue
+        seen.add(row["url"])
+        sources.append({**row, "id": len(sources) + 1, "read": bool(row.get("read")), "text": row.get("text", "")})
+    return {"sources": sources, "provider": provider, "mode": mode, "elapsed_ms": round((time.monotonic()-started)*1000)}
