@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
+from http.client import HTTPException
 import re
 import time
 from urllib.parse import urlsplit
@@ -62,7 +63,7 @@ def extract(raw, content_type):
 def read_page(row, *, transport=get, site=""):
     result = dict(row)
     try:
-        final, raw, content_type = transport(row["url"])
+        final, raw, content_type = transport(row["url"], allowed_site=site)
         if site:
             host = urlsplit(final).hostname.lower()
             if host != site and not host.endswith("." + site):
@@ -71,7 +72,7 @@ def read_page(row, *, transport=get, site=""):
         if len(text) < 120:
             raise WebError("insufficient_page_text")
         result.update(url=final, title=title or row["title"], text=text[:9000], read=True)
-    except (WebError, OSError, ValueError, UnicodeError):
+    except (WebError, OSError, ValueError, UnicodeError, HTTPException):
         result.update(read=False, text="")
     return result
 
@@ -91,7 +92,10 @@ def collect(query, *, url="", site="", mode="smart", search_fn=search, reader=re
         pages = 1
     else:
         progress(stage="searching", mode=mode)
-        rows, provider = search_fn(query, site, count)
+        # Drop only an explicit dispatch prefix, never edit proper names or
+        # constraints. Synthesis still sees the complete original request.
+        search_query = re.sub(r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*", "", query, flags=re.I)
+        rows, provider = search_fn(search_query, site, count)
     progress(stage="reading", mode=mode, provider=provider, total=min(len(rows), pages))
     if pages:
         with ThreadPoolExecutor(max_workers=3) as pool:
