@@ -158,6 +158,15 @@ class Router:
         active_directory: str | None = None,
     ) -> dict:
         normalized = routing_text(text).strip().casefold()
+        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate
+        recent_web = bool(tool_activity and tool_activity[-1].get("tool") == "web_search"
+                          and tool_activity[-1].get("status") == "completed")
+        # A clearly explicit public web request must not be interpreted as a
+        # filesystem query or an installed-app launch. Semantic routing still
+        # distinguishes questions, site search and browser interaction.
+        if explicit_web_candidate(text) or web_followup_candidate(text, recent_web):
+            return await self._route_tool(messages, tool_activity=tool_activity or [],
+                                          active_directory=active_directory)
 
         # Page navigation is a continuation of a verified tool result, not a new inferred search.
         if re.fullmatch(r"(?:next page|show (?:me )?(?:the )?next page|show (?:me )?(?:the )?remaining (?:files|items)|صفحه\s*بعد(?:ی)?|بقیه\s*(?:رو|را)?\s*(?:نشون|نشان)\s*بده)[.!؟? ]*", normalized):
@@ -298,7 +307,7 @@ class Router:
             CATEGORY_TRIGGERS["apps"], normalized, re.I,
         )))
         # Most ordinary conversation still avoids a routing-model round trip.
-        if not app_operation and not self._matches_any(normalized, self.TOOL_PATTERNS):
+        if not app_operation and not web_candidate(text) and not self._matches_any(normalized, self.TOOL_PATTERNS):
             return {"type": "message"}
 
         return await self._route_tool(
@@ -1004,12 +1013,17 @@ class Router:
         active_directory: str | None = None,
     ) -> dict:
         now = datetime.now().astimezone()
+        from tools.web_tools import web_followup_candidate
+        current = next((str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"), "")
+        recent_web = bool(tool_activity and tool_activity[-1].get("tool") == "web_search"
+                          and tool_activity[-1].get("status") == "completed")
+        is_web_followup = web_followup_candidate(current, recent_web)
 
         router_messages = [
             {
                 "role": "system",
                 "content": build_router_prompt(
-                    routing_text(next((str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"), ""))
+                    routing_text(current), web_followup=is_web_followup
                 ),
             },
             {
@@ -1121,6 +1135,8 @@ class Router:
 
         # Keep the current user turn last. Older user turns are quoted as
         # context data in a system note; assistant tool output is never included.
+        if is_web_followup:
+            router_messages.append({"role":"system","content":"Recent verified web sources exist in the engine's short-lived session. For an explicit follow-up over those sources, choose web_search with followup=true; do not invent URLs."})
         if len(user_turns) > 1:
             prior_turns = [item["content"][:800] for item in user_turns[:-1]]
             router_messages.append({
@@ -1262,6 +1278,15 @@ class Router:
         arguments = action.get("arguments")
         if not isinstance(tool_name, str) or not isinstance(arguments, dict):
             return {"type": "message"}
+
+        if tool_name == "web_search":
+            # Never accept a model-invented query or URL from prior history.
+            arguments = dict(arguments)
+            arguments["query"] = current
+            if arguments.get("url") and (not isinstance(arguments["url"], str) or arguments["url"] not in current):
+                return {"type":"answer","response": "The requested web link was not verified." if detect_language(current, fallback="en") == "en" else "لینک درخواست‌شده تأیید نشد."}
+            if arguments.get("followup") and not recent_web:
+                arguments["followup"] = False
 
         if tool_name == "list_directory":
             arguments = dict(arguments)
