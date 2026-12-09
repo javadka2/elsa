@@ -9,6 +9,8 @@ from llm.groq_provider import (
     GroqAPIError,
     GroqAuthenticationError,
     GroqContextLengthError,
+    GroqToolCallError,
+    GroqInvalidJSONError,
     GroqPrivacyError,
     GroqProvider,
     GroqQuotaError,
@@ -147,15 +149,39 @@ async def main():
 
     router = Router(FailingRouterLLM())
     try:
-        await router.route(
-            text="Find a jazz playlist in Spotify and play the first track",
-            messages=[{"role": "user", "content": "Find a jazz playlist in Spotify and play the first track"}],
-            tool_activity=[],
-        )
+        with patch("tools.mac.app_catalog.load_catalog", return_value=[]):
+            await router.route(
+                text="Find a jazz playlist in Spotify and play the first track",
+                messages=[{"role": "user", "content": "Find a jazz playlist in Spotify and play the first track"}],
+                tool_activity=[],
+            )
     except GroqRateLimitError:
         pass
     else:
         raise AssertionError("router must surface Groq quota failures")
+
+    # Repeated tool-call errors in planning should make at most one retry.
+    for purpose, model in (("router", ROUTER_MODEL), ("app_agent", CHAT_MODEL)):
+        failed = []
+        failed_provider = GroqProvider(api_key="offline-test", transport=httpx.MockTransport(
+            response_handler(failed, status=400, body={"error":{"code":"tool_use_failed","message":"Tool choice is none, but model called a tool"}})
+        ))
+        try:
+            await failed_provider.chat(model=model, messages=[{"role":"user","content":"plan"}], purpose=purpose, json_mode=True)
+        except GroqToolCallError:
+            pass
+        else:
+            raise AssertionError("tool-call failure should be surfaced")
+        assert len(failed) == 2, (purpose, len(failed))
+        await failed_provider.close()
+
+    class InvalidRouterLLM:
+        async def chat(self, **kwargs):
+            raise GroqInvalidJSONError("simulated invalid output")
+    wording = "Find a jazz playlist in Spotify and play the first track"
+    with patch("tools.mac.app_catalog.load_catalog", return_value=[]):
+        result = await Router(InvalidRouterLLM()).route(wording, [{"role":"user","content":wording}])
+    assert result["type"] == "answer" and "haven't performed" in result["response"], result
 
     # The optional SOCKS proxy is attached only to this Groq client. It does
     # not mutate process-wide proxy environment variables.
