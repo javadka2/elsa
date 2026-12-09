@@ -12,6 +12,7 @@ NAMES = {
     "mac_apps": ("برنامه‌های مک و آب‌وهوا", "Mac apps and weather"),
     "apps": ("کار داخل برنامه‌ها (پخش، نوشتن، منو، خواندن پنجره، ارسال با تأیید)", "Work inside any Mac app (play, write, menus, read the window, send with approval)"),
     "time": ("زمان و خودکارسازی", "Time and automation"),
+    "web": ("جست‌وجوی وب عمومی (با موتور تنظیم‌شده)", "Public web search (with configured provider)"),
 }
 CHAT_LINE = {
     "fa": ("کارهایی که واقعاً با ابزار انجام می‌دی (حدس نمی‌زنی): ساخت و باز کردن فایل و برنامه؛ شمارش، فیلتر و انتخاب تصادفی فایل‌ها در پوشه‌های کاربر و درایوهای خارجی قابل‌دسترسی؛ فهمیدن یک پوشه یا پروژه؛ "
