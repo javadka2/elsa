@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const WS_URL = import.meta.env.VITE_ELSA_WS || import.meta.env.VITE_EDITH_WS || 'ws://127.0.0.1:8765/ws';
 const RETRY_MS = [500, 1000, 2000, 4000, 8000];
 const OFFLINE_MESSAGE = 'ELSA is offline. Start the engine with: python main.py --ui';
+const WEB_ACTIVE = new Set(['starting', 'searching', 'reading', 'analyzing']);
 
 const toMessage = (item, index) => ({
   id: `history-${index}`,
@@ -83,6 +84,7 @@ export function useElsaBridge({ enabled = true } = {}) {
             ...(files.length ? { files } : {}),
           }));
           setIsProcessing(false);
+          setWebState((previous) => previous && WEB_ACTIVE.has(previous.stage) ? { ...previous, stage: 'error', code: 'not_dispatched' } : previous);
           pendingRef.current.get(data.id)?.resolve(data.text);
           pendingRef.current.delete(data.id);
           break;
@@ -91,6 +93,7 @@ export function useElsaBridge({ enabled = true } = {}) {
           setMessages((previous) => previous.filter((message) => !(message.id === `assistant-${data.id}` && !message.content)));
           setIsProcessing(false);
           setActiveTool(null);
+          setWebState((previous) => previous && WEB_ACTIVE.has(previous.stage) ? { ...previous, stage: 'error', code: 'turn_failed' } : previous);
           const pending = pendingRef.current.get(data.id);
           if (pending) pending.reject(new Error(data.message || 'ELSA could not answer.'));
           pendingRef.current.delete(data.id);
@@ -107,6 +110,7 @@ export function useElsaBridge({ enabled = true } = {}) {
           setIsProcessing(false);
           setActiveTool(null);
           setPendingConfirm(null);
+          setWebState((previous) => previous && WEB_ACTIVE.has(previous.stage) ? { ...previous, stage: 'cancelled' } : previous);
           pendingRef.current.get(data.id)?.resolve('');
           pendingRef.current.delete(data.id);
           break;
@@ -196,6 +200,7 @@ export function useElsaBridge({ enabled = true } = {}) {
     pendingFilesRef.current = [];
     setMessages((previous) => [...previous, { id: `user-${id}`, role: 'user', content: text, timestamp: new Date() }]);
     setIsProcessing(true);
+    if (/^search the web:/i.test(text)) setWebState({ stage: 'starting', query: text.slice(0, 180), sources: [] });
     return new Promise((resolve, reject) => {
       pendingRef.current.set(id, { resolve, reject });
       socket.send(JSON.stringify({ type: 'chat', id, text }));
