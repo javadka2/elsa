@@ -578,15 +578,18 @@ class Router:
         os_name = r"(?:macos|mac os(?: x)?|os x|operating system|os|system software)"
         version = r"(?:version|release)"
         device = r"(?:my|this|the) (?:mac(?:book(?: pro| air)?)?|computer|laptop|machine|system)"
-        subject = rf"(?:{version} of {os_name}|{os_name}(?: {version})?)"
+        version_subject = rf"(?:{version} of {os_name}|{os_name} {version})"
+        subject = rf"(?:{version_subject}|{os_name})"
         patterns = (
             rf"{os_name} {version}",
             rf"{version} of {os_name}",
             rf"(?:what|which) {subject}(?: am i (?:running|using)| do i have| is (?:installed|running)(?: on {device})?| is {device} (?:running|using))",
-            rf"(?:what(?:'s| is)|which is) (?:the )?{subject}(?: on {device})?",
+            rf"(?:what(?:'s| is)|which is) (?:the )?{version_subject}(?: on {device})?",
+            rf"(?:what(?:'s| is)|which is) (?:the )?{os_name} on {device}",
             rf"(?:what|which) {os_name} (?:is {device} (?:running|using)|do i have|am i (?:running|using))",
             rf"(?:what(?:'s| is)|which is) (?:my|this) {os_name} {version}",
-            rf"(?:check|show|tell me|read|report) (?:the |my )?{subject}(?: on {device})?",
+            rf"(?:check|show|tell me|read|report) (?:the |my )?{version_subject}(?: on {device})?",
+            rf"(?:the |my )?{version_subject}(?: on {device})?",
         )
         fa_os = r"(?:macos|مک او اس|مک.?اواس|سیستم.?عامل)"
         fa_version = r"(?:نسخه|ورژن)"
@@ -609,11 +612,13 @@ class Router:
         script here. Questions, ambiguous destinations and filesystem tasks
         retain their existing semantic path.
         """
-        t = routing_text(text).strip().casefold().rstrip("?.!؟ ")
+        # Do not typo-correct proper app names or quoted media titles.
+        from conversation.normalize import normalize_text
+        t = normalize_text(text).strip().casefold().rstrip("?.!؟ ")
         t = re.sub(r"^(?:please\s+|(?:can|could|would) you\s+)", "", t)
         if not re.match(r"^(?:search(?: for)?|find|look for|play)\s+\S", t):
             return None
-        if re.search(r"\b(?:file|files|folder|folders|directory|directories|path|explain|how to)\b|[/\\]", t):
+        if re.search(r"\b(?:file|files|folder|folders|directory|directories|path|explain|how to|if|unless)\b|[/\\]", t):
             return None
         matches = list(re.finditer(r"\b(?:in|on|inside)\s+(?:the\s+)?", t))
         if not matches:
