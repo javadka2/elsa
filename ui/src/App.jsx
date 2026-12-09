@@ -25,6 +25,8 @@ export default function App() {
       permissionNotice={bridge.permissionNotice}
       onFileAction={bridge.fileAction}
       onOpenSettings={bridge.openSettings}
+      webState={bridge.webState}
+      onOpenWebSource={bridge.openWebSource}
     />
   );
 }
