@@ -227,7 +227,7 @@ SPECS: list[ToolSpec] = [
         'system_profile', 'knowledge', 'read',
         'مشخصات این مک (مدل، چیپ، رم، macOS)',
         "This Mac's specs (model, chip, RAM, macOS)",
-        '{"section":"all|hardware|software|storage|battery|displays"}',
+        '{"section":"all|hardware|software|os_version|storage|battery|displays"}',
     ),
     ToolSpec(
         'list_installed_apps', 'knowledge', 'read',
