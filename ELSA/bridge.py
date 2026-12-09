@@ -142,7 +142,7 @@ class Bridge:
                 self.allowed_paths = set(list(self.allowed_paths)[-500:])
             return
         if event.get("type") == "web":
-            if event.get("stage") == "starting":
+            if event.get("stage") in {"starting", "error", "cancelled"}:
                 self.allowed_web_urls.clear()
             from urllib.parse import urlsplit
             for source in event.get("sources", [])[:8]:
