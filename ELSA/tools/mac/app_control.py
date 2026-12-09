@@ -360,7 +360,7 @@ class Runner:
             raise
 
     def shell(self, args: list[str], timeout: int = 10, stdin: str | None = None) -> str:
-        done = subprocess.run(args, input=stdin, capture_output=True, text=True, timeout=timeout)
+        done = subprocess.run(args, input=stdin, capture_output=True, text=True, timeout=timeout, check=True)
         return done.stdout
 
     def open_url(self, url: str) -> None:

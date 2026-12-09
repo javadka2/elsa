@@ -201,6 +201,8 @@ async def run_app_task(
     apps: list[dict] | None = None,
     max_steps: int = MAX_STEPS,
     settle: float = SETTLE_SECONDS,
+    locked_bundle: str = "",
+    read_only_ui: bool = False,
 ) -> ToolResult:
     runner = runner or Runner()
     if llm is None:
@@ -212,18 +214,27 @@ async def run_app_task(
     approved: dict | None = None
     history: list[dict] = []
     if resume:
-        core = {k: resume.get(k) for k in ("request", "app", "step", "history")}
+        core = {k: resume.get(k) for k in ("request", "app", "step", "history", "locked_bundle", "read_only_ui")}
         if not (confirm and verify(core, resume.get("sig"))):
             return ToolResult(ok=False, text="این تأییدیه معتبر نیست." if fa else "That approval is not valid.", error="bad_approval")
         request, app, approved, history = core["request"], core["app"], core["step"], list(core["history"] or [])
+        locked_bundle = str(core["locked_bundle"] or "")
+        read_only_ui = bool(core["read_only_ui"])
 
     current = await resolve_app(request, app, apps, llm)
     if current is None:
         return ToolResult(ok=False, error="app_not_found", text=(
             "نفهمیدم کدوم برنامه رو میگی. اسمش رو بگو." if fa else "I couldn't tell which app you mean. Tell me its name."))
 
+    if locked_bundle and current.get("bundle_id") != locked_bundle:
+        return ToolResult(ok=False, error="target_mismatch", text="برنامهٔ مقصد تأیید نشد." if fa else "The requested app could not be verified.")
+
     try:
         context = _profile(current, runner)
+        if locked_bundle:
+            context += "\nOnly operate this bundle; use UI primitives, not free-form scripts or links."
+        if read_only_ui:
+            context += "\nRead-only UI inspection: only read, activate, done or give_up are available. Do not start playback."
         messages = [{"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": f"User request: {request}\n\n{context}"}]
         for item in history:                                        # replay what already happened
@@ -260,6 +271,18 @@ async def run_app_task(
                     continue
                 target = switched
 
+            if locked_bundle and target.get("bundle_id") != locked_bundle:
+                observation = "REFUSED: this task is bound to the original app."
+                trace.append({"step": step, "observation": observation})
+                messages += [{"role": "assistant", "content": json.dumps(step, ensure_ascii=False)},
+                             {"role": "user", "content": f"Observation: {observation}"}]
+                continue
+            if read_only_ui and step["action"] not in {"read", "activate", "done", "give_up"}:
+                observation = "REFUSED: read-only playback inspection cannot change app state."
+                trace.append({"step": step, "observation": observation})
+                messages += [{"role": "assistant", "content": json.dumps(step, ensure_ascii=False)},
+                             {"role": "user", "content": f"Observation: {observation}"}]
+                continue
             if step["action"] in {"done", "give_up"}:
                 finished = step["action"] == "done"
                 return ToolResult(ok=finished, error=None if finished else "give_up",
@@ -269,10 +292,14 @@ async def run_app_task(
                 current = target
                 messages.append({"role": "user", "content": "Current target changed. Discovered capabilities:\n" + _profile(current, runner)})
             decision = classify_action(step, target)
+            if locked_bundle and step["action"] in {"script", "open_url"}:
+                from tools.mac.app_control import Decision
+                decision = Decision(DENY, "this fallback is bound to one app; use its UI rather than free-form scripts or links")
             if decision.level == DENY:
                 observation = f"REFUSED: {decision.reason}. Find another way or give_up."
             elif decision.level == CONFIRM and not approved_now:
-                core = {"request": request, "app": target["name"], "step": step, "history": trace}
+                core = {"request": request, "app": target.get("bundle_id") or target["name"], "step": step, "history": trace,
+                        "locked_bundle": locked_bundle, "read_only_ui": read_only_ui}
                 return ToolResult(
                     text=_confirmation_text(step, target, decision.reason, language),
                     data={"needs_confirmation": True,

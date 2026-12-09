@@ -106,7 +106,8 @@ def _direct(action: str, target: str, language: str, runner: Runner, catalog: li
     if auto:
         candidates = [a for a in catalog if _eligible(a) and _live(a, processes)]
     else:
-        app = app_catalog.find_app(target, catalog)
+        exact = [a for a in catalog if target.casefold() in {str(a.get(k, "")).casefold() for k in ("name", "file_name", "bundle_id")}]
+        app = exact[0] if len(exact) == 1 else None
         if not app or not _eligible(app):
             return ToolResult(ok=False, error="app_not_found",
                               text=msg(language, "برنامهٔ مقصد پیدا نشد یا قابل کنترل نیست.", "The requested app was not found or cannot be controlled."))
@@ -200,4 +201,5 @@ async def media_control(action: str, target: str = "auto", language: str = "fa")
                "play_pause": "Toggle playback.", "next": "Go to the next track.",
                "previous": "Go to the previous track."}[action]
     request += " Use only the requested app; verify the result from its real state."
-    return await run_app_task(request, result["bundle_id"], language, apps=catalog, runner=runner)
+    return await run_app_task(request, result["bundle_id"], language, apps=catalog, runner=runner,
+                              locked_bundle=result["bundle_id"], read_only_ui=action == "status")

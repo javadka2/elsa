@@ -154,6 +154,7 @@ def test_bad_model_output_is_retried_then_abandoned():
 def test_a_task_that_never_finishes_stops_and_reports_the_last_real_result():
     result, llm, runner = run("scroll forever in Notes", [{"action": "read"}] * 10, app="Notes",
                               runner=FakeRunner(["ignored"] + ["WINDOWS: Notes"] * 20), max_steps=3)
+    assert not result.ok and result.error == "max_steps"
     assert "limit of 3 steps" in result.text and len(llm.calls) == 3
     assert "finished" not in result.text.lower().replace("without finishing", "")
 
@@ -234,6 +235,24 @@ def test_the_spec_forces_approval_for_any_resume_and_the_engine_keeps_the_pause(
         assert text == "Needs approval: press Send" and engine.pending_confirmation == pending
     finally:
         eng.execute_tool = saved
+
+
+def test_media_fallback_cannot_switch_targets_or_run_arbitrary_scripts():
+    result, llm, runner = run("pause", [
+        {"action": "activate", "app": "Notes"},
+        {"action": "script", "script": 'tell application "Music" to pause'},
+        {"action": "give_up", "reply": "Unable to verify."},
+    ], app="Spotify", locked_bundle="com.spotify.client")
+    assert not result.ok and not runner.scripts
+    assert "bound to the original app" in llm.calls[1][-1]["content"]
+
+
+def test_read_only_media_fallback_cannot_press_play():
+    result, _, runner = run("read playback", [
+        {"action": "press", "label": "Play"},
+        {"action": "give_up", "reply": "Unavailable."},
+    ], app="Spotify", locked_bundle="com.spotify.client", read_only_ui=True)
+    assert not result.ok and not runner.scripts
 
 
 if __name__ == "__main__":

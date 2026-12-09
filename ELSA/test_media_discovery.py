@@ -47,6 +47,7 @@ def main():
     assert all('application id "test.new"' in script for script in runner.scripts)
     assert _direct("play", "Other Player", "en", runner, catalog, live) == other
     assert _direct("play", "Missing Player", "en", runner, catalog, live).error == "app_not_found"
+    assert _direct("play", "New", "en", runner, catalog, live).error == "app_not_found"
     assert _direct("pause", "auto", "en", runner, catalog, live).error == "ambiguous"
     assert _direct("status", "New Player", "en", runner, catalog, []).data["running"] is False
     assert find_app("Duplicate", [app("Duplicate", "test.a"), app("Duplicate", "test.b")]) is None
