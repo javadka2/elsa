@@ -1,0 +1,30 @@
+"""Offline regressions for generic live-HUD routing and renamed bundle identity."""
+import asyncio
+from unittest.mock import patch
+from conversation.router import Router
+from tools.mac import app_catalog
+
+class NoLLM:
+    async def chat(self, **kw):
+        raise AssertionError("Unexpected cloud request")
+
+async def main():
+    app={"name":"Studio Editor Pro","file_name":"Studio Editor Pro","aliases":["Editor"],"bundle_id":"org.example.Editor"}
+    assert app_catalog.exact_identity("Editor",[app]) == app
+    assert app_catalog.resolve_launch_target("Studio Editor",[app]) == app
+    assert app_catalog.resolve_launch_target("Editro",[app]) is None
+    assert app_catalog.resolve_launch_target("Studio Editor",[app,{**app,"bundle_id":"other.editor"}]) is None
+    with patch.object(app_catalog,"load_catalog",return_value=[app]):
+        for text, tool, args in [
+            ("okay show me Editor","app_action",{"action":"activate","app_name":"editor"}),
+            ("Which song is playing in Music?","media_control",{"action":"status","target":"music"}),
+            ("What's playing on my laptop?","media_control",{"action":"status","target":"auto"}),
+            ("What track is currently playing in New Player?","media_control",{"action":"status","target":"new player"}),
+            ("Which application is currently in the foreground?","app_action",{"action":"foreground"}),
+        ]:
+            result=await Router(NoLLM()).route(text,[{"role":"user","content":text}])
+            assert result["tool"] == tool and result["arguments"] == args, (text,result)
+    print("Live HUD regression contracts passed")
+
+if __name__ == "__main__":
+    asyncio.run(main())

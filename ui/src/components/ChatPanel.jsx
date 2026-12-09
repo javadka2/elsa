@@ -4,6 +4,28 @@ import {
   FolderOpen, Image as ImageIcon, Mic, Music, Send, Square, UserRound,
 } from 'lucide-react';
 
+function MessageCopy({ content }) {
+  const [status, setStatus] = useState('idle');
+  const timeout = useRef(null);
+  useEffect(() => () => window.clearTimeout(timeout.current), []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(String(content ?? ''));
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    }
+    window.clearTimeout(timeout.current);
+    timeout.current = window.setTimeout(() => setStatus('idle'), 1600);
+  };
+  return <button type="button" onClick={copy} title={status === 'failed' ? 'Copy failed' : 'Copy message'}
+    aria-label={status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy message'}
+    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 6, padding: '4px 6px', border: 0, background: 'transparent', color: 'inherit', opacity: .75, cursor: 'pointer' }}>
+    {status === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+    {status === 'failed' && <span>Copy failed</span>}
+  </button>;
+}
+
 function CodeBlock({ code }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -162,6 +184,7 @@ export default function ChatPanel({
                 <div className="message-meta"><strong>{isUser ? 'YOU' : 'ELSA'}</strong><time>{formatTime(message.timestamp)}</time></div>
                 <MessageBody content={message.content} />
                 <FileCards files={message.files} onFileAction={onFileAction} />
+                {!message.streaming && message.content && <MessageCopy content={message.content} />}
               </div>
             </article>
           );

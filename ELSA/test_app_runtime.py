@@ -96,6 +96,18 @@ def test_mutations_require_live_postcondition_and_do_not_repeat():
     assert not apps._matches_process("Spotify",entry,conflict)
     assert apps.parse_process_snapshot("Spotify\tcom.spotify.client\tunknown\tunknown\tfalse")[0]["visible"] is None
 
+def test_open_existing_app_brings_it_forward():
+    entry={"name":"Example Editor Plus","file_name":"Example Editor Plus","bundle_id":"org.example.Editor","aliases":["Editor"]}
+    before=_snapshot()+[{"name":"Editor","bundle_id":entry["bundle_id"],"frontmost":False,"visible":False,"background_only":False}]
+    after=[{**p,"frontmost":p["bundle_id"]==entry["bundle_id"],"visible":True} for p in before]
+    with patch.object(apps.app_catalog,"load_catalog",return_value=[entry]), \
+         patch.object(apps,"running_processes",side_effect=[before,after]), \
+         patch.object(apps.subprocess,"run") as command:
+        result=apps.app_action("open","Editor","en")
+        assert result.ok and command.call_count==1 and "foreground" in result.text
+    assert apps.app_catalog.resolve_launch_target("Example Editor",[entry]) == entry
+    assert apps.app_catalog.resolve_launch_target("Editro",[entry]) is None
+
 if __name__ == "__main__":
     tests=[fn for name,fn in globals().copy().items() if name.startswith("test_") and callable(fn)]
     for fn in tests:

@@ -72,9 +72,17 @@ def _read(app: dict, profile: dict, runner: Runner) -> dict:
 
 
 def _profile(app: dict, runner: Runner) -> dict:
-    if not app.get("scriptable") or not app.get("path"):
+    if not app.get("path"):
         return {}
     try:
+        # Prefer the declared dictionary when readable; fall back to sdef.
+        from pathlib import Path
+        declared = app.get("sdef")
+        if declared:
+            try:
+                return playback_profile(Path(declared).read_text(encoding="utf-8"))
+            except (OSError, ValueError, ET.ParseError):
+                pass
         return playback_profile(runner.sdef(app["path"]))
     except Exception:
         return {}
@@ -106,8 +114,7 @@ def _direct(action: str, target: str, language: str, runner: Runner, catalog: li
     if auto:
         candidates = [a for a in catalog if _eligible(a) and _live(a, processes)]
     else:
-        exact = [a for a in catalog if target.casefold() in {str(a.get(k, "")).casefold() for k in ("name", "file_name", "bundle_id")}]
-        app = exact[0] if len(exact) == 1 else None
+        app = app_catalog.exact_identity(target, catalog)
         if not app or not _eligible(app):
             return ToolResult(ok=False, error="app_not_found",
                               text=msg(language, "برنامهٔ مقصد پیدا نشد یا قابل کنترل نیست.", "The requested app was not found or cannot be controlled."))
@@ -150,7 +157,7 @@ def _direct(action: str, target: str, language: str, runner: Runner, catalog: li
         app, profile, before = observed[0]
         if action == "status":
             if before["state"] == "unknown":
-                return ToolResult(ok=False, error="unverified", text=msg(language, "وضعیت پخش قابل تأیید نیست.", "Playback state could not be verified."), data=before)
+                return app
             return ToolResult(text=_line(before, language), data=before)
     command = next((c for c in COMMANDS[action] if c in profile["commands"]), None)
     if not command or before["state"] == "unknown":

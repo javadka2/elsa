@@ -9,6 +9,7 @@ import asyncio
 import json
 import time
 import math
+import re
 from typing import Any
 
 import httpx
@@ -21,6 +22,7 @@ from config import (
     GROQ_ROUTER_MAX_COMPLETION_TOKENS,
     GROQ_TIMEOUT_SECONDS,
     GROQ_RATE_MAX_WAIT_SECONDS,
+    GROQ_INITIAL_REQUEST_BUDGET,
     GROQ_APP_MAX_COMPLETION_TOKENS,
     GROQ_SUMMARY_MAX_COMPLETION_TOKENS,
     GROQ_VISION_MAX_COMPLETION_TOKENS,
@@ -30,7 +32,7 @@ from config import (
     VISION_MODEL,
 )
 from llm.credentials import get_groq_api_key
-from llm.rate_budget import RateBudget, AdmissionDeferred
+from llm.rate_budget import RateBudget, AdmissionDeferred, fit_request, estimate_input
 
 
 class GroqError(RuntimeError):
@@ -64,6 +66,12 @@ class GroqQuotaError(GroqError):
 
 class GroqContextLengthError(GroqError):
     pass
+
+
+class GroqRequestBudgetError(GroqContextLengthError):
+    def __init__(self, limit: int):
+        super().__init__(f"Request exceeds Groq single-request token budget ({limit}).")
+        self.limit = limit
 
 
 class GroqConnectionError(GroqError):
@@ -250,10 +258,18 @@ class GroqProvider:
             "temperature": min(2.0, max(0.0000001, float(temperature))),
             "max_completion_tokens": self._max_completion_tokens(model),
         }
+        if purpose == "chat":
+            payload["max_completion_tokens"] = min(GROQ_CHAT_MAX_COMPLETION_TOKENS, 2048)
+        elif purpose == "expert":
+            payload["max_completion_tokens"] = GROQ_EXPERT_MAX_COMPLETION_TOKENS
         if purpose == "app_agent":
             payload["max_completion_tokens"] = min(payload["max_completion_tokens"], GROQ_APP_MAX_COMPLETION_TOKENS)
         elif purpose == "summary":
             payload["max_completion_tokens"] = min(payload["max_completion_tokens"], GROQ_SUMMARY_MAX_COMPLETION_TOKENS)
+        limit = self._rate_budget().budgets[model].limit or GROQ_INITIAL_REQUEST_BUDGET
+        fitted, cap = fit_request(messages, payload["max_completion_tokens"], limit, purpose)
+        payload["messages"] = self._normalize_messages(fitted, allow_image_upload=self.allow_image_upload)
+        payload["max_completion_tokens"] = cap
         effort = self._reasoning_effort(model)
         if effort and purpose in {"app_agent", "summary"}:
             effort = "low"
@@ -290,6 +306,10 @@ class GroqProvider:
             return GroqAuthenticationError(
                 "Groq authentication failed. Check the API key saved in macOS Keychain."
             )
+        if status in {400, 413, 429} and "too large" in lowered and ("tokens per minute" in lowered or "(tpm)" in lowered):
+            limit = re.search(r"\blimit\s+([\d,]+)", lowered)
+            if limit:
+                return GroqRequestBudgetError(int(limit.group(1).replace(",", "")))
         if status == 429:
             quota_codes = {
                 "insufficient_quota", "billing_hard_limit_reached", "quota_exceeded",
@@ -577,6 +597,7 @@ class GroqProvider:
         budget = self._rate_budget()
         attempt = 0
         wait_spent = 0.0
+        resized = False
         while True:
             rate_retry = False
             try:
@@ -592,6 +613,12 @@ class GroqProvider:
                         raise
             except AdmissionDeferred as error:
                 raise self._admission_error(error) from error
+            except GroqRequestBudgetError as error:
+                if resized or background:
+                    raise
+                budget.budgets[model].limit = error.limit
+                resized = True
+                continue
             except GroqError as error:
                 wait = None if background else self._retry_wait(error, attempt, allow_empty=False)
                 rate_retry = isinstance(error, GroqRateLimitError)
@@ -612,6 +639,7 @@ class GroqProvider:
         budget = self._rate_budget()
         attempt = 0
         wait_spent = 0.0
+        resized = False
         while True:
             yielded = False
             rate_retry = False
@@ -629,6 +657,12 @@ class GroqProvider:
                         raise
             except AdmissionDeferred as error:
                 raise self._admission_error(error) from error
+            except GroqRequestBudgetError as error:
+                if resized or yielded:
+                    raise
+                budget.budgets[model].limit = error.limit
+                resized = True
+                continue
             except GroqError as error:
                 wait = None if yielded else self._retry_wait(error, attempt, allow_empty=True)
                 rate_retry = isinstance(error, GroqRateLimitError)

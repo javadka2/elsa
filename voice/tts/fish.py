@@ -1,5 +1,6 @@
 """Fish Audio streaming TTS (online). Uses the official Python SDK."""
 import os
+import time
 from typing import Iterable
 
 from .base import TTSEngine, TTSError
@@ -34,12 +35,14 @@ class FishTTS(TTSEngine):
         player = PCMPlayer(self.sample_rate, self.device)
         self._player = player
         started = False
+        begin = time.monotonic()
         try:
             with WebSocketSession(self.api_key) as ws:
                 for audio in ws.tts(req, text_chunks):
                     if player.stopped:
                         break
                     if not started:
+                        print(f"[voice-latency] fish_first_audio_ms={(time.monotonic()-begin)*1000:.0f}", flush=True)
                         player.start()
                         started = True
                     player.write(audio)

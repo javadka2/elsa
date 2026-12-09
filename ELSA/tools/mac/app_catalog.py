@@ -86,6 +86,16 @@ def describe_bundle(app: Path) -> dict | None:
     schemes = list(dict.fromkeys(s for s in schemes if s))
     background = bool(info.get("LSUIElement")) or bool(info.get("LSBackgroundOnly"))
     name = str(info.get("CFBundleDisplayName") or info.get("CFBundleName") or app.stem)
+    aliases = [app.stem, str(info.get("CFBundleName") or ""), str(info.get("CFBundleDisplayName") or "")]
+    # Bundle identity and localized display names are independent of the
+    # product's renamed .app folder. No vendor-specific aliases.
+    bundle_id = str(info.get("CFBundleIdentifier") or "")
+    if bundle_id:
+        aliases.append(bundle_id.rsplit(".", 1)[-1])
+    for strings in resources.glob("*.lproj/InfoPlist.strings"):
+        localized = _read_plist(strings)
+        aliases.extend(str(localized.get(k) or "") for k in ("CFBundleName", "CFBundleDisplayName"))
+    aliases = list(dict.fromkeys(a for a in aliases if a.strip()))
     toolkit = _toolkit(contents)
     paths = []
     if scriptable:
@@ -99,6 +109,7 @@ def describe_bundle(app: Path) -> dict | None:
     return {
         "name": name,
         "file_name": app.stem,
+        "aliases": aliases,
         "bundle_id": str(info.get("CFBundleIdentifier") or ""),
         "version": str(info.get("CFBundleShortVersionString") or info.get("CFBundleVersion") or ""),
         "category": str(info.get("LSApplicationCategoryType") or "").replace("public.app-category.", ""),
@@ -160,18 +171,48 @@ def load_catalog(*, max_age_hours: float = 24.0, rescan: bool = False, path: Pat
     return apps
 
 
+def identity_names(app: dict) -> set[str]:
+    return {str(value).strip().casefold().removesuffix(".app")
+            for value in [app.get("name", ""), app.get("file_name", ""), *app.get("aliases", [])]
+            if value}
+
+
+def exact_identity(query: str, apps: list[dict]) -> dict | None:
+    wanted = query.strip().casefold().removesuffix(".app")
+    if not wanted:
+        return None
+    ids = [a for a in apps if str(a.get("bundle_id", "")).casefold() == wanted]
+    if ids:
+        return ids[0] if len(ids) == 1 else None
+    hits = [a for a in apps if wanted in identity_names(a)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def resolve_launch_target(query: str, apps: list[dict]) -> dict | None:
+    # Never resolve an ambiguous exact name as a prefix. A unique whole-word
+    # prefix is allowed only for a launch, not for closing/altering an app.
+    exact = exact_identity(query, apps)
+    if exact:
+        return exact
+    wanted = query.strip().casefold()
+    if not wanted or len(wanted) < 3 or any(wanted in identity_names(a) for a in apps):
+        return None
+    hits = [a for a in apps if not a.get("background_only") and
+            any(name.startswith(wanted + " ") for name in identity_names(a))]
+    return hits[0] if len(hits) == 1 else None
+
+
 def find_app(query: str, apps: list[dict] | None = None) -> dict | None:
     """Best match by name, file name or bundle id; no guessing between equal candidates."""
     apps = apps if apps is not None else load_catalog()
     wanted = _FOLDED((query or "").strip())
     if not wanted:
         return None
-    for key in ("name", "file_name", "bundle_id"):
-        exact = [a for a in apps if _FOLDED(a[key]) == wanted]
-        if len(exact) == 1:
-            return exact[0]
-        if len(exact) > 1:
-            return None
+    exact = exact_identity(wanted, apps)
+    if exact:
+        return exact
+    if any(wanted in identity_names(a) or wanted == str(a.get("bundle_id","")).casefold() for a in apps):
+        return None
     starts = [a for a in apps if _FOLDED(a["name"]).startswith(wanted) or _FOLDED(a["file_name"]).startswith(wanted)]
     if len(starts) == 1:
         return starts[0]

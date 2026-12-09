@@ -68,8 +68,9 @@ class TTSManager:
     def _speak(self, text_chunks: Iterable[str]) -> str:
         stream = _ReplayStream(pronounce_stream(text_chunks, self.cfg.get("pronunciations")))      # live streaming, replayable on fallback
         order = list(self.cfg.get("engine_order", ["fish", "local"]))
-        if "fish" in order and not self._online():
-            order = [e for e in order if e != "fish"] or ["local"]
+        # Do not perform a separate blocking TCP preflight before each speech.
+        # Fish itself is the authoritative connection check; existing fallback
+        # handles failures before any audio plays.
 
         self.speaking.set()
         try:

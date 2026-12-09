@@ -151,3 +151,30 @@ class RateBudget:
         finally:
             if not background:
                 self.active_foreground -= 1
+
+
+def fit_request(messages, output, limit, purpose):
+    """Fit estimated input + reserved output below the learned request ceiling.
+    Only normal chat may drop older turns; never discard the active task,
+    system rules, planner evidence, router arguments or images.
+    Estimates are not exact token counts.
+    """
+    fitted = list(messages)
+    estimated = estimate_input(fitted)
+    if not estimated:
+        return fitted, min(output, max(256, limit // 4))
+    reserve = max(256, min(512, limit // 8))
+    budget = max(256, limit - reserve)
+    if purpose == "chat":
+        # Drop oldest complete user/assistant turns, not current input.
+        while estimate_input(fitted) + min(output, 1024) > budget:
+            positions = [i for i,m in enumerate(fitted) if m.get("role") != "system"]
+            if len(positions) <= 2:
+                break
+            first, second = positions[:2]
+            if fitted[first].get("role") == "user" and fitted[second].get("role") == "assistant":
+                fitted = [m for i,m in enumerate(fitted) if i not in (first,second)]
+            else:
+                break
+    available = budget - estimate_input(fitted)
+    return fitted, max(256, min(output, available))

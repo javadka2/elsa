@@ -25,6 +25,7 @@ TESTS = (
     "test_install_intelligence.py", "test_task_verification.py",
     "test_groq_provider.py", "test_groq_invalid_json.py", "test_groq_resilience.py",
     "test_rate_budget.py", "test_conversation_reliability.py",
+    "test_live_app_regressions.py",
 )
 BOOTSTRAP = '''
 import runpy, sys

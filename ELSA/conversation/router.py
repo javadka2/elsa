@@ -184,6 +184,9 @@ class Router:
 
         # Clear one-action app commands are executed locally. This avoids
         # spending a Groq Router call on unambiguous "open/close Spotify" requests.
+        media_request = self._deterministic_media_status(text)
+        if media_request is not None:
+            return media_request
         app_command = self._deterministic_app_command(text)
         if app_command is not None:
             return app_command
@@ -401,6 +404,25 @@ class Router:
 
 
     @staticmethod
+    def _deterministic_media_status(text: str) -> dict | None:
+        # Match only current-playback questions, with an arbitrary explicit
+        # target or computer-wide scope. Do not interpret requests for a song.
+        t = routing_text(text).strip().casefold().rstrip("?.!؟")
+        t = re.sub(r"^(?:ok(?:ay)?|please|باشه|اوکی)[, ]+", "", t)
+        match = re.fullmatch(
+            r"(?:what(?:'s| is)|which (?:song|track|video|episode) is|what (?:song|track|video|episode) is)"
+            r"\s+(?:currently |now )?playing(?:\s+(?:right now|now))?"
+            r"(?:\s+(?:in|on|from)\s+(.+))?", t)
+        if not match:
+            match = re.fullmatch(r"(?:الان\s+)?(?:چه|چی|کدوم)\s*(?:آهنگ|موزیک|ویدیو|فیلم|ترک)?\s*(?:داره\s+)?(?:پخش\s*(?:می\s*شه|میشه|است|هست|می\s*شه؟)|پخش می شه)(?:\s+(?:توی|تو|در|روی)\s+(.+))?", t)
+        if not match:
+            return None
+        target = (match.group(1) or "auto").strip()
+        if target in {"my mac", "this mac", "my computer", "my laptop", "the mac", "mac", "مک", "مکم", "لپتاپ", "کامپیوتر"}:
+            target = "auto"
+        return {"type":"tool","tool":"media_control","arguments":{"action":"status","target":target}}
+
+    @staticmethod
     def _deterministic_app_command(text: str) -> dict | None:
         """Handle a single explicit open/close/hide/activate app command locally.
 
@@ -409,6 +431,7 @@ class Router:
         explanatory questions stay on their normal semantic route.
         """
         t = routing_text(text).strip().casefold()
+        t = re.sub(r"^(?:ok(?:ay)?|باشه|اوکی)[, ]+", "", t)
         if not t or re.search(
             r"\b(?:explain|how|why|what|whether|if|when|and|then|also)\b|"
             r"(?:توضیح|چطور|چرا|چیه|میشه|می شه|اگه|اگر|بعدش|و بعد)",
@@ -437,6 +460,7 @@ class Router:
                 r"^(.+?)\s+(?:رو|را)\s+مخفی\s+کن$",
             )),
             ("activate", (
+                r"^(?:please\s+)?show\s+me\s+(.+?)$",
                 r"^(?:please\s+)?(?:bring|switch)\s+(?:(?:the\s+)?app\s+)?(.+?)\s+(?:to\s+the\s+front|forward)$",
                 r"^(?:برنامه|اپلیکیشن|اپ)\s+(.+?)\s+(?:رو|را)\s+بیار\s+جلو$",
                 r"^(.+?)\s+(?:رو|را)\s+بیار\s+جلو$",
@@ -481,6 +505,10 @@ class Router:
                 ):
                     return None
                 canonical = aliases.get(app_name.casefold(), app_name)
+                if action == "activate" and re.match(r"^(?:please\s+)?show\s+me\s+", t):
+                    from tools.mac import app_catalog
+                    if not app_catalog.resolve_launch_target(canonical, app_catalog.load_catalog()):
+                        return None
                 return {
                     "type": "tool",
                     "tool": "app_action",
@@ -496,6 +524,8 @@ class Router:
         Never match a request about *installed* apps or an imperative to open one.
         """
         t = routing_text(text).casefold()
+        if re.fullmatch(r"(?:which|what) (?:app|application) is (?:currently )?(?:in the foreground|foreground|frontmost|active)|(?:foreground|frontmost) app[? ]*|(?:کدوم|چه) (?:برنامه|اپ) (?:الان )?(?:فعاله|جلوی صفحه است)[؟? ]*", t.rstrip("?.!؟")):
+            return {"type":"tool","tool":"app_action","arguments":{"action":"foreground"}}
         if re.search(r"(?:نصب|install|installed|باز\s+کن|اجرا\s+کن|launch|quit|close|ببند)", t):
             return None
         app_word = r"(?:برنامه|اپلیکیشن|اپ|application|applications|apps?)"
@@ -518,7 +548,7 @@ class Router:
         )
         if not match:
             match = re.search(
-                r"\bis\s+(?:the\s+)?(?:app\s+)?([a-z0-9. +\-]{2,55}?)\s+(?:running|open)\??$",
+                r"\bis\s+(?:the\s+)?(?:app\s+)?([a-z0-9. +\-]{2,55}?)\s+(?:still\s+)?(?:running|open)\??$",
                 t,
             )
         if not match:

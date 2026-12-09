@@ -186,7 +186,9 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
 
     if action not in {"open", "activate", "hide", "quit"}:
         raise ValueError(msg(language, "عملیات برنامه معتبر نیست.", "Unknown app action."))
-    entry = workflow.exact_app(app_name, app_catalog.load_catalog(rescan=True))
+    catalog = app_catalog.load_catalog(rescan=True)
+    entry = (app_catalog.resolve_launch_target(app_name, catalog) if action in {"open", "activate"}
+             else workflow.exact_app(app_name, catalog))
     if not entry or not entry.get("bundle_id"):
         return ToolResult(ok=False, error="app_not_found",
                           text=msg(language, "برنامه با این نام دقیق پیدا نشد؛ اسم دقیقش رو بگو.", "No unique app with that exact name was found."))
@@ -203,18 +205,15 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
         return matches
 
     def achieved(rows):
-        if action == "open":
-            return bool(rows)
-        if action == "activate":
-            return any(p.get("frontmost") is True for p in rows)
+        if action in {"open", "activate"}:
+            return any(p.get("frontmost") is True and p.get("visible") is True for p in rows)
         if action == "hide":
             return bool(rows) and all(p.get("visible") is False for p in rows)
         return not rows
 
     def success(already):
         phrases = {
-            "open": (f"{name} از قبل در حال اجراست." if already else f"برنامه {name} در حال اجراست.",
-                     f"{name} was already running." if already else f"{name} is running."),
+            "open": (f"{name} باز و جلوی صفحه است.", f"{name} is open and in the foreground."),
             "activate": (f"{name} جلوی صفحه است.", f"{name} is foreground."),
             "hide": (f"{name} مخفی است.", f"{name} is hidden."),
             "quit": (f"{name} دیگر در حال اجرا نیست.", f"{name} is no longer running."),

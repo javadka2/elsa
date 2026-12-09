@@ -70,6 +70,15 @@ async def main():
     shortened = compact_planner_messages(messages)
     assert shortened[1] == messages[1] and shortened[-4:] == messages[-4:]
     assert sum(len(m["content"]) for m in shortened) < sum(len(m["content"]) for m in messages)
+    from llm.rate_budget import fit_request, estimate_input
+    from llm.groq_provider import GroqRequestBudgetError
+    oversized = [{"role":"system","content":"rules"}, {"role":"user","content":"x"*18000},
+                 {"role":"assistant","content":"old answer"}, {"role":"user","content":"new task"}]
+    fitted, cap = fit_request(oversized,8192,8000,"chat")
+    assert fitted[0] == oversized[0] and fitted[-1] == oversized[-1]
+    assert estimate_input(fitted)+cap <= 8000
+    assert isinstance(GroqProvider._error_from_response(413,
+        '{"error":{"message":"Request too large on tokens per minute (TPM): Limit 8000, Requested 8856"}}'),GroqRequestBudgetError)
     print("Rate budget regression checks passed.")
 
 if __name__ == "__main__":

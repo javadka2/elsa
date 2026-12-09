@@ -15,6 +15,7 @@ from config import (
     EXPERT_REWRITE_ENABLED,
     ROUTER_MODEL,
     GROQ_SEND_DEVICE_PROFILE,
+    GROQ_BACKGROUND_SUMMARY,
 )
 from conversation.prompts import (
     ELSA_PERSONALITY_PROMPT,
@@ -28,7 +29,7 @@ from conversation.working_memory import working_memory
 from llm.groq_provider import (
     GroqProvider, GroqError, GroqAuthenticationError, GroqConfigurationError,
     GroqConnectionError, GroqContextLengthError, GroqQuotaError, GroqRateLimitError,
-    GroqToolCallError,
+    GroqToolCallError, GroqRequestBudgetError,
 )
 from llm.runtime import set_llm
 from memory.recall import relevant_memories
@@ -403,6 +404,8 @@ class ConversationEngine:
                 if self.last_language == "fa" else
                 "ELSA couldn't reach Groq. Check the internet connection and VPN route, then try again."
             )
+        if isinstance(error, GroqRequestBudgetError):
+            return ("اندازهٔ درخواست از سقف توکن دقیقه‌ای Groq بیشتره؛ بخش کوتاه‌تری از کار رو مشخص کن." if self.last_language == "fa" else "This request exceeds Groq’s per-minute token allowance even after reducing its size. Please specify a smaller task.")
         if isinstance(error, GroqContextLengthError):
             return (
                 "متن گفتگو از محدودیت طول ورودی Groq بیشتر شده. گفتگو رو در یک نشست تازه ادامه بده."
@@ -990,6 +993,8 @@ class ConversationEngine:
         return request_messages
 
     def _schedule_summary(self) -> None:
+        if isinstance(self.llm, GroqProvider) and not GROQ_BACKGROUND_SUMMARY:
+            return
         if len(self.messages) <= SUMMARY_TRIGGER or self._summarizing:
             return
         task = asyncio.create_task(self._maybe_summarize())

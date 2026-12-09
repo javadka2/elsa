@@ -40,14 +40,8 @@ def claim_approval(nonce: str, issued_at: float) -> bool:
 
 
 def exact_app(query: str, apps: list[dict]) -> dict | None:
-    wanted = query.strip().casefold()
-    if not wanted:
-        return None
-    ids = [a for a in apps if str(a.get("bundle_id", "")).casefold() == wanted]
-    if ids:
-        return ids[0] if len(ids) == 1 else None
-    hits = [a for a in apps if wanted in {str(a.get(k, "")).casefold() for k in ("name", "file_name")}]
-    return hits[0] if len(hits) == 1 else None
+    from tools.mac.app_catalog import exact_identity
+    return exact_identity(query, apps)
 
 
 def mentioned_apps(request: str, apps: list[dict]) -> list[dict]:
