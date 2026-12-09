@@ -89,6 +89,28 @@ Multi-app workflow (implementation; real Mac acceptance pending)
   automatically. Script semantics and final goal verification still require
   stronger validation. No arbitrary cross-window drag or clipboard capture.
 
+Installation and Terminal intelligence (implementation; real Mac acceptance pending)
+
+- Use actual installed app inventory for post-install checks. App Store uses
+  the generic visible GUI; its menu/click/key inputs require approval. Account
+  sign-in, payment, password dialogs and other authentication remain manual.
+  No claim of completed install from an App Store button alone.
+- Homebrew uses standard local executable paths and exact official core/cask
+  metadata. package_info returns version, source, artifacts and installed state.
+  package_install requires an earlier matching observation plus single-use
+  signed approval of the concrete command. Recheck metadata before dispatch.
+- Execute fixed argument vectors without a shell or inherited ELSA API keys.
+  Noninteractive, bounded timeouts, no sudo/bootstrap/custom taps or automatic
+  replay. Check Homebrew status and rescan bundles afterwards. Package installed
+  does not necessarily mean a GUI application is installed.
+- Read-only probes: macOS, architecture, root disk, developer tools, git,
+  Homebrew. No arbitrary generated shell commands, package upgrades or
+  uninstallation. Dependency changes may occur as part of approved installation.
+- Homebrew commands execute as subprocesses, not in the user's existing
+  Terminal tab. Raw terminal output and package metadata are untrusted data.
+  Existing Homebrew configuration, network, OS permissions and package
+  behavior can still prevent installation; actual Mac acceptance remains open.
+
 Permissions (macOS 27)
 - Accessibility and Screen Recording: Terminal (System Settings > Privacy & Security).
 - Automation: macOS asks once per app. To answer all questions now:

@@ -119,8 +119,21 @@ def classify_action(action: dict, app: dict | None) -> Decision:
         if kind == "look":
             return Decision(AUTO)
         return Decision(CONFIRM, "coordinate input is estimated from an image; the control's meaning is not independently verified")
+    if kind in {"terminal_probe", "package_info", "package_install", "installation_check"}:
+        if kind == "installation_check":
+            return Decision(AUTO)
+        if bundle not in TERMINAL_BUNDLES:
+            return Decision(DENY, "package and terminal diagnostics require an explicit terminal target")
+        return Decision(CONFIRM, "installs an exact observed Homebrew package") if kind == "package_install" else Decision(AUTO)
     if kind in {"read", "read_menu", "find_apps"}:
         return Decision(AUTO)
+    # Store navigation uses ordinary AX inspection; clicks and keys may start
+    # a purchase or install even when a label is a price or a localized icon.
+    if bundle == "com.apple.AppStore":
+        if kind in {"script", "open_url"}:
+            return Decision(DENY, "use the App Store's visible interface")
+        if kind in {"menu", "press", "key"}:
+            return Decision(CONFIRM, "App Store input may initiate a download, purchase or account action")
     if kind == "open_document":
         if not bundle or bundle in TERMINAL_BUNDLES or (app or {}).get("background_only"):
             return Decision(DENY, "document destination not permitted")
@@ -176,6 +189,18 @@ def validate_action(action: object) -> tuple[bool, str]:
     if kind in {"mouse_click", "mouse_scroll", "mouse_drag"}:
         from tools.mac.visual import validate_mouse
         return validate_mouse(action)
+    if kind in {"package_info", "package_install"}:
+        from tools.mac.install import valid_package
+        valid = valid_package(action.get("kind"), action.get("token"))
+        if kind == "package_install":
+            valid = valid and type(action.get("source_step")) is int and action["source_step"] > 0
+        return bool(valid), "package action needs exact cask/formula token and install source step"
+    if kind == "terminal_probe":
+        from tools.mac.install import PROBES
+        return isinstance(action.get("probe"), str) and action["probe"] in {*PROBES, "homebrew"}, "unknown diagnostic"
+    if kind == "installation_check":
+        name = action.get("name")
+        return isinstance(name,str) and 0 < len(name.strip()) <= 160, "installation_check needs exact name or bundle ID"
     if kind == "find_apps":
         query = action.get("query")
         return isinstance(query, str) and 0 < len(query.strip()) <= 80, "find_apps needs an app name or category"

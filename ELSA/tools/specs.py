@@ -377,7 +377,7 @@ CATEGORY_TRIGGERS = {
     "mac": r"باز کن|بازش|open|کپی|copy|move|rename|trash|پاک|حذف|منتقل|فشرده|zip|برنامه|\bapp\b|صدا|volume|mute|روشنایی|brightness|کلیپ|clipboard|اسکرین|screenshot|آهنگ|موزیک|music|spotify|باتری|battery|\bرم\b|\bram\b|cpu|disk|دیسک|شبکه|network|wifi|قفل|lock|sleep|shutdown|restart|خاموش|ریستارت",
     "knowledge": r"سیستم|مک|کامپیوتر|لپ ?تاپ|mac|specs|مشخصات|اطلاعات|نصب|install|صفحه|مانیتور|اسکرین|screen|عکس|تصویر|image|photo|توی فایل|از روی|بر اساس|خلاصه|summar|قبلا|earlier|previously|کار(?:ی|ها)|می ?تونی|بلدی|can you|what can|capabilit|دسترسی|اجازه|permission|access|پوشه|پروژه|folder|project",
     "mac_apps": r"تقویم|جلسه|ملاقات|رویداد|calendar|meeting|appointment|یادداشت|\bnote|reminders?|ریمایندر|شورت ?کات|shortcut|هوا|weather|دما|forecast|باران|برف|گوشی|آیفون",
-    "apps": r"پخش|متوقف|بعدی|قبلی|\bplay\b|\bpause\b|\bnext\b|\bprevious\b|\bskip\b|بفرست|ارسال|\bsend\b|تایپ|کلیک|\bclick\b|\bmenu\b|منو|چی پخش|what.?s playing|الان چی|توی برنامه|داخل برنامه|in the app|facetime|telegram|تلگرام|spotify|iina|finder|فایندر|safari|chrome|\bpages\b|\bnumbers\b|keynote",
+    "apps": r"نصب|\binstall\b|homebrew|\bbrew\b|app store|terminal|ترمینال|پخش|متوقف|بعدی|قبلی|\bplay\b|\bpause\b|\bnext\b|\bprevious\b|\bskip\b|بفرست|ارسال|\bsend\b|تایپ|کلیک|\bclick\b|\bmenu\b|منو|چی پخش|what.?s playing|الان چی|توی برنامه|داخل برنامه|in the app|facetime|telegram|تلگرام|spotify|iina|finder|فایندر|safari|chrome|\bpages\b|\bnumbers\b|keynote",
     "time": r"تایمر|timer|هر روز|هر هفته|هر صبح|هر شب|every|تکرار|recurring|مرتب|organize|tidy|گزارش|brief|یادآور|یادم بنداز|remind|دقیقه|ساعت",
 }
 

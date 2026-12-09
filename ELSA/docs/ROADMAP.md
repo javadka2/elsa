@@ -45,6 +45,7 @@ Implementation progress:
 - [ ] Measure real router/chat/agent token usage and refine routing/context without reducing correctness.
 - [x] Opt-in window-only visual observation and guarded coordinate click, wheel scroll and same-window drag implemented; live acceptance pending.
 - [x] Multi-app workflow trace, exact target switching, approved document handoff and single-use expiring approvals implemented; live acceptance pending.
+- [x] Approved Homebrew install plans, bounded terminal probes and App Store GUI installation path with installed-bundle readback implemented; live acceptance pending.
 - [ ] Verify UI-only media and browser playback via the universal agent; strengthen evidence validation.
 - [ ] App-specific capabilities through documented, permission-aware interfaces.
 
