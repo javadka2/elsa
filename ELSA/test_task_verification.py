@@ -37,6 +37,15 @@ async def main():
     replay=await agent.run_app_task("ignored","Spotify","en",apps=CATALOG,runner=FakeRunner(),settle=0,
                  resume=resume,confirm=True,llm=FakeLLM([]))
     assert replay.error=="bad_approval"
+    class ForbiddenBackend:
+        def __getattr__(self, name):
+            raise AssertionError("Native backend reached by dry run: " + name)
+    runner = FakeRunner()
+    dry = await agent.run_app_task("inspect Spotify","Spotify","en",apps=CATALOG,runner=runner,settle=0,
+                 allow_native_actions=False, visual_backend=ForbiddenBackend(), install_backend=ForbiddenBackend(),
+                 llm=FakeLLM([{"action":"installation_check","name":"Spotify"},{"action":"give_up","reply":"Refused"}]))
+    assert not dry.ok and not runner.scripts
+    assert "native backend disabled" in dry.data["steps"][0]["observation"]
     print("Task verification contracts passed")
 
 if __name__=="__main__":

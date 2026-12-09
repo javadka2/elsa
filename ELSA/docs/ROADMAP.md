@@ -57,6 +57,10 @@ Implementation progress:
 - Separate generic app discovery from app-specific capabilities; never claim an action succeeded without verifying the result.
 - Use Accessibility, AppleScript, Shortcuts, or supported APIs only where appropriate and permissioned.
 
+### Integrated acceptance — prepared, not passed
+
+Use `python run_app_acceptance.py --report app-acceptance.json` for the isolated app/provider suite. See APP_ACCEPTANCE.md for real Mac verification and stop conditions. Do not claim completion until actual results are recorded. The broader legacy suite and real Deep Search/OCR/Voice checks remain pending.
+
 ## 3. Web Search
 
 Only after Desktop & App Intelligence is stable.

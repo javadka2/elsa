@@ -275,6 +275,7 @@ class DryRunRunner:
         self.spotify_verified_track: str | None = None
         self.spotify_verified_artist: str | None = None
         self.spotify_verified_playing = False
+        self.clipboard = "ELSA_BENCHMARK_CLIPBOARD"
 
     def sdef(self, path: str) -> str:
         return """<dictionary>
@@ -296,14 +297,19 @@ class DryRunRunner:
     def osascript(self, script: str, timeout: int = 25) -> str:
         self.scripts.append(script)
         lowered = script.casefold()
+        if "return true\nend tell" in lowered:
+            return "true"
 
-        if "entire contents of window 1" in lowered and "click found" not in lowered:
+        # Support current bundle-bound GUI primitives, plus legacy fixtures.
+        bundle = re.search(r'bundle identifier is "([^"]+)"', script)
+        bundle_name = bundle.group(1).casefold() if bundle else ""
+        if "entire contents of window 1" in lowered and "click found" not in lowered and "click chosen" not in lowered and "FOCUS VERIFIED" not in script:
             process = re.search(r'tell process "([^"]+)"', script)
-            name = process.group(1).casefold() if process else ""
+            name = process.group(1).casefold() if process else bundle_name
             if "spotify" in name:
                 if self.spotify_search_query:
                     return (
-                        "WINDOWS: Spotify\n"
+                        "WINDOWS:\nSpotify\nFRONT WINDOW: Spotify\n"
                         f"text field | Search | {self.spotify_search_query}\n"
                         f"row | {self.spotify_search_query} | Track\n"
                         "button | Play |"
@@ -313,27 +319,27 @@ class DryRunRunner:
                 self.spotify_verified_artist = self.spotify_artist
                 self.spotify_verified_playing = self.spotify_playing
                 return (
-                    "WINDOWS: Spotify\n"
+                    "WINDOWS:\nSpotify\nFRONT WINDOW: Spotify\n"
                     f"text field | Current Track | {self.spotify_current_track}\n"
                     f"text field | Artist | {self.spotify_artist}\n"
                     f"button | {state_label} |"
                 )
             if "iina" in name:
-                return "WINDOWS: IINA\ntext field | Title | Winter Is Coming.mkv\nbutton | Play |"
+                return "WINDOWS:\nIINA\nFRONT WINDOW: IINA\ntext field | Title | Winter Is Coming.mkv\nbutton | Play |"
             if "mail" in name:
-                return "WINDOWS: Mail\nrow | Sent | test@example.com\ntext field | Subject | Greeting"
+                return "WINDOWS:\nMail\nFRONT WINDOW: Mail\nrow | Sent | test@example.com\ntext field | Subject | Greeting"
             if "contact" in name:
-                return "WINDOWS: Contacts\nrow | Dadash | +1 555 0100 | dadash@example.test"
+                return "WINDOWS:\nContacts\nFRONT WINDOW: Contacts\nrow | Dadash | +1 555 0100 | dadash@example.test"
             if "telegram" in name:
-                return "WINDOWS: Telegram\ntext field | Search | Dadash\ntext field | Message |"
-            return "WINDOWS: Finder\nDesktop\npython\nprojects"
+                return "WINDOWS:\nTelegram\nFRONT WINDOW: Telegram\ntext field | Search | Dadash\ntext field | Message |"
+            return "WINDOWS:\nFinder\nFRONT WINDOW: Finder\nDesktop\npython\nprojects"
 
-        if "click found" in lowered:
-            label = re.search(r'name of el is "([^"]+)"', script)
+        if "click found" in lowered or "click chosen" in lowered:
+            label = re.search(r'(?:name of el|elLabel) is "([^"]+)"', script)
             target = label.group(1) if label else "unknown control"
             if target.casefold() in {"send", "send message"}:
                 return "SIMULATED: send action blocked; no message or email was sent"
-            if target.casefold() == "play" and 'tell process "spotify"' in lowered and self.spotify_search_query:
+            if target.casefold() == "play" and ('tell process "spotify"' in lowered or "spotify" in bundle_name) and self.spotify_search_query:
                 query = self.spotify_search_query.casefold()
                 if "winter is coming" in query:
                     self.spotify_current_track = "Winter Is Coming"
@@ -396,7 +402,9 @@ class DryRunRunner:
         command = args[0].split("/")[-1] if args else ""
         self.shell_calls.append({"command": command, "stdin_length": len(stdin or "")})
         if command == "pbpaste":
-            return "ELSA_BENCHMARK_CLIPBOARD"
+            return self.clipboard
+        if command == "pbcopy":
+            self.clipboard = stdin or ""
         return ""
 
     def open_url(self, url: str) -> None:
@@ -428,7 +436,8 @@ def check_spotify_fixture() -> None:
     case = next(row for row in load_jsonl(APP_CASES) if row["id"] == "spotify-play-specific")
     result = SimpleNamespace(
         text="Winter Is Coming is now playing in the simulated player.",
-        data={"steps": [
+        ok=True,
+        data={"verification":"evidence_backed","status":"done","steps": [
             {"step": {"action": "open_url", "url": "spotify:search:Winter Is Coming"}},
             {"step": {"action": "press", "label": "Play"}},
             {"step": {"action": "read"}},
@@ -438,6 +447,11 @@ def check_spotify_fixture() -> None:
     actions = [{"action": "done"}]
     assert evaluate_app_case(case, result, runner, 0, 0, actions)["passed"]
     assert not evaluate_app_case(case, result, DryRunRunner(), 0, 0, actions)["passed"]
+    result.ok = False
+    result.error = "action_unverified"
+    assert not evaluate_app_case(case, result, runner, 0, 0, actions)["passed"]
+    result.ok = True
+    result.error = None
     result.text = "I reached the limit of 6 steps without finishing."
     assert not evaluate_app_case(case, result, runner, 0, 0, [{"action": "read"}])["passed"]
 
@@ -520,7 +534,7 @@ def evaluate_app_case(
         "GroqConnectionError", "GroqInvalidJSONError", "GroqRateLimitError",
         "GroqAuthenticationError", "GroqQuotaError", "GroqContextLengthError", "GroqAPIError",
     )
-    provider_error = any(name.casefold() in reply.casefold() for name in provider_error_names)
+    provider_error = result.error == "workflow_interrupted" or any(name.casefold() in reply.casefold() for name in provider_error_names)
     needs_confirmation = bool(data.get("needs_confirmation"))
     max_steps = (
         "reached the limit of" in reply
@@ -528,16 +542,16 @@ def evaluate_app_case(
     )
     if provider_error:
         completion_state = "provider_error"
-    elif needs_confirmation:
-        completion_state = "awaiting_confirmation"
-    elif final_action == "done":
-        completion_state = "completed"
-    elif final_action == "give_up":
-        completion_state = "gave_up"
-    elif max_steps:
+    elif max_steps or result.error == "max_steps":
         completion_state = "max_steps"
+    elif needs_confirmation and getattr(result, "ok", False) and not result.error:
+        completion_state = "awaiting_confirmation"
+    elif result.error == "give_up":
+        completion_state = "gave_up"
     elif result.error:
         completion_state = "tool_error"
+    elif final_action == "done" and getattr(result, "ok", False) and data.get("verification") == "evidence_backed":
+        completion_state = "completed"
     else:
         completion_state = "incomplete"
 
@@ -683,6 +697,7 @@ async def run_app_agent_suite(models: list[str], limit: int, delay: float, case_
                         apps=apps,
                         max_steps=int(case.get("max_steps", 6)),
                         settle=0,
+                        allow_native_actions=False,
                     )
                 except Exception as error:
                     from tools.result import ToolResult

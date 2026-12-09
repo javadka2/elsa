@@ -245,6 +245,7 @@ async def run_app_task(
     read_only_ui: bool = False,
     visual_backend=None,
     install_backend=None,
+    allow_native_actions: bool = True,
 ) -> ToolResult:
     runner = runner or Runner()
     visual_backend = visual_backend or visual.VisualBackend()
@@ -266,7 +267,7 @@ async def run_app_task(
     if adaptive and len(workflow.mentioned_apps(request, apps)) > 1:
         step_limit = workflow.MULTI_APP_STEPS
     if resume:
-        core = {k: resume.get(k) for k in ("request", "app", "step", "history", "locked_bundle", "read_only_ui", "handoff", "install_plan", "nonce", "issued_at", "step_limit", "adaptive", "recover_only")}
+        core = {k: resume.get(k) for k in ("request", "app", "step", "history", "locked_bundle", "read_only_ui", "handoff", "install_plan", "nonce", "issued_at", "step_limit", "adaptive", "recover_only", "allow_native_actions")}
         if not (confirm and verify(core, resume.get("sig")) and workflow.claim_approval(core["nonce"], core["issued_at"])):
             return ToolResult(ok=False, text="این تأییدیه معتبر نیست." if fa else "That approval is not valid.", error="bad_approval")
         request, app, approved, history = core["request"], core["app"], core["step"], list(core["history"] or [])
@@ -275,6 +276,7 @@ async def run_app_task(
         approved_handoff = core["handoff"]
         approved_install = core["install_plan"]
         recover_only = bool(core["recover_only"])
+        allow_native_actions = allow_native_actions and bool(core["allow_native_actions"])
         step_limit = int(core["step_limit"])
         adaptive = bool(core["adaptive"])
 
@@ -295,7 +297,7 @@ async def run_app_task(
             core = {"request": request, "app": target["bundle_id"], "step": None, "history": trace,
                     "locked_bundle": locked_bundle, "read_only_ui": True, "handoff": None,
                     "install_plan": None, "nonce": secrets.token_hex(16), "issued_at": time.monotonic(),
-                    "step_limit": step_limit, "adaptive": adaptive, "recover_only": True}
+                    "step_limit": step_limit, "adaptive": adaptive, "recover_only": True, "allow_native_actions": allow_native_actions}
             data["confirm_action"] = {"type":"tool","tool":"app_do","arguments":{
                 "request":request,"app":target["bundle_id"],"resume":{**core,"sig":sign(core)}}}
             data["needs_confirmation"] = True
@@ -310,6 +312,8 @@ async def run_app_task(
             last = next((r for r in reversed(history) if r.get("bundle") == current.get("bundle_id")), {})
             step = last.get("step", {})
             if step.get("action") in {"package_install", "package_info"}:
+                if not allow_native_actions:
+                    raise RuntimeError("Native inspection disabled for dry run")
                 fact = await asyncio.to_thread(install_backend.info, step["kind"], step["token"])
                 text = json.dumps(fact, ensure_ascii=False)
             else:
@@ -331,7 +335,7 @@ async def run_app_task(
         mentioned = workflow.mentioned_apps(request, apps)
         if mentioned:
             context += "\nMentioned installed apps (identity only): " + ", ".join(f"{item['name']} [{item['bundle_id']}]" for item in mentioned[:12])
-        if visual.enabled() and visual.allowed(current):
+        if allow_native_actions and visual.enabled() and visual.allowed(current):
             context += "\nOptional visual fallback (only if scripting/AX is inadequate): {\"action\":\"look\"} obtains a window-only image observation. Then use {\"action\":\"mouse_click\",\"frame\":\"exact frame ID\",\"label\":\"observed control\",\"x\":500,\"y\":500}, or mouse_scroll with signed integer lines (-5..5, nonzero), or mouse_drag with to_x,to_y. Coordinates are integers 10..990 on the observed 0..1000 grid. Use only visible targets with clear positions. Every pointer mutation needs user approval and a fresh unchanged frame. Inspect again after pointer input before done. Max two look calls per task; do not use repeated vision for routine actions."
         if locked_bundle:
             context += "\nOnly operate this bundle; use UI primitives, not free-form scripts or links."
@@ -414,6 +418,9 @@ async def run_app_task(
                 current = target
                 messages.append({"role": "user", "content": "Current target changed. Discovered capabilities:\n" + _profile(current, runner)})
             decision = classify_action(step, target)
+            if not allow_native_actions and step["action"] in {"look", "mouse_click", "mouse_scroll", "mouse_drag", "terminal_probe", "package_info", "package_install", "installation_check", "verify_file", "open_document"}:
+                from tools.mac.app_control import Decision
+                decision = Decision(DENY, "native backend disabled in simulated benchmark")
             visual_frame = None
             pointer = step["action"] in {"mouse_click", "mouse_scroll", "mouse_drag"}
             if pointer and decision.level != DENY:
@@ -454,7 +461,7 @@ async def run_app_task(
                 step = {**step, "app": target.get("bundle_id") or target["name"]}
                 core = {"request": request, "app": target.get("bundle_id") or target["name"], "step": step, "history": trace,
                         "locked_bundle": locked_bundle, "read_only_ui": read_only_ui, "handoff": handoff, "install_plan": install_plan,
-                        "nonce": secrets.token_hex(16), "issued_at": time.monotonic(), "step_limit": step_limit, "adaptive": adaptive, "recover_only": False}
+                        "nonce": secrets.token_hex(16), "issued_at": time.monotonic(), "step_limit": step_limit, "adaptive": adaptive, "recover_only": False, "allow_native_actions": allow_native_actions}
                 return ToolResult(
                     text=install.confirmation(install_plan, language) if install_plan else _confirmation_text(step, target, decision.reason, language),
                     data={"needs_confirmation": True, "verification": "pending", "steps": trace,

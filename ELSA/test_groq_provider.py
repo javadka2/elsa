@@ -31,7 +31,7 @@ def response_handler(payloads, *, status=200, body=None, headers=None):
 async def main():
     captured = []
     transport = httpx.MockTransport(response_handler(captured))
-    provider = GroqProvider(api_key="test-secret-not-real", transport=transport)
+    provider = GroqProvider(api_key="test-secret-not-real", transport=transport, allow_image_upload=False)
     answer = await provider.chat(
         model=CHAT_MODEL,
         messages=[{"role": "user", "content": "سلام"}],
