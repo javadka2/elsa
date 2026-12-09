@@ -87,6 +87,7 @@ class ConversationEngine:
         # directory read; it is never inferred from chat prose.
         self.active_directory: str | None = None
         self._web_previous: dict | None = None
+        self._web_cache: dict = {}
         self._turn_active = False
         self._summarizing = False
         self._background: set[asyncio.Task] = set()
@@ -730,7 +731,8 @@ class ConversationEngine:
         try:
             if tool_name == "web_search":
                 from tools.web_tools import web_context
-                context = {"request": self._last_user_message(), "previous": getattr(self, "_web_previous", None), "emit": self._emit}
+                context = {"request": self._last_user_message(), "previous": getattr(self, "_web_previous", None),
+                           "cache": getattr(self, "_web_cache", None), "emit": self._emit}
                 token = web_context.set(context)
                 try:
                     result = await execute_tool(tool_name=tool_name, arguments=arguments,
