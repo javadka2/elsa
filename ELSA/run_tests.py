@@ -20,6 +20,7 @@ TESTS = (
     "test_groq_provider.py",
     "test_groq_invalid_json.py",
     "test_groq_resilience.py",
+    "test_rate_budget.py",
     "test_printed_tool_recovery.py",
     "test_app_catalog.py",
     "test_app_routing.py",

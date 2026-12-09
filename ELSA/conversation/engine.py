@@ -362,6 +362,8 @@ class ConversationEngine:
                 "check the account's Usage and Billing. ELSA did not switch to a local chat model."
             )
         if isinstance(error, GroqRateLimitError):
+            if error.code == "daily_limit":
+                return ("سهمیه روزانهٔ Groq تمام شده. چند ثانیه انتظار کافی نیست؛ Limits حساب رو بررسی کن." if self.last_language == "fa" else "Groq\'s daily limit has been reached. Check the account Limits page; a short retry may not help.")
             retry = error.retry_after_seconds
             if retry is not None:
                 seconds = max(1, int(round(retry)))
@@ -1016,6 +1018,7 @@ class ConversationEngine:
                 temperature=0.2,
                 keep_alive=CHAT_KEEP_ALIVE,
                 num_ctx=CHAT_NUM_CTX,
+                **({"purpose": "summary"} if isinstance(self.llm, GroqProvider) else {}),
             )
             text = self._strip_thinking_tags(text).strip()
             if text:

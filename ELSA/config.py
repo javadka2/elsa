@@ -92,6 +92,11 @@ GROQ_VISION_MAX_COMPLETION_TOKENS = max(
     256, min(env_int("GROQ_VISION_MAX_COMPLETION_TOKENS", 4096), 16384)
 )
 
+# Bounded admission/retry policy. No hardcoded account TPM/RPD.
+GROQ_RATE_MAX_WAIT_SECONDS = max(0.0, min(env_float("GROQ_RATE_MAX_WAIT_SECONDS", 65.0), 120.0))
+GROQ_APP_MAX_COMPLETION_TOKENS = max(512, min(env_int("GROQ_APP_MAX_COMPLETION_TOKENS", 2048), 8192))
+GROQ_SUMMARY_MAX_COMPLETION_TOKENS = max(256, min(env_int("GROQ_SUMMARY_MAX_COMPLETION_TOKENS", 768), 2048))
+
 # Private local content is not uploaded unless the user explicitly opts in.
 GROQ_ALLOW_IMAGE_UPLOAD = env_bool("GROQ_ALLOW_IMAGE_UPLOAD", False)
 GROQ_ALLOW_FILE_CONTENT_UPLOAD = env_bool("GROQ_ALLOW_FILE_CONTENT_UPLOAD", False)

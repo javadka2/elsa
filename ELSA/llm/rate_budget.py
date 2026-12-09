@@ -1,0 +1,153 @@
+"""In-process Groq admission control and usage telemetry.
+
+Provider headers are authoritative observations, not guarantees: other clients
+can consume the same organization quota. Request estimates are only hints.
+No prompts, keys, responses, file contents or image payloads are logged.
+"""
+from __future__ import annotations
+
+import asyncio
+import math
+import re
+import time
+from collections import defaultdict
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+
+
+class AdmissionDeferred(Exception):
+    def __init__(self, reason: str, retry_after: float | None = None):
+        super().__init__(reason)
+        self.retry_after = retry_after
+
+
+def duration_seconds(value) -> float | None:
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return None
+    try:
+        seconds = float(raw)
+        return seconds if math.isfinite(seconds) and seconds >= 0 else None
+    except ValueError:
+        pass
+    parts = re.findall(r"(\d+(?:\.\d+)?)(ms|[dhms])", raw)
+    if not parts or "".join(n + unit for n, unit in parts) != raw:
+        return None
+    seconds = sum(float(n) * {"d": 86400, "h": 3600, "m": 60, "s": 1, "ms": .001}[unit] for n, unit in parts)
+    return seconds if math.isfinite(seconds) else None
+
+
+def number(value) -> int | None:
+    try:
+        n = int(value)
+        return n if n >= 0 else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def estimate_input(messages: list[dict]) -> int:
+    # Not a tokenizer. Count UTF-8 bytes conservatively, but never treat an
+    # estimate as an actual usage measurement. Vision billing is unknown.
+    total = 24
+    for message in messages:
+        content = message.get("content", "")
+        if message.get("images") or not isinstance(content, str):
+            return 0
+        total += 12 + math.ceil(len(content.encode("utf-8")) / 2.8)
+    return total
+
+
+@dataclass
+class Budget:
+    limit: int | None = None
+    remaining: int | None = None
+    reset: float = 0.0
+    requests: int | None = None
+    requests_reset: float = 0.0
+    blocked_until: float = 0.0
+
+
+class RateBudget:
+    def __init__(self, *, clock=time.monotonic, sleep=asyncio.sleep):
+        self.clock, self.sleep = clock, sleep
+        self.budgets: dict[str, Budget] = defaultdict(Budget)
+        self.locks: dict[str, asyncio.Lock] = {}
+        self.stats: dict[tuple[str, str], dict[str, int]] = {}
+        self.active_foreground = 0
+
+    def observe_headers(self, model: str, headers) -> None:
+        now = self.clock()
+        b = self.budgets[model]
+        if "x-ratelimit-limit-tokens" in headers:
+            b.limit = number(headers.get("x-ratelimit-limit-tokens"))
+        # Groq documents these token headers as TPM, request headers as RPD.
+        remaining = number(headers.get("x-ratelimit-remaining-tokens"))
+        reset = duration_seconds(headers.get("x-ratelimit-reset-tokens"))
+        b.remaining = remaining if reset is not None else None
+        b.reset = now + reset if reset is not None else 0
+        requests = number(headers.get("x-ratelimit-remaining-requests"))
+        requests_reset = duration_seconds(headers.get("x-ratelimit-reset-requests"))
+        b.requests = requests if requests_reset is not None else None
+        b.requests_reset = now + requests_reset if requests_reset is not None else 0
+
+    def throttle(self, model: str, seconds: float | None) -> None:
+        if seconds is not None and math.isfinite(seconds) and seconds >= 0:
+            b = self.budgets[model]
+            b.blocked_until = max(b.blocked_until, self.clock() + seconds + .3)
+
+    def usage(self, model: str, purpose: str, status: int, usage=None) -> None:
+        key = (model, purpose)
+        s = self.stats.setdefault(key, {"http_responses": 0, "http_errors": 0,
+            "rate_limits": 0, "measured_responses": 0, "prompt_tokens": 0,
+            "completion_tokens": 0, "total_tokens": 0})
+        s["http_responses"] += 1
+        s["http_errors"] += int(status >= 400)
+        s["rate_limits"] += int(status == 429)
+        if isinstance(usage, dict):
+            p, c, t = (number(usage.get(k)) for k in ("prompt_tokens", "completion_tokens", "total_tokens"))
+            if p is not None and c is not None:
+                s["measured_responses"] += 1
+                s["prompt_tokens"] += p
+                s["completion_tokens"] += c
+                s["total_tokens"] += t if t is not None else p + c
+                print(f"[groq-usage] model={model} purpose={purpose} prompt={p} completion={c}", flush=True)
+
+    def snapshot(self) -> dict:
+        return {f"{model}:{purpose}": dict(stats) for (model, purpose), stats in self.stats.items()}
+
+    @asynccontextmanager
+    async def slot(self, model: str, messages: list[dict], *, background=False, max_wait=60.0, estimated_output=512):
+        lock = self.locks.setdefault(model, asyncio.Lock())
+        # Background work is best effort, never queued or retried. A summary
+        # needs observed headroom, not just an idle UI.
+        if background and (lock.locked() or self.active_foreground):
+            raise AdmissionDeferred("background deferred")
+        if not background:
+            self.active_foreground += 1
+        try:
+            async with lock:
+                b = self.budgets[model]
+                now = self.clock()
+                estimated = estimate_input(messages)
+                needed = estimated + estimated_output if estimated else 0
+                remaining = b.remaining if b.reset > now else None
+                if b.requests == 0 and b.requests_reset > now:
+                    raise AdmissionDeferred("daily request limit", b.requests_reset - now)
+                wait = max(0.0, b.blocked_until - now)
+                if background:
+                    reserve = max(1024, int((b.limit or 0) * .4))
+                    if not needed or remaining is None or remaining < needed + reserve or wait:
+                        raise AdmissionDeferred("background deferred")
+                elif remaining is not None and b.limit and 0 < needed <= b.limit and remaining < needed:
+                    wait = max(wait, b.reset - now + .3)
+                # If the estimate is above the whole limit, waiting for a full
+                # window cannot help. Let the server decide instead of looping.
+                if wait > max_wait:
+                    raise AdmissionDeferred("rate limit wait exceeds budget", wait)
+                if wait:
+                    print(f"[groq-budget] model={model} waiting={wait:.1f}s", flush=True)
+                    await self.sleep(wait)
+                yield
+        finally:
+            if not background:
+                self.active_foreground -= 1

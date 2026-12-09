@@ -41,6 +41,8 @@ Implementation progress:
 - [x] Live running / foreground / visible process-state detection, kept separate from installed state.
 - [x] Dynamic media capability discovery and verified direct playback controls implemented; live acceptance pending.
 - [x] Bundle-bound GUI inspection, unique controls, menu inspection, focus, bounded keyboard scrolling and post-action readback implemented; live acceptance pending.
+- [x] Central per-model Groq admission, bounded temporary rate-limit retries, measured usage counters, low-priority summaries and compact app planning context implemented; live acceptance pending.
+- [ ] Measure real router/chat/agent token usage and refine routing/context without reducing correctness.
 - [ ] Verify UI-only media and browser playback via the universal agent; strengthen evidence validation.
 - [ ] App-specific capabilities through documented, permission-aware interfaces.
 

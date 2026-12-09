@@ -1,0 +1,76 @@
+"""Offline admission, retry and usage contracts. No real API calls."""
+import asyncio
+import httpx
+from llm.rate_budget import RateBudget, AdmissionDeferred, duration_seconds
+from llm.groq_provider import GroqProvider, GroqRateLimitError
+from tools.mac.app_agent import compact_planner_messages
+from config import CHAT_MODEL, GROQ_APP_MAX_COMPLETION_TOKENS
+
+async def main():
+    assert duration_seconds("2m59.56s") == 179.56
+    assert duration_seconds("750ms") == .75
+    assert duration_seconds("garbage") is None
+    assert duration_seconds("nan") is None
+    tick = [100.0]
+    waits = []
+    async def sleep(seconds):
+        waits.append(seconds)
+        tick[0] += seconds
+    manager = RateBudget(clock=lambda: tick[0], sleep=sleep)
+    headers = {"x-ratelimit-limit-tokens": "8000", "x-ratelimit-remaining-tokens": "50",
+               "x-ratelimit-reset-tokens": "5s", "x-ratelimit-remaining-requests": "5",
+               "x-ratelimit-reset-requests": "1h"}
+    manager.observe_headers("m", headers)
+    async with manager.slot("m", [{"content":"question"}]):
+        assert 5 < waits[-1] < 6
+        try:
+            async with manager.slot("m", [{"content":"summary"}], background=True):
+                raise AssertionError("background must defer")
+        except AdmissionDeferred:
+            pass
+    manager.observe_headers("m", {**headers, "x-ratelimit-remaining-requests":"0"})
+    try:
+        async with manager.slot("m", []):
+            raise AssertionError("daily limit must fail before dispatch")
+    except AdmissionDeferred as exc:
+        assert str(exc) == "daily request limit"
+    assert manager.active_foreground == 0
+    manager.usage("m","chat",200,{"prompt_tokens":300,"completion_tokens":20})
+    manager.usage("m","chat",429)
+    report = manager.snapshot()["m:chat"]
+    assert report["total_tokens"] == 320 and report["rate_limits"] == 1
+    assert report["measured_responses"] == 1
+
+    calls = []
+    def handler(request):
+        import json
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"retry-after":"0"}, json={"error":{"message":"tokens per minute"}})
+        return httpx.Response(200, json={"choices":[{"message":{"content":"ok"}}],
+                  "usage":{"prompt_tokens":100,"completion_tokens":7,"total_tokens":107}})
+    provider = GroqProvider(api_key="offline-test", transport=httpx.MockTransport(handler))
+    provider._budget = RateBudget(clock=lambda: tick[0], sleep=sleep)
+    answer = await provider.chat(CHAT_MODEL,[{"role":"user","content":"test"}],purpose="app_agent",json_mode=True)
+    assert answer == "ok" and len(calls) == 2
+    assert calls[-1]["max_completion_tokens"] <= GROQ_APP_MAX_COMPLETION_TOKENS
+    assert provider.usage_snapshot()[CHAT_MODEL+":app_agent"]["total_tokens"] == 107
+    try:
+        await provider.chat(CHAT_MODEL,[{"role":"user","content":"summary"}],purpose="summary")
+        raise AssertionError("no known headroom: summary must defer")
+    except GroqRateLimitError:
+        pass
+    assert len(calls) == 2
+    await provider.close()
+
+    messages = [{"role":"system","content":"rules"},{"role":"user","content":"Original task"}]
+    for i in range(5):
+        messages.extend([{"role":"assistant","content":'{"action":"read"}'},
+                         {"role":"user","content":f"Observation {i}: " + "x"*3000}])
+    shortened = compact_planner_messages(messages)
+    assert shortened[1] == messages[1] and shortened[-4:] == messages[-4:]
+    assert sum(len(m["content"]) for m in shortened) < sum(len(m["content"]) for m in messages)
+    print("Rate budget regression checks passed.")
+
+if __name__ == "__main__":
+    asyncio.run(main())

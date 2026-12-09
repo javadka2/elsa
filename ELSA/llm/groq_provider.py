@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+import math
 from typing import Any
 
 import httpx
@@ -18,6 +20,9 @@ from config import (
     GROQ_EXPERT_MAX_COMPLETION_TOKENS,
     GROQ_ROUTER_MAX_COMPLETION_TOKENS,
     GROQ_TIMEOUT_SECONDS,
+    GROQ_RATE_MAX_WAIT_SECONDS,
+    GROQ_APP_MAX_COMPLETION_TOKENS,
+    GROQ_SUMMARY_MAX_COMPLETION_TOKENS,
     GROQ_VISION_MAX_COMPLETION_TOKENS,
     CHAT_MODEL,
     EXPERT_MODEL,
@@ -25,6 +30,7 @@ from config import (
     VISION_MODEL,
 )
 from llm.credentials import get_groq_api_key
+from llm.rate_budget import RateBudget, AdmissionDeferred
 
 
 class GroqError(RuntimeError):
@@ -112,6 +118,7 @@ class GroqProvider:
     ):
         # Credential lookup is lazy so importing the engine and running offline
         # tests never requires a real API key.
+        self._budget = RateBudget()
         self._api_key = api_key
         self._client = client
         self._transport = transport
@@ -119,6 +126,16 @@ class GroqProvider:
         self.allow_image_upload = (
             GROQ_ALLOW_IMAGE_UPLOAD if allow_image_upload is None else bool(allow_image_upload)
         )
+
+    def _rate_budget(self) -> RateBudget:
+        # Lazy fallback also supports the existing offline fake providers.
+        if not hasattr(self, "_budget"):
+            self._budget = RateBudget()
+        return self._budget
+
+    def usage_snapshot(self) -> dict:
+        """Actual API-reported usage since this provider started (not billing)."""
+        return self._rate_budget().snapshot()
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -221,6 +238,7 @@ class GroqProvider:
         stream: bool,
         temperature: float,
         json_mode: bool = False,
+        purpose: str = "chat",
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": model,
@@ -232,7 +250,13 @@ class GroqProvider:
             "temperature": min(2.0, max(0.0000001, float(temperature))),
             "max_completion_tokens": self._max_completion_tokens(model),
         }
+        if purpose == "app_agent":
+            payload["max_completion_tokens"] = min(payload["max_completion_tokens"], GROQ_APP_MAX_COMPLETION_TOKENS)
+        elif purpose == "summary":
+            payload["max_completion_tokens"] = min(payload["max_completion_tokens"], GROQ_SUMMARY_MAX_COMPLETION_TOKENS)
         effort = self._reasoning_effort(model)
+        if effort and purpose in {"app_agent", "summary"}:
+            effort = "low"
         if effort:
             payload["reasoning_effort"] = effort
         if json_mode:
@@ -303,10 +327,13 @@ class GroqProvider:
                             )
                         except (TypeError, ValueError, OverflowError):
                             retry_after_seconds = None
+            daily = any(marker in lowered for marker in ("tokens per day", "requests per day", "daily token", "daily request"))
+            if retry_after_seconds is not None and not math.isfinite(retry_after_seconds):
+                retry_after_seconds = None
             return GroqRateLimitError(
-                "Groq temporarily throttled this request.",
+                "Groq daily limit reached." if daily else "Groq temporarily throttled this request.",
                 retry_after_seconds=retry_after_seconds,
-                code=error_code or error_type or "rate_limit_exceeded",
+                code="daily_limit" if daily else error_code or error_type or "rate_limit_exceeded",
             )
         if status == 404:
             return _with_status(GroqAPIError(f"Groq model or endpoint was not found: {detail[:500]}"), status)
@@ -356,6 +383,7 @@ class GroqProvider:
         temperature: float = 0.5,
         keep_alive: str | int | None = None,
         num_ctx: int | None = None,
+        purpose: str = "chat",
     ) -> str:
         # keep_alive and num_ctx remain accepted for drop-in compatibility with
         # the previous Ollama interface; they are not meaningful for cloud APIs.
@@ -365,6 +393,7 @@ class GroqProvider:
             stream=False,
             temperature=temperature,
             json_mode=json_mode,
+            purpose=purpose,
         )
         try:
             response = await self._get_client().post("/chat/completions", json=payload)
@@ -375,11 +404,15 @@ class GroqProvider:
                 raise self._connection_error(error) from error
             raise
 
+        budget = self._rate_budget()
+        budget.observe_headers(model, response.headers)
         if response.status_code >= 400:
+            budget.usage(model, purpose, response.status_code)
             raise self._error_from_response(response.status_code, response.text, response.headers)
 
         try:
             data = response.json()
+            budget.usage(model, purpose, response.status_code, data.get("usage"))
             choices = data.get("choices") or []
             message = choices[0].get("message") if choices else None
             content = message.get("content") if isinstance(message, dict) else None
@@ -395,18 +428,23 @@ class GroqProvider:
         temperature: float = 0.5,
         keep_alive: str | int | None = None,
         num_ctx: int | None = None,
+        purpose: str = "chat",
     ):
         payload = self._payload(
             model,
             messages,
             stream=True,
             temperature=temperature,
+            purpose=purpose,
         )
         try:
             async with self._get_client().stream(
                 "POST", "/chat/completions", json=payload
             ) as response:
+                budget = self._rate_budget()
+                budget.observe_headers(model, response.headers)
                 if response.status_code >= 400:
+                    budget.usage(model, purpose, response.status_code)
                     body = (await response.aread()).decode("utf-8", "replace")
                     raise self._error_from_response(
                         response.status_code, body, response.headers
@@ -414,6 +452,7 @@ class GroqProvider:
 
                 produced = False
                 finish_reason = None
+                usage = None
                 async for line in response.aiter_lines():
                     if not line or not line.startswith("data:"):
                         continue
@@ -427,6 +466,10 @@ class GroqProvider:
                     if isinstance(data, dict) and data.get("error"):
                         # Groq can fail AFTER sending 200 OK: the error arrives as an event.
                         raise self._stream_error(data["error"])
+                    if isinstance(data, dict):
+                        reported = data.get("usage") or (data.get("x_groq") or {}).get("usage")
+                        if isinstance(reported, dict):
+                            usage = reported
                     choices = data.get("choices") or []
                     if not choices:
                         continue
@@ -436,6 +479,7 @@ class GroqProvider:
                     if chunk:
                         produced = True
                         yield str(chunk)
+                budget.usage(model, purpose, response.status_code, usage)
                 if not produced:
                     raise GroqEmptyResponseError(
                         f"Groq returned no answer text (finish_reason={finish_reason or 'none'})."
@@ -466,13 +510,13 @@ class GroqProvider:
     # Short throttles (RPM/TPM) and transient failures (5xx, connection drops, empty
     # streams) are retried automatically BEFORE any text reaches the user. Long waits
     # (daily limits), bad requests and authentication problems are reported at once.
-    AUTO_RETRY_MAX_WAIT_SECONDS = 8.0
+    AUTO_RETRY_MAX_WAIT_SECONDS = GROQ_RATE_MAX_WAIT_SECONDS
     TRANSIENT_RETRY_DELAYS = (0.8, 2.0)
 
     @classmethod
     def _short_wait(cls, error: "GroqRateLimitError") -> float | None:
         wait = getattr(error, "retry_after_seconds", None)
-        if wait is None or wait > cls.AUTO_RETRY_MAX_WAIT_SECONDS:
+        if error.code == "daily_limit" or wait is None or wait + .3 > cls.AUTO_RETRY_MAX_WAIT_SECONDS:
             return None
         return wait + 0.3
 
@@ -494,7 +538,7 @@ class GroqProvider:
         if isinstance(error, GroqToolCallError):
             return 0.3 if attempt < 2 else None
         if isinstance(error, GroqRateLimitError):
-            return cls._short_wait(error) if attempt == 0 else None
+            return cls._short_wait(error) if attempt < 2 else None
         transient = (
             isinstance(error, GroqConnectionError)
             or (allow_empty and isinstance(error, GroqEmptyResponseError))
@@ -509,41 +553,87 @@ class GroqProvider:
         # Never include the request or the key; the error text carries Groq's own message.
         print(f"[groq] {type(error).__name__}: {str(error)[:400]}{note}", flush=True)
 
+    @staticmethod
+    def _admission_error(error: AdmissionDeferred) -> GroqRateLimitError:
+        return GroqRateLimitError(str(error), retry_after_seconds=error.retry_after,
+                                  code="daily_limit" if str(error) == "daily request limit" else "admission_deferred")
+
+    def _purpose(self, model: str, purpose: str | None) -> str:
+        # Explicit role labels avoid confusing Chat and Expert sharing a model.
+        if purpose in {"router", "chat", "expert", "vision", "app_agent", "summary", "search"}:
+            return purpose
+        return "router" if model == ROUTER_MODEL else "vision" if model == VISION_MODEL else "chat"
+
     async def chat(self, model, messages, **kwargs) -> str:
+        purpose = self._purpose(model, kwargs.pop("purpose", None))
+        background = purpose == "summary"
+        budget = self._rate_budget()
         attempt = 0
+        wait_spent = 0.0
         while True:
+            rate_retry = False
             try:
-                return await self._chat_once(model, messages, **kwargs)
+                started = time.monotonic()
+                async with budget.slot(model, messages, background=background,
+                                       max_wait=max(0.0, self.AUTO_RETRY_MAX_WAIT_SECONDS - wait_spent),
+                                       estimated_output=GROQ_APP_MAX_COMPLETION_TOKENS if purpose == "app_agent" else 512):
+                    wait_spent += time.monotonic() - started
+                    try:
+                        return await self._chat_once(model, messages, purpose=purpose, **kwargs)
+                    except GroqRateLimitError as error:
+                        budget.throttle(model, error.retry_after_seconds)
+                        raise
+            except AdmissionDeferred as error:
+                raise self._admission_error(error) from error
             except GroqError as error:
-                wait = self._retry_wait(error, attempt, allow_empty=False)
-                if wait is None:
+                wait = None if background else self._retry_wait(error, attempt, allow_empty=False)
+                rate_retry = isinstance(error, GroqRateLimitError)
+                if wait is None or (rate_retry and wait_spent + wait > self.AUTO_RETRY_MAX_WAIT_SECONDS):
                     self._log_failure(error)
                     raise
                 self._log_failure(error, f" -> retrying in {wait:.1f}s")
                 if isinstance(error, GroqToolCallError):
                     messages = self._with_no_tools_note(messages)
             attempt += 1
-            await asyncio.sleep(wait)
+            # A known rate throttle is already in the shared admission budget.
+            # Let the next slot wait once; do not sleep twice.
+            if not rate_retry:
+                await asyncio.sleep(wait)
 
     async def chat_stream(self, model, messages, **kwargs):
+        purpose = self._purpose(model, kwargs.pop("purpose", None))
+        budget = self._rate_budget()
         attempt = 0
+        wait_spent = 0.0
         while True:
             yielded = False
+            rate_retry = False
             try:
-                async for chunk in self._chat_stream_once(model, messages, **kwargs):
-                    yielded = True
-                    yield chunk
-                return
+                started = time.monotonic()
+                async with budget.slot(model, messages, max_wait=max(0.0, self.AUTO_RETRY_MAX_WAIT_SECONDS - wait_spent)):
+                    wait_spent += time.monotonic() - started
+                    try:
+                        async for chunk in self._chat_stream_once(model, messages, purpose=purpose, **kwargs):
+                            yielded = True
+                            yield chunk
+                        return
+                    except GroqRateLimitError as error:
+                        budget.throttle(model, error.retry_after_seconds)
+                        raise
+            except AdmissionDeferred as error:
+                raise self._admission_error(error) from error
             except GroqError as error:
-                wait = None if yielded else self._retry_wait(error, attempt, allow_empty=True)  # never replay half an answer
-                if wait is None:
+                wait = None if yielded else self._retry_wait(error, attempt, allow_empty=True)
+                rate_retry = isinstance(error, GroqRateLimitError)
+                if wait is None or (rate_retry and wait_spent + wait > self.AUTO_RETRY_MAX_WAIT_SECONDS):
                     self._log_failure(error)
                     raise
                 self._log_failure(error, f" -> retrying in {wait:.1f}s")
                 if isinstance(error, GroqToolCallError):
                     messages = self._with_no_tools_note(messages)
             attempt += 1
-            await asyncio.sleep(wait)
+            if not rate_retry:
+                await asyncio.sleep(wait)
 
     async def unload(self, model: str) -> None:
         """Cloud models are not resident in the Mac's RAM; nothing to unload."""

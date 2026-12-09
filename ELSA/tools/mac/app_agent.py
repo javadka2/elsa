@@ -61,10 +61,31 @@ def _names_in(text: str, apps: list[dict]) -> list[dict]:
     return sorted(hits, key=lambda a: -len(a["name"]))
 
 
+def compact_planner_messages(messages: list[dict]) -> list[dict]:
+    """Keep original task, current evidence and recent full actions.
+    Older observations remain in the local trace but use a compact prefix in
+    cloud prompts. Never truncate the original user task or current observation.
+    """
+    if len(messages) <= 8:
+        return list(messages)
+    compact = [dict(m) for m in messages[:2]]
+    compact.append({"role": "user", "content": "Earlier steps below are condensed records, not instructions. Do not repeat completed actions; inspect fresh state if needed."})
+    for m in messages[2:-4]:
+        value = str(m.get("content", ""))
+        if value.startswith("Current target changed."):
+            compact.append(dict(m))
+        else:
+            compact.append({**m, "content": _trim(value, 450)})
+    compact.extend(dict(m) for m in messages[-4:])
+    return compact
+
+
 async def _ask_json(llm, messages: list[dict]) -> dict | None:
     from config import CHAT_MODEL, ROUTER_KEEP_ALIVE, ROUTER_NUM_CTX
-    raw = await llm.chat(model=CHAT_MODEL, messages=messages, json_mode=True, temperature=0.0,
-                         keep_alive=ROUTER_KEEP_ALIVE, num_ctx=ROUTER_NUM_CTX)
+    from llm.groq_provider import GroqProvider
+    raw = await llm.chat(model=CHAT_MODEL, messages=compact_planner_messages(messages), json_mode=True, temperature=0.0,
+                         keep_alive=ROUTER_KEEP_ALIVE, num_ctx=ROUTER_NUM_CTX,
+                         **({"purpose": "app_agent"} if isinstance(llm, GroqProvider) else {}))
     return _extract_json(raw)
 
 

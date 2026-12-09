@@ -148,8 +148,8 @@ async def main():
     router = Router(FailingRouterLLM())
     try:
         await router.route(
-            text="launch Spotify",
-            messages=[{"role": "user", "content": "launch Spotify"}],
+            text="Find a jazz playlist in Spotify and play the first track",
+            messages=[{"role": "user", "content": "Find a jazz playlist in Spotify and play the first track"}],
             tool_activity=[],
         )
     except GroqRateLimitError:
