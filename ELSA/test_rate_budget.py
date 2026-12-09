@@ -126,7 +126,9 @@ async def main():
     history=[{"role":"user","content":"old context "*2000},
              {"role":"assistant","content":"prior answer"},
              {"role":"user","content":task}]
-    with patch("tools.specs.installed_app_names",return_value=["studio editor"]):
+    # The catalog is deliberately unavailable in this fixture: exercise the
+    # semantic fallback, not the new exact-installed-app dispatch shortcut.
+    with patch("tools.specs.installed_app_names",return_value=["studio editor"]), patch("tools.mac.app_catalog.load_catalog",return_value=[]):
         result=await Router(router_provider).route(task,history)
     assert result["tool"]=="app_do" and result["arguments"]["request"]==task, result
     assert len(routed)==1
