@@ -6,7 +6,7 @@ import ipaddress
 import re
 import socket
 import ssl
-from urllib.parse import urlsplit, urljoin, urlunsplit
+from urllib.parse import urlsplit, urljoin, urlunsplit, parse_qsl
 
 MAX_BYTES = 1_500_000
 
@@ -25,6 +25,9 @@ def public_url(value: str) -> str:
         if p.scheme not in {"http", "https"} or not host or p.username is not None or p.password is not None:
             raise ValueError
         if port not in {None, 80 if p.scheme == "http" else 443}:
+            raise ValueError
+        if any(re.search(r"(?i)(?:token|secret|password|signature|api.?key|auth|credential|session)", key)
+               for key, _ in parse_qsl(p.query, keep_blank_values=True, max_num_fields=100)):
             raise ValueError
         host = host.encode("idna").decode("ascii").lower().rstrip(".")
         if "." not in host and ":" not in host:
@@ -45,8 +48,9 @@ def public_url(value: str) -> str:
 
 
 def is_public(ip):
-    if isinstance(ip, ipaddress.IPv6Address) and (ip.ipv4_mapped or ip.sixtofour or ip.teredo):
-        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped or ip.sixtofour or ip.teredo or ip not in ipaddress.ip_network("2000::/3"):
+            return False
     return ip.is_global and not ip.is_multicast and not ip.is_reserved and not ip.is_unspecified
 
 
@@ -55,7 +59,7 @@ def resolve_public(host, port):
     ips = list(dict.fromkeys(row[4][0] for row in rows))
     if not ips or any(not is_public(ipaddress.ip_address(ip)) for ip in ips):
         raise WebError("blocked_network")
-    return ips[0]
+    return next((ip for ip in ips if ':' not in ip), ips[0])
 
 
 class PinnedHTTPS(http.client.HTTPSConnection):
@@ -81,14 +85,16 @@ class PinnedHTTP(http.client.HTTPConnection):
         self.sock = socket.create_connection((self.address, self.port), self.timeout)
 
 
-def get(url, *, headers=None, redirects=3, timeout=5, accept=("text/html", "text/plain", "application/xhtml+xml")):
+def get(url, *, headers=None, redirects=3, timeout=5, accept=("text/html", "text/plain", "application/xhtml+xml"), allowed_site=""):
     """No proxy, cookies, credentials from URLs, or automatic redirects.
     Credentials supplied by a configured provider never follow redirects.
     """
     for hop in range(redirects + 1):
         url = public_url(url)
         p = urlsplit(url)
-        host = p.hostname.encode("idna").decode("ascii")
+        host = p.hostname.encode("idna").decode("ascii").lower().rstrip(".")
+        if allowed_site and host != allowed_site and not host.endswith("." + allowed_site):
+            raise WebError("site_redirect")
         port = p.port or (443 if p.scheme == "https" else 80)
         ip = resolve_public(host, port)
         cls = PinnedHTTPS if p.scheme == "https" else PinnedHTTP
