@@ -637,6 +637,10 @@ class GroqProvider:
                 continue
             except GroqError as error:
                 wait = None if background else self._retry_wait(error, attempt, allow_empty=False)
+                # A planner/router tool-use failure is a formatting error, not
+                # permission to repeatedly resend the same expensive prompt.
+                if purpose in {"router", "app_agent"} and isinstance(error, GroqToolCallError) and attempt >= 1:
+                    wait = None
                 rate_retry = isinstance(error, GroqRateLimitError)
                 if wait is None or (rate_retry and wait_spent + wait > self.AUTO_RETRY_MAX_WAIT_SECONDS):
                     self._log_failure(error)
