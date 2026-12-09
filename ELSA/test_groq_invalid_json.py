@@ -2,7 +2,8 @@
 
 The gpt-oss router model intermittently makes Groq reject its JSON-mode output.
 That used to surface as "Groq service error" for the user's message. Now the
-error is classified, retried once, and then falls back to normal chat.
+error is classified and retried once. If both attempts fail, the router
+returns an honest local answer without another model call or tool execution.
 Offline: no network, no real Groq, no database.
 """
 from __future__ import annotations
@@ -83,7 +84,7 @@ def test_router_retries_once_then_succeeds():
     assert action["type"] == "message", action
 
 
-def test_router_falls_back_to_chat_after_two_failures():
+def test_router_reports_failure_without_chat_fallback():
     calls = {"n": 0}
 
     class BrokenJSONLLM:
@@ -93,7 +94,10 @@ def test_router_falls_back_to_chat_after_two_failures():
 
     action = asyncio.run(Router(BrokenJSONLLM()).route(TEXT, [{"role": "user", "content": TEXT}], []))
     assert calls["n"] == 2, calls
-    assert action == {"type": "message"}, action
+    assert action == {
+        "type": "answer",
+        "response": "I couldn't safely interpret that request. I haven't performed any action.",
+    }, action
 
 
 def test_other_groq_errors_still_surface():
@@ -112,7 +116,7 @@ def test_other_groq_errors_still_surface():
 
 if __name__ == "__main__":
     for t in (test_error_classification, test_router_retries_once_then_succeeds,
-              test_router_falls_back_to_chat_after_two_failures,
+              test_router_reports_failure_without_chat_fallback,
               test_other_groq_errors_still_surface):
         t()
         print("ok", t.__name__)
