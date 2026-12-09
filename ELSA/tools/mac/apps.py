@@ -91,7 +91,11 @@ ObjC.import('AppKit');
 var ws = $.NSWorkspace.sharedWorkspace;
 var front = ws.frontmostApplication;
 function unwrap(v) { try { return ObjC.unwrap(v); } catch (_) { return null; } }
-var frontPID = unwrap(front) == null ? null : Number(front.processIdentifier);
+var frontPID = null;
+try {
+    var currentPID = Number(front.processIdentifier);
+    if (isFinite(currentPID) && currentPID > 0) frontPID = currentPID;
+} catch (_) {}
 var apps = ws.runningApplications;
 var rows = [];
 for (var i = 0; i < Number(apps.count); i++) {

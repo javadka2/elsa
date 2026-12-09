@@ -71,3 +71,5 @@ The user confirmed 18/18 offline checks before the live HUD run. Live tests expo
 ## Live latency regression follow-up
 
 User HUD run: local lifecycle commands took approximately 12–25 seconds; a foreground request visibly succeeded but verification failed. Replace per-process Apple Events with NSWorkspace snapshots (PyObjC or bounded JXA). Record dispatch and verification timing separately. Media-wide status must route locally without selecting the previous app; flat printed tool directives must not be shown or replayed. Explicit UI-only playback status reports observed window titles separately from unknown playback state, without cloud planning. Actual live latency, AppKit/JXA behavior, and IINA playback-state support remain unverified.
+
+Additional timing logs distinguish user-save, routing, tool execution, assistant-save, command dispatch, verification, first text and turn total. These measurements do not log conversation content. Use them to identify any remaining delay before changing TTS.

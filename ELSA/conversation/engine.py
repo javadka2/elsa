@@ -2,6 +2,7 @@ import asyncio
 import logging
 import json
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -176,10 +177,12 @@ class ConversationEngine:
 
         self.messages.append(user_message)
 
+        persistence_started = time.monotonic()
         message_id = await save_message(
             role="user",
             content=text,
         )
+        print(f"[latency] user_save_ms={(time.monotonic()-persistence_started)*1000:.0f}", flush=True)
         if message_id is not None:
             user_message["db_id"] = message_id
 
@@ -211,6 +214,7 @@ class ConversationEngine:
             # casual «آره» can never trigger an old destructive request.
             self.pending_confirmation = None
 
+        route_started = time.monotonic()
         action = await self.router.route(
             text=text,
             messages=self.messages,
@@ -219,6 +223,7 @@ class ConversationEngine:
         )
 
         action_type = action.get("type")
+        print(f"[latency] routing_ms={(time.monotonic()-route_started)*1000:.0f}", flush=True)
         print(f"[engine] route: {action_type}" + (f" -> {action.get('tool')}" if action_type == "tool" else ""), flush=True)
 
         if action_type == "navigate":
@@ -297,10 +302,12 @@ class ConversationEngine:
                 else "یه مشکلی پیش اومد و جواب خالی برگشت."
             )
 
+        persistence_started = time.monotonic()
         await self._save_assistant_message(
             response,
             source="tool" if action_type == "tool" else "assistant",
         )
+        print(f"[latency] assistant_save_ms={(time.monotonic()-persistence_started)*1000:.0f}", flush=True)
 
         return response
 
@@ -718,6 +725,7 @@ class ConversationEngine:
         arguments = self._anchor_file_action_path(tool_name, action.get("arguments", {}), getattr(self, "active_directory", None))
 
         self._emit({"type": "tool", "name": tool_name, "status": "running"})
+        tool_started = time.monotonic()
         try:
             result = await execute_tool(
                 tool_name=tool_name,
@@ -726,6 +734,7 @@ class ConversationEngine:
                 raise_errors=True,
                 structured=True,
             )
+            print(f"[latency] tool={tool_name} execution_ms={(time.monotonic()-tool_started)*1000:.0f}", flush=True)
         except asyncio.CancelledError:
             self._record_tool_activity(tool_name, arguments, "cancelled")
             self._emit({"type": "tool", "name": tool_name, "status": "cancelled"})

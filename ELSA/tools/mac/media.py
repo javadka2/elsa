@@ -142,6 +142,8 @@ def _direct(action: str, target: str, language: str, runner: Runner, catalog: li
     if auto:
         if action == "status":
             lines = [_line(s, language) for _, _, s in observed]
+            if not any(s["state"] == "playing" for _, _, s in observed):
+                lines.insert(0, msg(language, "در رابط‌های قابل خواندن، پخش فعالی تأیید نشد.", "No active playback was confirmed through readable interfaces."))
             if unknown:
                 lines.append(msg(language, "وضعیت تأیید نشد: ", "Unverified: ") + ", ".join(unknown))
             lines.append(msg(language, "این گزارش فقط اپ‌های دارای رابط پخش قابل خواندن را پوشش می‌دهد؛ پخش در مرورگر یا اپ‌های دیگر ممکن است دیده نشود.",
@@ -191,7 +193,8 @@ def _window_status(app: dict, language: str, runner: Runner) -> ToolResult:
     script = f'''tell application "System Events"
     set candidates to every application process whose bundle identifier is "{bundle}"
     if (count of candidates) is not 1 then error "App process missing or ambiguous"
-    set names to name of every window of item 1 of candidates
+    set targetProcess to item 1 of candidates
+    tell targetProcess to set names to name of every window
     set AppleScript's text item delimiters to linefeed
     return names as text
 end tell'''
