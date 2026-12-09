@@ -106,7 +106,7 @@ async def resolve_app(request: str, hint: str, apps: list[dict], llm) -> dict | 
 
 
 # ----------------------------------------------------------------------------- what the model is told
-SYSTEM_PROMPT = """You operate a Mac app for the user, one step at a time. Reply with ONE JSON object per turn.
+SYSTEM_PROMPT = """You plan one local Mac app step at a time. Reply with ONE JSON object as plain response content, never call a native model tool or browser/search function. Python executes the validated step. Preserve all constraints in the original task: search without playback means do not start playback or select a result that starts playback.
 Actions:
  {"action":"terminal_probe","app":"Terminal","probe":"homebrew|macos|architecture|disk|developer_tools|git"} read a bounded diagnostic
  {"action":"package_info","app":"Terminal","kind":"cask|formula","token":"exact token"}   read real official Homebrew metadata
