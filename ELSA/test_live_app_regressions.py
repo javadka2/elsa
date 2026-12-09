@@ -45,8 +45,9 @@ async def main():
     ):
         result = await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}])
         assert result["tool"] == "system_profile" and result["arguments"] == {"section": "os_version"}, (wording, result)
+    for wording in ("Explain how macOS works", "What is macOS?", "What is the operating system?", "What version of macOS introduced Stage Manager?"):
+        assert Router._deterministic_os_query(wording) is None, wording
     wording = "Explain how macOS works"
-    assert Router._deterministic_os_query(wording) is None
     assert await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}]) == {"type": "message"}
     for wording in ("Is Safari running?", "Studio Editor running?", "Is Studio Editor open?"):
         assert Router._deterministic_app_query(wording)["arguments"]["action"] == "status", wording
