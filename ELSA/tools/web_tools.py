@@ -57,15 +57,19 @@ def web_followup_candidate(text, previous):
     return bool(previous and re.search(FOLLOWUP_PATTERN, text, re.I) and not re.search(LOCAL_PATTERN, text, re.I))
 
 
+def explicit_urls(text):
+    return [link.rstrip(".,;!?؟)") for link in re.findall(r"https?://[^\s<>]+", text, re.I)]
+
+
 def direct_web_request(text):
     """Only explicit read-only dispatches, with no site identity guesses."""
     if re.search(LOCAL_PATTERN, text, re.I):
         return None
     if re.search(r"\b(?:play|watch|click|open|download|upload|buy|purchase|sign in|log in|send|post|delete|install)\b|پخش|کلیک|باز کن|دانلود کن|خرید|ارسال|حذف", text, re.I):
         return None
-    links = re.findall(r"https?://[^\s<>]+", text, re.I)
+    links = explicit_urls(text)
     if len(links) == 1:
-        url = links[0].rstrip(".,;!?؟)")
+        url = links[0]
         if text.strip() == url or re.search(r"\b(?:read|summarize|summarise|explain|review)\b|بخون|خلاصه|توضیح|بررسی", text, re.I):
             return {"type":"tool","tool":"web_search","arguments":{"query":text,"url":url}}
     explicit = re.fullmatch(r"(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*(.+)", text.strip(), re.I)
@@ -250,7 +254,7 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
         return _failure("invalid_request", language)
     if re.search(PRIVATE_PATTERN, query) or re.search(LOCAL_PATTERN, query, re.I):
         return _failure("private_query", language)
-    if url and url not in query:
+    if url and url not in explicit_urls(query):
         return _failure("invalid_request", language)
     _event(stage="starting", mode=mode, query=query[:180], sources=[])
     previous = None
