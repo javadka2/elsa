@@ -24,6 +24,7 @@ export function useElsaBridge({ enabled = true } = {}) {
   const [pendingConfirm, setPendingConfirm] = useState(null);
   const [activeTool, setActiveTool] = useState(null);
   const [permissionNotice, setPermissionNotice] = useState(null);
+  const [webState, setWebState] = useState(null);
   const pendingFilesRef = useRef([]);
   const toolTimerRef = useRef(null);
   const socketRef = useRef(null);
@@ -119,6 +120,9 @@ export function useElsaBridge({ enabled = true } = {}) {
         case 'permission':
           setPermissionNotice({ message: data.message, url: data.url });
           break;
+        case 'web':
+          setWebState((previous) => data.stage === 'starting' ? data : { ...previous, ...data });
+          break;
         case 'tool': {
           setActiveTool({ name: data.name, status: data.status, safety: data.safety });
           window.clearTimeout(toolTimerRef.current);
@@ -153,6 +157,7 @@ export function useElsaBridge({ enabled = true } = {}) {
         setIsSpeaking(false);
         setActiveTool(null);
         setPendingConfirm(null);
+        setWebState(null);
         settleAll(new Error(OFFLINE_MESSAGE));
         if (closed) return;
         setConnection('offline');
@@ -212,10 +217,11 @@ export function useElsaBridge({ enabled = true } = {}) {
   }, []);
   const fileAction = useCallback((action, path) => send({ type: 'file_action', action, path }), [send]);
   const openSettings = useCallback((url) => send({ type: 'open_settings', url }), [send]);
+  const openWebSource = useCallback((url) => send({ type: 'open_web_source', url }), [send]);
 
   return {
     connection, messages, stats, isProcessing, isSpeaking, audioLevel,
     pendingConfirm, activeTool, permissionNotice, sendMessage, interrupt, cancel,
-    fileAction, openSettings,
+    fileAction, openSettings, webState, openWebSource,
   };
 }
