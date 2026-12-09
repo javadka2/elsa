@@ -33,48 +33,38 @@ async def main():
         assert result["tool"] == "media_control" and result["arguments"] == {"action":action,"target":"studio editor"}, result
     for wording in ("Play Blue in Green on Studio Editor","Play jazz on Studio Editor","Play music on Studio Editor and open Notes","How can I play music on Studio Editor?"):
         assert Router._deterministic_media_command(wording) is None, wording
-    # Actual routing contract with a fake provider (no cloud request).
-    import json
-    from unittest.mock import AsyncMock
-    from conversation.prompts import build_router_prompt
-    from tools import specs
+    # Local read-only facts require no model, regardless of phrasing.
     for wording in (
         "What version of macOS am I running?",
         "Which operating system is this computer running?",
         "What macOS version is installed on this Mac?",
         "نسخه سیستم عامل مک من چیه؟",
         "OS version?",
+        "What's my macOS version?",
+        "Check the OS version on my laptop",
     ):
-        assert Router._deterministic_app_query(wording) is None, wording
-        llm = NoLLM()
-        llm.chat = AsyncMock(return_value=json.dumps({
-            "type": "tool", "intent": "execute", "confidence": 0.96,
-            "tool": "system_profile", "arguments": {"section": "os_version"},
-        }))
-        result = await Router(llm).route(wording, [{"role": "user", "content": wording}])
+        result = await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}])
         assert result["tool"] == "system_profile" and result["arguments"] == {"section": "os_version"}, (wording, result)
-        llm.chat.assert_awaited_once()
-        schema = build_router_prompt(wording)
-        assert "system_profile ->" in schema and "os_version" in schema
     wording = "Explain how macOS works"
-    assert Router._deterministic_app_query(wording) is None
+    assert Router._deterministic_os_query(wording) is None
     assert await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}]) == {"type": "message"}
     for wording in ("Is Safari running?", "Studio Editor running?", "Is Studio Editor open?"):
         assert Router._deterministic_app_query(wording)["arguments"]["action"] == "status", wording
-    for wording, app_name in (
-        ("Search for a jazz playlist in Spotify without playing it", "Spotify"),
-        ("Look for a jazz playlist in Studio Editor without playing it", "Studio Editor"),
-    ):
-        with patch.object(specs, "installed_app_names", return_value=["studio editor", "spotify"]):
-            llm = NoLLM()
-            llm.chat = AsyncMock(return_value=json.dumps({
-                "type": "tool", "intent": "execute", "confidence": 0.95,
-                "tool": "app_do", "arguments": {"app": app_name, "request": wording},
-            }))
-            result = await Router(llm).route(wording, [{"role": "user", "content": wording}])
-            assert result["tool"] == "app_do" and result["arguments"] == {"app": app_name, "request": wording}, result
-            llm.chat.assert_awaited_once()
-            assert "app_do ->" in build_router_prompt(wording)
+    for wording in ("What apps are open?", "List running applications", "چه برنامه هایی بازن؟"):
+        result = await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}])
+        assert result["tool"] == "app_action" and result["arguments"]["action"] == "list", (wording, result)
+    spotify = {"name":"Spotify","file_name":"Spotify","bundle_id":"com.spotify.client","aliases":[]}
+    with patch.object(app_catalog, "load_catalog", return_value=[app, spotify]):
+        for wording, bundle in (
+            ("Search for a jazz playlist in Spotify without playing it", "com.spotify.client"),
+            ("Find a song in Spotify and play it", "com.spotify.client"),
+            ("Look for a jazz playlist in Studio Editor Pro without playing it", "org.example.Editor"),
+            ("Play Blue in Green in Spotify", "com.spotify.client"),
+        ):
+            result = await Router(NoLLM()).route(wording, [{"role": "user", "content": wording}])
+            assert result["tool"] == "app_do" and result["arguments"] == {"app": bundle, "request": wording}, (wording, result)
+        for wording in ("How do I search in Spotify?", "Find files in Studio Editor Pro", "Search for a song in Uninstalled Player"):
+            assert Router._explicit_app_search(wording) is None, wording
     # The user-confirmed simple Spotify fast paths must stay model-free.
     for wording, tool, args in (
         ("open Spotify", "app_action", {"action": "open", "app_name": "Spotify"}),
