@@ -112,7 +112,11 @@ def classify_action(action: dict, app: dict | None) -> Decision:
         return Decision(AUTO)
     if bundle in PROTECTED_BUNDLES:
         return Decision(DENY, "this app holds passwords and secrets; ELSA never reads or operates it")
-    if kind in {"read", "read_menu", "focus", "scroll"}:
+    if kind in {"read", "read_menu"}:
+        return Decision(AUTO)
+    if kind in {"focus", "scroll"}:
+        if bundle in TERMINAL_BUNDLES:
+            return Decision(CONFIRM, "interacts with a terminal input or view")
         return Decision(AUTO)
     if kind == "script":
         verdict = classify_script(str(action.get("script", "")))
@@ -335,6 +339,10 @@ def describe_step(action: dict, app_name: str, language: str = "en") -> str:
         return f"منوی «{path}» را در {app_name} بزنم" if fa else f'choose the menu item "{path}" in {app_name}'
     if kind == "press":
         return f"دکمه‌ی «{action.get('label')}» را در {app_name} بزنم" if fa else f'press "{action.get("label")}" in {app_name}'
+    if kind == "focus":
+        return f"فیلد «{action.get('label')}» در {app_name} را فعال کنم" if fa else f"focus the field {action.get('label')} in {app_name}"
+    if kind == "scroll":
+        return f"اسکرول {action.get('direction')} در {app_name} به اندازهٔ {action.get('pages', 1)} صفحه" if fa else f"scroll {action.get('direction')} in {app_name} by {action.get('pages', 1)} page(s)"
     if kind == "type":
         text = str(action.get("text", ""))
         shown = text if len(text) <= 80 else text[:80] + "…"

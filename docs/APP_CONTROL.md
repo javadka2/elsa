@@ -42,7 +42,7 @@ Universal GUI automation (implementation; acceptance pending)
 - Press/focus require a unique canonical label (optional observed role and front-window name). Missing, duplicate, disabled and secure controls fail closed. Focus is checked after setting AXFocused.
 - Keyboard scrolling uses bounded Page Up/Down in the currently focused view, not a global wheel or arbitrary coordinates.
 - Text paste requires non-secure editable focus. Text clipboard restoration is best effort and does not preserve rich formats.
-- After UI input, read the current window without reactivation and report unavailable readback explicitly. Dispatch is not proof of task completion. Mutating exceptions stop the task rather than automatically retrying.
+- After UI input, read the current window without reactivation. Unavailable readback and mutating exceptions stop the task rather than automatically retrying. Dispatch is not proof of task completion. Keyboard input refuses a focused secure field when Accessibility identifies it.
 - Accessibility may omit controls; no claim of full application coverage or semantic success verification. Vision/coordinate actions and robust multi-app workflow acceptance remain future work.
 
 Permissions (macOS 27)

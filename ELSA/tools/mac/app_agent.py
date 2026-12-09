@@ -138,7 +138,7 @@ def _readback(app: dict, runner: Runner, dispatched: str) -> str:
         raw = runner.osascript(gui.snapshot_script(app, limit=20), timeout=15)
         return dispatched + "\nAFTER ACTION (task outcome still needs verification):\n" + format_snapshot(raw)
     except Exception:
-        return dispatched + "\nReadback unavailable; task outcome is unverified. Do not retry blindly."
+        return dispatched + "\nREADBACK UNAVAILABLE: task outcome is unverified. Do not retry blindly."
 
 
 def execute(action: dict, app: dict, runner: Runner) -> str:
@@ -322,6 +322,12 @@ async def run_app_task(
                 try:
                     observation = _trim(await asyncio.to_thread(execute, step, target, runner),
                                         5000 if step["action"] in {"read", "read_menu"} else 3000)
+                    if "\nREADBACK UNAVAILABLE:" in observation:
+                        trace.append({"step": step, "observation": observation})
+                        return ToolResult(ok=False, error="action_unverified", text=(
+                            "فرمان ارسال شد ولی نتیجه قابل بررسی نبود؛ دوباره خودکار اجرا نمی‌کنم." if fa else
+                            "Input was sent, but readback failed. I will not automatically repeat it."),
+                            data={"app": target["name"], "steps": trace})
                 except AutomationDenied:
                     name = target["name"]
                     return ToolResult(ok=False, error="automation_denied", text=(

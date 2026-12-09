@@ -194,16 +194,19 @@ def key_script(app: dict, action: dict, *, editable: bool = False, repeats: int 
     raw = script_key(action)
     if not raw.startswith(prefix):
         raise ValueError("Unexpected key builder")
-    guard = ""
-    if editable:
-        guard = '''  set focusedEl to value of attribute "AXFocusedUIElement" of targetProcess
-  set focusedRole to role of focusedEl as text
+    guard = '''  set focusedRole to ""
   set focusedSubrole to ""
   try
-    set focusedSubrole to subrole of focusedEl as text
+    set focusedEl to value of attribute "AXFocusedUIElement" of targetProcess
+    set focusedRole to role of focusedEl as text
+    try
+      set focusedSubrole to subrole of focusedEl as text
+    end try
   end try
-  if focusedRole is not in {"AXTextField", "AXTextArea", "AXComboBox"} or focusedSubrole is "AXSecureTextField" then error "No verified non-secure editable focus" number 9008
+  if focusedRole is "AXSecureTextField" or focusedSubrole is "AXSecureTextField" then error "Protected input" number 9008
 '''
+    if editable:
+        guard += '  if focusedRole is not in {"AXTextField", "AXTextArea", "AXComboBox"} then error "No verified non-secure editable focus" number 9008\n'
     return _header(app) + guard + f'''  repeat {repeats} times
     if frontmost of targetProcess is not true then error "Target app lost focus" number 9003
     {raw[len(prefix):]}

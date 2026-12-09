@@ -20,6 +20,8 @@ def main():
     assert "click chosen" not in gui.menu_script(APP, ["File"], inspect=True)
     paste = gui.key_script(APP, {"key": "v", "modifiers": ["command"]}, editable=True)
     assert "AXFocusedUIElement" in paste and "AXSecureTextField" in paste
+    assert "AXSecureTextField" in gui.key_script(APP, {"key":"return"})
+    assert ac.classify_action({"action":"scroll","direction":"down"},{"bundle_id":"com.apple.Terminal"}).level == ac.CONFIRM
     assert paste.index("frontmost of targetProcess") < paste.index('keystroke "v"')
     assert ac.validate_action({"action":"scroll","direction":"down","pages":3})[0]
     assert not ac.validate_action({"action":"scroll","direction":"down","pages":99})[0]
