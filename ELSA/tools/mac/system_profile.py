@@ -116,9 +116,14 @@ def installed_apps() -> list[str]:
 
 def system_profile(section: str = "all", language: str = "fa") -> str:
     section = (section or "all").strip().lower()
-    valid = {"all", "hardware", "software", "storage", "battery", "displays"}
+    valid = {"all", "hardware", "software", "os_version", "storage", "battery", "displays"}
     if section not in valid:
         raise ValueError(msg(language, "بخش اطلاعات سیستم معتبر نیست.", "Unknown system profile section."))
+    if section == "os_version":
+        version = _macos()
+        if not version:
+            return msg(language, "نتونستم نسخهٔ macOS رو تأیید کنم.", "I couldn't verify the macOS version.")
+        return msg(language, f"نسخهٔ سیستم‌عامل مک‌ات {version} هست.", f"You're running {version}.")
     parts: list[str] = []
     if section in {"all", "hardware"}:
         hw = _hardware()
