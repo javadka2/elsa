@@ -112,7 +112,7 @@ def classify_action(action: dict, app: dict | None) -> Decision:
         return Decision(AUTO)
     if bundle in PROTECTED_BUNDLES:
         return Decision(DENY, "this app holds passwords and secrets; ELSA never reads or operates it")
-    if kind == "read":
+    if kind in {"read", "read_menu", "focus", "scroll"}:
         return Decision(AUTO)
     if kind == "script":
         verdict = classify_script(str(action.get("script", "")))
@@ -156,23 +156,34 @@ def validate_action(action: object) -> tuple[bool, str]:
     kind = action.get("action")
     if kind in {"done", "give_up"}:
         return (isinstance(action.get("reply"), str) and bool(action["reply"].strip())), "done/give_up needs a non-empty reply"
-    if kind in {"activate", "read"}:
+    if kind == "activate":
         return True, ""
+    if kind == "read":
+        offset = action.get("offset", 0)
+        return (type(offset) is int and 0 <= offset <= 300), "read offset must be an integer from 0 to 300"
+    if kind == "scroll":
+        pages = action.get("pages", 1)
+        return (action.get("direction") in ("up", "down") and type(pages) is int and 1 <= pages <= 3), "scroll needs up/down and 1-3 pages"
     if kind == "script":
         script = action.get("script")
         return (isinstance(script, str) and 0 < len(script) <= 4000), "script must be a string up to 4000 characters"
-    if kind == "menu":
+    if kind in {"menu", "read_menu"}:
         path = action.get("path")
-        ok = isinstance(path, list) and 1 <= len(path) <= 6 and all(isinstance(p, str) and 0 < len(p) <= 80 for p in path)
+        ok = isinstance(path, list) and (1 if kind == "read_menu" else 2) <= len(path) <= 6 and all(isinstance(p, str) and 0 < len(p) <= 80 for p in path)
         return ok, "menu needs a path list like [\"File\", \"Export…\"]"
-    if kind == "press":
+    if kind in {"press", "focus"}:
         label = action.get("label")
-        return (isinstance(label, str) and 0 < len(label) <= 120), "press needs a label"
+        ok = isinstance(label, str) and 0 < len(label.strip()) <= 120
+        ok = ok and all(isinstance(action.get(k, ""), str) and len(action.get(k, "")) <= 120 for k in ("role", "window"))
+        return ok, "press/focus needs a label and optional observed role/window"
     if kind == "type":
         return (isinstance(action.get("text"), str) and bool(action["text"])), "type needs text"
     if kind == "key":
-        key, _ = normalize_key(action)
-        return (bool(key) and (key in KEY_CODES or len(key) == 1)), f"unknown key '{key}'"
+        mods = action.get("modifiers", [])
+        if not isinstance(mods, list) or not all(isinstance(m, str) for m in mods):
+            return False, "modifiers must be a list of strings"
+        key, normalized = normalize_key(action)
+        return (bool(key) and (key in KEY_CODES or len(key) == 1) and all(m in _MODIFIERS for m in normalized)), "invalid key or modifier"
     if kind == "open_url":
         url = action.get("url")
         return (isinstance(url, str) and re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", url) is not None and len(url) <= 600), "open_url needs a full URL"

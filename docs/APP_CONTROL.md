@@ -35,6 +35,16 @@ Media discovery (implementation; real Mac acceptance pending)
 - Named titles and multi-action media tasks retain the full request in app_do.
 - The app inventory supplied by the user is a test/reference corpus only, not a runtime dependency.
 
+Universal GUI automation (implementation; acceptance pending)
+
+- UI calls bind to one live process by bundle identifier, check foreground state before input, and never retry a mutation using another process name.
+- Read window names, exposed top-level menus, focus role, labels, AX roles, enabled flags and bounded values. Read additional controls with an offset; inspect menu items separately when exposed.
+- Press/focus require a unique canonical label (optional observed role and front-window name). Missing, duplicate, disabled and secure controls fail closed. Focus is checked after setting AXFocused.
+- Keyboard scrolling uses bounded Page Up/Down in the currently focused view, not a global wheel or arbitrary coordinates.
+- Text paste requires non-secure editable focus. Text clipboard restoration is best effort and does not preserve rich formats.
+- After UI input, read the current window without reactivation and report unavailable readback explicitly. Dispatch is not proof of task completion. Mutating exceptions stop the task rather than automatically retrying.
+- Accessibility may omit controls; no claim of full application coverage or semantic success verification. Vision/coordinate actions and robust multi-app workflow acceptance remain future work.
+
 Permissions (macOS 27)
 - Accessibility and Screen Recording: Terminal (System Settings > Privacy & Security).
 - Automation: macOS asks once per app. To answer all questions now:

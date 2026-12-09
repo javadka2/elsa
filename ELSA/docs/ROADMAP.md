@@ -40,6 +40,7 @@ Implementation progress:
 - [x] Dynamic installed-app catalog (existing).
 - [x] Live running / foreground / visible process-state detection, kept separate from installed state.
 - [x] Dynamic media capability discovery and verified direct playback controls implemented; live acceptance pending.
+- [x] Bundle-bound GUI inspection, unique controls, menu inspection, focus, bounded keyboard scrolling and post-action readback implemented; live acceptance pending.
 - [ ] Verify UI-only media and browser playback via the universal agent; strengthen evidence validation.
 - [ ] App-specific capabilities through documented, permission-aware interfaces.
 

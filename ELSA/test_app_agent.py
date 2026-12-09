@@ -42,16 +42,22 @@ class FakeRunner(Runner):
         self.scripts, self.shells, self.urls = [], [], []
         self.results = list(osascript_results or [])
         self.fail_with = None
+        self.clipboard = "OLD CLIPBOARD"
 
     def osascript(self, script, timeout=25):
         self.scripts.append(script)
         if self.fail_with:
             raise self.fail_with
+        if "return true\nend tell" in script:
+            return "true"
         return self.results.pop(0) if self.results else ""
 
     def shell(self, args, timeout=10, stdin=None):
         self.shells.append((args[0].split("/")[-1], stdin))
-        return "OLD CLIPBOARD" if args[0].endswith("pbpaste") else ""
+        if args[0].endswith("pbpaste"):
+            return self.clipboard
+        self.clipboard = stdin
+        return ""
 
     def open_url(self, url):
         self.urls.append(url)
@@ -171,7 +177,7 @@ def test_macos_automation_refusal_is_explained():
 def test_typing_uses_the_clipboard_and_puts_it_back():
     result, _, runner = run("write in Notes", [{"action": "type", "text": "سلام دنیا"}, {"action": "done", "reply": "typed"}], app="Notes")
     names = [name for name, _ in runner.shells]
-    assert names == ["pbpaste", "pbcopy", "pbcopy"] and runner.shells[1][1] == "سلام دنیا" and runner.shells[2][1] == "OLD CLIPBOARD"
+    assert names == ["pbpaste", "pbcopy", "pbpaste", "pbcopy"] and runner.shells[1][1] == "سلام دنیا" and runner.shells[3][1] == "OLD CLIPBOARD"
     assert any('keystroke "v" using command down' in script for script in runner.scripts)
 
 
