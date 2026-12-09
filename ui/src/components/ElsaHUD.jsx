@@ -3,6 +3,7 @@ import OrbScene from './OrbScene.jsx';
 import SystemMonitor from './SystemMonitor.jsx';
 import ChatPanel from './ChatPanel.jsx';
 import DockComets from './DockComets.jsx';
+import WebIntelligence from './WebIntelligence.jsx';
 import './elsa-hud.css';
 
 const INITIAL_STATS = {
@@ -32,6 +33,8 @@ export default function ElsaHUD({
   permissionNotice = null,
   onFileAction,
   onOpenSettings,
+  webState = null,
+  onOpenWebSource,
   speechLanguage = 'fa-IR',
 }) {
   const [mode, setMode] = useState('idle');
@@ -117,6 +120,8 @@ export default function ElsaHUD({
         <div className="frame-top-accent frame-top-accent-right" />
       </div>
 
+      <WebIntelligence state={webState} connection={connection} isProcessing={isProcessing}
+        onSend={onSendMessage} onCancel={onCancel} onOpenSource={onOpenWebSource} />
       <section className="main-hud-panel" ref={dockRef}>
         <div className="dock-tab dock-tab-top" />
         <div className="dock-tab dock-tab-bottom" />
