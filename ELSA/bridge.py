@@ -120,6 +120,7 @@ class Bridge:
         self.shutdown_requested = False
         self.models: list[dict] = []
         self.allowed_paths: set[str] = set()
+        self.allowed_web_urls: set[str] = set()
         self.pending_files: list[dict] = []
         self._current: asyncio.Task | None = None
         self._brief_date = ""
@@ -140,6 +141,22 @@ class Bridge:
             if len(self.allowed_paths) > 1000:
                 self.allowed_paths = set(list(self.allowed_paths)[-500:])
             return
+        if event.get("type") == "web":
+            if event.get("stage") == "starting":
+                self.allowed_web_urls.clear()
+            from urllib.parse import urlsplit
+            for source in event.get("sources", [])[:8]:
+                if not isinstance(source, dict):
+                    continue
+                url = source.get("url")
+                if not isinstance(url, str) or len(url) > 2048:
+                    continue
+                try:
+                    parsed = urlsplit(url)
+                    if parsed.scheme in {"http", "https"} and parsed.hostname and parsed.username is None and parsed.password is None:
+                        self.allowed_web_urls.add(url)
+                except ValueError:
+                    pass
         try:
             task = asyncio.get_running_loop().create_task(self.broadcast(event))
         except RuntimeError:
@@ -197,6 +214,12 @@ class Bridge:
                         )
                 except OSError:
                     pass
+        elif kind == "open_web_source":
+            # User-initiated only, exact source URL from current retrieval.
+            # Never launch a model-generated command or scheme.
+            url = data.get("url")
+            if isinstance(url, str) and url in self.allowed_web_urls:
+                await asyncio.to_thread(run_open, [url])
         elif kind == "open_settings":
             url = str(data.get("url", ""))
             if url.startswith("x-apple.systempreferences:com.apple.preference.security"):
