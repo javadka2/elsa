@@ -110,6 +110,29 @@ async def main():
             assert payload["messages"][-1]["content"]==task
             assert estimate_input(messages)+payload["max_completion_tokens"] <= 8000
             assert payload["max_completion_tokens"] <= 768
+    # Exercise the actual router assembly through a mock HTTP transport,
+    # including current wording, long previous turns and execution history.
+    from conversation.router import Router
+    routed = []
+    def route_handler(req):
+        payload=json.loads(req.content)
+        routed.append(payload)
+        return httpx.Response(200,json={"choices":[{"message":{"content":json.dumps({
+            "type":"tool","intent":"execute","confidence":.97,"tool":"app_do",
+            "arguments":{"request":"Find a jazz playlist in Studio Editor","app":"Studio Editor"}
+        })}}]})
+    router_provider=GroqProvider(api_key="offline-test",transport=httpx.MockTransport(route_handler))
+    task="Find a jazz playlist in Studio Editor"
+    history=[{"role":"user","content":"old context "*2000},
+             {"role":"assistant","content":"prior answer"},
+             {"role":"user","content":task}]
+    with patch("tools.specs.installed_app_names",return_value=["studio editor"]):
+        result=await Router(router_provider).route(task,history)
+    assert result["tool"]=="app_do" and result["arguments"]["request"]==task, result
+    assert len(routed)==1
+    assert routed[0]["messages"][-1]["content"]==task
+    assert routed[0]["max_completion_tokens"]<=768
+    await router_provider.close()
     await provider.close()
     print("Rate budget regression checks passed.")
 

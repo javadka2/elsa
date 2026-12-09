@@ -239,6 +239,28 @@ class GroqProvider:
         # effort level rather than guessing the role from an identical model ID.
         return "medium"
 
+    def _fit_budget(self, model, messages, purpose):
+        output = self._max_completion_tokens(model)
+        if purpose == "router":
+            output = min(output, 768)
+        if purpose == "chat":
+            output = GROQ_CHAT_MAX_COMPLETION_TOKENS
+        elif purpose == "expert":
+            output = GROQ_EXPERT_MAX_COMPLETION_TOKENS
+        if purpose == "app_agent":
+            output = min(output, GROQ_APP_MAX_COMPLETION_TOKENS)
+        elif purpose == "summary":
+            output = min(output, GROQ_SUMMARY_MAX_COMPLETION_TOKENS)
+        budget = self._rate_budget().budgets[model]
+        limit = budget.limit or GROQ_INITIAL_REQUEST_BUDGET
+        fit_limit = min(limit, budget.fit_ceiling or limit)
+        fitted, cap = fit_request(messages, output, fit_limit, purpose)
+        estimated = estimate_input(fitted)
+        if estimated and estimated + cap > fit_limit:
+            print(f"[groq-budget] local estimate rejected model={model} purpose={purpose} input_estimate={estimated} output_cap={cap} ceiling={fit_limit}", flush=True)
+            raise GroqRequestBudgetError(limit, local_estimate=True)
+        return fitted, cap
+
     def _payload(
         self,
         model: str,
@@ -259,24 +281,7 @@ class GroqProvider:
             "temperature": min(2.0, max(0.0000001, float(temperature))),
             "max_completion_tokens": self._max_completion_tokens(model),
         }
-        if purpose == "router":
-            payload["max_completion_tokens"] = min(payload["max_completion_tokens"], 768)
-        if purpose == "chat":
-            payload["max_completion_tokens"] = GROQ_CHAT_MAX_COMPLETION_TOKENS
-        elif purpose == "expert":
-            payload["max_completion_tokens"] = GROQ_EXPERT_MAX_COMPLETION_TOKENS
-        if purpose == "app_agent":
-            payload["max_completion_tokens"] = min(payload["max_completion_tokens"], GROQ_APP_MAX_COMPLETION_TOKENS)
-        elif purpose == "summary":
-            payload["max_completion_tokens"] = min(payload["max_completion_tokens"], GROQ_SUMMARY_MAX_COMPLETION_TOKENS)
-        budget = self._rate_budget().budgets[model]
-        limit = budget.limit or GROQ_INITIAL_REQUEST_BUDGET
-        fit_limit = min(limit, budget.fit_ceiling or limit)
-        fitted, cap = fit_request(messages, payload["max_completion_tokens"], fit_limit, purpose)
-        estimated = estimate_input(fitted)
-        if estimated and estimated + cap > fit_limit:
-            print(f"[groq-budget] local estimate rejected model={model} purpose={purpose} input_estimate={estimated} output_cap={cap} ceiling={fit_limit}", flush=True)
-            raise GroqRequestBudgetError(limit, local_estimate=True)
+        fitted, cap = self._fit_budget(model, messages, purpose)
         payload["messages"] = self._normalize_messages(fitted, allow_image_upload=self.allow_image_upload)
         payload["max_completion_tokens"] = cap
         effort = self._reasoning_effort(model)
@@ -611,9 +616,10 @@ class GroqProvider:
             rate_retry = False
             try:
                 started = time.monotonic()
-                async with budget.slot(model, messages, background=background,
+                fitted, output_cap = self._fit_budget(model, messages, purpose)
+                async with budget.slot(model, fitted, background=background,
                                        max_wait=max(0.0, self.AUTO_RETRY_MAX_WAIT_SECONDS - wait_spent),
-                                       estimated_output=GROQ_APP_MAX_COMPLETION_TOKENS if purpose == "app_agent" else 512):
+                                       estimated_output=output_cap):
                     wait_spent += time.monotonic() - started
                     try:
                         return await self._chat_once(model, messages, purpose=purpose, **kwargs)
@@ -655,7 +661,9 @@ class GroqProvider:
             rate_retry = False
             try:
                 started = time.monotonic()
-                async with budget.slot(model, messages, max_wait=max(0.0, self.AUTO_RETRY_MAX_WAIT_SECONDS - wait_spent)):
+                fitted, output_cap = self._fit_budget(model, messages, purpose)
+                async with budget.slot(model, fitted, max_wait=max(0.0, self.AUTO_RETRY_MAX_WAIT_SECONDS - wait_spent),
+                                       estimated_output=output_cap):
                     wait_spent += time.monotonic() - started
                     try:
                         async for chunk in self._chat_stream_once(model, messages, purpose=purpose, **kwargs):

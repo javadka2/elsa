@@ -156,8 +156,9 @@ class RateBudget:
 
 def fit_request(messages, output, limit, purpose):
     """Fit estimated input + reserved output below the learned request ceiling.
-    Only normal chat may drop older turns; never discard the active task,
-    system rules, planner evidence, router arguments or images.
+    Chat may drop old complete turns; the router may discard optional older
+    user-turn context if necessary. Never discard the active task, core rules,
+    verified directory/tool state, planner evidence, or images.
     Estimates are not exact token counts.
     """
     fitted = list(messages)
@@ -177,5 +178,12 @@ def fit_request(messages, output, limit, purpose):
                 fitted = [m for i,m in enumerate(fitted) if i not in (first,second)]
             else:
                 break
+    if purpose == "router" and estimate_input(fitted) + min(output, 512) > budget:
+        # The router explicitly distinguishes this optional historical note
+        # from current user input, verified state and instruction messages.
+        # If context is still too large, fail honestly rather than omit rules.
+        fitted = [m for m in fitted if not (
+            m.get("role") == "system" and str(m.get("content", "")).startswith(
+                "Earlier user turns for conversational context only;"))]
     available = budget - estimate_input(fitted)
     return fitted, max(256, min(output, available))
