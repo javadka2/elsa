@@ -60,6 +60,7 @@ def estimate_input(messages: list[dict]) -> int:
 @dataclass
 class Budget:
     limit: int | None = None
+    fit_ceiling: int | None = None  # conservative ceiling learned after size rejection
     remaining: int | None = None
     reset: float = 0.0
     requests: int | None = None

@@ -72,7 +72,7 @@ def _read(app: dict, profile: dict, runner: Runner) -> dict:
 
 
 def _profile(app: dict, runner: Runner) -> dict:
-    if not app.get("path"):
+    if not app.get("path") or not (app.get("scriptable") or app.get("sdef")):
         return {}
     try:
         # Prefer the declared dictionary when readable; fall back to sdef.
@@ -193,7 +193,9 @@ async def media_control(action: str, target: str = "auto", language: str = "fa")
         return ToolResult(ok=False, error="invalid", text=msg(language, "عملیات مدیا معتبر نیست.", "Unknown media action."))
     runner = Runner()
     try:
-        catalog = await asyncio.to_thread(app_catalog.load_catalog, rescan=True)
+        catalog = await asyncio.to_thread(app_catalog.load_catalog, max_age_hours=1/60)
+        if target.casefold() != "auto" and not app_catalog.exact_identity(target, catalog):
+            catalog = await asyncio.to_thread(app_catalog.load_catalog, rescan=True)
         processes = await asyncio.to_thread(apps.running_processes)
         result = await asyncio.to_thread(_direct, action, target, language, runner, catalog, processes)
     except Exception:

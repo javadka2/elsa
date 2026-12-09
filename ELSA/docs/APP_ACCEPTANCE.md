@@ -64,3 +64,6 @@ limitations; no regression to Voice, Deep Search, VPN or chat; measured token
 usage and rate-limit behavior acceptable. No benchmark is rerun merely because
 an implementation was committed. Rename to ALEXA and Web Search remain separate
 work; no offline chat model is introduced.
+
+## Live feedback follow-up
+The user confirmed 18/18 offline checks before the live HUD run. Live tests exposed incorrect app activation, bundle naming, media status routing, oversized TPM requests and missing message copy. A generic routing/identity/sizing patch and copy controls were implemented; revised offline and live checks remain pending. Voice changes remove a redundant preflight and record Fish first-audio latency; playback speed was not altered. Next live cases should vary app names and phrasing instead of repeating only the original cases.

@@ -35,3 +35,6 @@ GROQ_SUMMARY_MAX_COMPLETION_TOKENS=768
 Acceptance pending: offline test_rate_budget.py in run_tests.py; real sequential
 chat and app tasks, actual measured usage, throttle/reset timing, background
 summary behavior, and no repeated OS actions on provider failure.
+
+## Live HUD follow-up
+The reported 8856-token request exceeded the 8000 TPM allowance, not the conversation context window. Chat completion defaults to 2048, expert to 3072; role-specific sizing applies even if both use the same model. Fit estimated input plus reserved output to the learned limit, with a configurable initial request budget (GROQ_INITIAL_REQUEST_BUDGET=8000). On an explicit oversized TPM rejection, shrink once, preserving system rules and active task. Old chat turns may be omitted from the cloud payload; stored history is not deleted. Background Groq summaries are opt-in (GROQ_BACKGROUND_SUMMARY=true). Token estimates and latency improvements require real validation.

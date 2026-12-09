@@ -79,6 +79,23 @@ async def main():
     assert estimate_input(fitted)+cap <= 8000
     assert isinstance(GroqProvider._error_from_response(413,
         '{"error":{"message":"Request too large on tokens per minute (TPM): Limit 8000, Requested 8856"}}'),GroqRequestBudgetError)
+    # A rejected oversized request is retried once with a smaller payload,
+    # even if the limit was already known. No previous task is re-executed.
+    import json
+    requests = []
+    def too_large_once(request):
+        requests.append(json.loads(request.content))
+        if len(requests) == 1:
+            return httpx.Response(413, json={"error":{"message":"Request too large on tokens per minute (TPM): Limit 8000, Requested 8856"}})
+        return httpx.Response(200, json={"choices":[{"message":{"content":"ok"}}]})
+    p = GroqProvider(api_key="offline-test", transport=httpx.MockTransport(too_large_once))
+    p._rate_budget().budgets[CHAT_MODEL].limit = 8000
+    long_context = [{"role":"system","content":"r"*10000},{"role":"user","content":"current task"}]
+    assert await p.chat(CHAT_MODEL,long_context,purpose="chat") == "ok"
+    assert len(requests)==2
+    assert requests[1]["max_completion_tokens"] < requests[0]["max_completion_tokens"]
+    assert requests[1]["messages"][-1]["content"] == "current task"
+    await p.close()
     print("Rate budget regression checks passed.")
 
 if __name__ == "__main__":

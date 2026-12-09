@@ -186,9 +186,11 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
 
     if action not in {"open", "activate", "hide", "quit"}:
         raise ValueError(msg(language, "عملیات برنامه معتبر نیست.", "Unknown app action."))
-    catalog = app_catalog.load_catalog(rescan=True)
-    entry = (app_catalog.resolve_launch_target(app_name, catalog) if action in {"open", "activate"}
-             else workflow.exact_app(app_name, catalog))
+    resolve = app_catalog.resolve_launch_target if action in {"open", "activate"} else workflow.exact_app
+    catalog = app_catalog.load_catalog(max_age_hours=1/60)
+    entry = resolve(app_name, catalog)
+    if entry is None:
+        entry = resolve(app_name, app_catalog.load_catalog(rescan=True))
     if not entry or not entry.get("bundle_id"):
         return ToolResult(ok=False, error="app_not_found",
                           text=msg(language, "برنامه با این نام دقیق پیدا نشد؛ اسم دقیقش رو بگو.", "No unique app with that exact name was found."))

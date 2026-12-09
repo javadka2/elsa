@@ -259,15 +259,20 @@ class GroqProvider:
             "max_completion_tokens": self._max_completion_tokens(model),
         }
         if purpose == "chat":
-            payload["max_completion_tokens"] = min(GROQ_CHAT_MAX_COMPLETION_TOKENS, 2048)
+            payload["max_completion_tokens"] = GROQ_CHAT_MAX_COMPLETION_TOKENS
         elif purpose == "expert":
             payload["max_completion_tokens"] = GROQ_EXPERT_MAX_COMPLETION_TOKENS
         if purpose == "app_agent":
             payload["max_completion_tokens"] = min(payload["max_completion_tokens"], GROQ_APP_MAX_COMPLETION_TOKENS)
         elif purpose == "summary":
             payload["max_completion_tokens"] = min(payload["max_completion_tokens"], GROQ_SUMMARY_MAX_COMPLETION_TOKENS)
-        limit = self._rate_budget().budgets[model].limit or GROQ_INITIAL_REQUEST_BUDGET
-        fitted, cap = fit_request(messages, payload["max_completion_tokens"], limit, purpose)
+        budget = self._rate_budget().budgets[model]
+        limit = budget.limit or GROQ_INITIAL_REQUEST_BUDGET
+        fit_limit = min(limit, budget.fit_ceiling or limit)
+        fitted, cap = fit_request(messages, payload["max_completion_tokens"], fit_limit, purpose)
+        estimated = estimate_input(fitted)
+        if estimated and estimated + cap > fit_limit:
+            raise GroqRequestBudgetError(limit)
         payload["messages"] = self._normalize_messages(fitted, allow_image_upload=self.allow_image_upload)
         payload["max_completion_tokens"] = cap
         effort = self._reasoning_effort(model)
@@ -617,6 +622,7 @@ class GroqProvider:
                 if resized or background:
                     raise
                 budget.budgets[model].limit = error.limit
+                budget.budgets[model].fit_ceiling = max(512, int(error.limit * .7))
                 resized = True
                 continue
             except GroqError as error:
@@ -661,6 +667,7 @@ class GroqProvider:
                 if resized or yielded:
                     raise
                 budget.budgets[model].limit = error.limit
+                budget.budgets[model].fit_ceiling = max(512, int(error.limit * .7))
                 resized = True
                 continue
             except GroqError as error:
