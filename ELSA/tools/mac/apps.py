@@ -217,8 +217,8 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
         except Exception:
             return ToolResult(ok=False,error="state_unavailable",text=msg(
                 language,
-                "نتونستم وضعیت برنامه‌های در حال اجرا رو از macOS بخونم. اجازه‌ی Automation برای System Events رو در تنظیمات حریم خصوصی مک بررسی کن.",
-                "I couldn't read running-app state from macOS. Check the Automation permission for System Events in macOS Privacy & Security.",
+                "نتونستم وضعیت برنامه‌های در حال اجرا رو از macOS بخونم.",
+                "I couldn't read the current running-app state from macOS.",
             ))
 
         if action == "foreground":
