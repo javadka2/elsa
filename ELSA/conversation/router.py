@@ -158,12 +158,15 @@ class Router:
         active_directory: str | None = None,
     ) -> dict:
         normalized = routing_text(text).strip().casefold()
-        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate
+        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate, direct_web_request
         recent_web = bool(tool_activity and tool_activity[-1].get("tool") == "web_search"
                           and tool_activity[-1].get("status") == "completed")
         # A clearly explicit public web request must not be interpreted as a
         # filesystem query or an installed-app launch. Semantic routing still
         # distinguishes questions, site search and browser interaction.
+        direct_web = direct_web_request(text)
+        if direct_web is not None:
+            return direct_web
         if explicit_web_candidate(text) or web_followup_candidate(text, recent_web):
             return await self._route_tool(messages, tool_activity=tool_activity or [],
                                           active_directory=active_directory)
@@ -262,6 +265,12 @@ class Router:
                 messages, tool_activity=tool_activity or [],
                 active_directory=active_directory,
             )
+
+        # A fresh public-information request without filesystem objects must
+        # not be stolen by the local file parser (e.g. latest films on a site).
+        if web_candidate(text) and not re.search(r"\b(?:file|files|folder|folders|directory|directories|desktop|downloads|documents)\b|فایل|پوشه|فولدر|دسکتاپ", text, re.I):
+            return await self._route_tool(messages, tool_activity=tool_activity or [],
+                                          active_directory=active_directory)
 
         # Well-formed natural-language file queries are parsed locally before
         # the semantic router. This avoids Groq for ordinary list/count/filter
@@ -1013,7 +1022,7 @@ class Router:
         active_directory: str | None = None,
     ) -> dict:
         now = datetime.now().astimezone()
-        from tools.web_tools import web_followup_candidate
+        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate
         current = next((str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"), "")
         recent_web = bool(tool_activity and tool_activity[-1].get("tool") == "web_search"
                           and tool_activity[-1].get("status") == "completed")
@@ -1023,7 +1032,7 @@ class Router:
             {
                 "role": "system",
                 "content": build_router_prompt(
-                    routing_text(current), web_followup=is_web_followup
+                    current if web_candidate(current) or explicit_web_candidate(current) or is_web_followup else routing_text(current), web_followup=is_web_followup
                 ),
             },
             {
