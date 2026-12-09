@@ -206,7 +206,7 @@ async def run_app_task(
     if llm is None:
         from llm.runtime import get_llm
         llm = get_llm()
-    apps = apps if apps is not None else app_catalog.load_catalog()
+    apps = apps if apps is not None else await asyncio.to_thread(app_catalog.load_catalog, rescan=True)
     fa = language == "fa"
 
     approved: dict | None = None
@@ -261,8 +261,13 @@ async def run_app_task(
                 target = switched
 
             if step["action"] in {"done", "give_up"}:
-                return ToolResult(text=step["reply"].strip(), data={"app": target["name"], "steps": trace})
+                finished = step["action"] == "done"
+                return ToolResult(ok=finished, error=None if finished else "give_up",
+                                  text=step["reply"].strip(), data={"app": target["name"], "steps": trace, "status": step["action"]})
 
+            if target is not current:
+                current = target
+                messages.append({"role": "user", "content": "Current target changed. Discovered capabilities:\n" + _profile(current, runner)})
             decision = classify_action(step, target)
             if decision.level == DENY:
                 observation = f"REFUSED: {decision.reason}. Find another way or give_up."
@@ -293,7 +298,7 @@ async def run_app_task(
                          {"role": "user", "content": f"Observation: {observation}"}]
 
         last = trace[-1]["observation"] if trace else ""
-        return ToolResult(text=(
+        return ToolResult(ok=False, error="max_steps", text=(
             f"به سقف {max_steps} قدم رسیدم و کار تموم نشد. آخرین نتیجه: {last}" if fa else
             f"I reached the limit of {max_steps} steps without finishing. Last result: {last}"),
             data={"app": current["name"], "steps": trace})

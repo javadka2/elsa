@@ -25,6 +25,16 @@ Runtime state
 - `app_action(action="list")` lists visible GUI apps and marks the foreground app. Hidden apps can still be running and are reported by `status`.
 - Runtime facts come from System Events at request time, not from the 24-hour installed-app cache or conversation history.
 
+Media discovery (implementation; real Mac acceptance pending)
+
+- Simple playback commands use the same live catalog and process snapshot for every app.
+- A generic scripting-dictionary parser discovers declared application-level playback commands and properties. Commands requiring a document or another parameter go to the generic planner instead.
+- No silent substitution of Music or Spotify for a different app. An explicit UI-only target goes to app_do, not another player.
+- Automatic selection requires a single observed playing target and no known unresolved media candidate. Automatic status is scoped to readable scripting interfaces; it is not system-wide Now Playing.
+- Direct mutations read back playback state or changed track metadata; an uncertain result is not retried. The generic agent still needs stronger observation verification.
+- Named titles and multi-action media tasks retain the full request in app_do.
+- The app inventory supplied by the user is a test/reference corpus only, not a runtime dependency.
+
 Permissions (macOS 27)
 - Accessibility and Screen Recording: Terminal (System Settings > Privacy & Security).
 - Automation: macOS asks once per app. To answer all questions now:

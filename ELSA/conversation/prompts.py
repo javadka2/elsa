@@ -154,7 +154,7 @@ audio_control -> {"action":"get|set|mute|unmute","value":50}
 display_control -> {"action":"sleep|brightness_get|brightness_set","value":50}
 clipboard_action -> {"action":"get|set|clear","text":"متن در صورت set"}
 take_screenshot -> {"mode":"screen|interactive|window","path":"مسیر اختیاری"}
-media_control -> {"action":"play_pause|play|pause|next|previous|status","target":"auto|music|spotify"}
+media_control -> {"action":"play_pause|play|pause|next|previous|status","target":"auto یا نام/شناسه واقعی برنامه"}
 system_info -> {"category":"all|battery|disk|memory|cpu|network"}
 power_control -> {"action":"lock|sleep|shutdown|restart","confirm":false}
 
@@ -199,6 +199,7 @@ daily_brief -> {}
 - برای پروژه‌های کدنویسی -> find_projects.
 - برای «داخل این پوشه چی هست»، «فایل‌های درونش» یا «روی Desktop چه فایل و فولدرهایی دارم» -> list_directory. این ابزار فقط فرزندان مستقیم پوشه را نشان می‌دهد و هم فایل‌ها و هم فولدرها را برمی‌گرداند.
 - برای «چندتا عکس/فایل داخل این پوشه هست؟» -> count_directory_items با kind مناسب؛ شمارش باید بر اساس نوع واقعی فایل و پسوندهای مجاز باشد، نه ظاهر نام یا متن فهرست.
+- برای وضعیت پخش یا play/pause/next/previous ساده از media_control با نام واقعی اپ یا auto استفاده کن. auto فقط پخش قابل مشاهده را بررسی می‌کند؛ اگر مقصد نامشخص است سؤال کن. برای پخش آهنگ، فیلم یا اپیزود مشخص، جستجو، انتخاب پلی‌لیست یا کار ترکیبی حتماً app_do با درخواست کامل کاربر را انتخاب کن؛ عنوان را حذف نکن و هرگز اپ مقصد را عوض نکن.
 - «چه برنامه‌هایی باز هستند؟» -> app_action با action=list. «آیا برنامه X باز است؟» -> app_action با action=status و app_name=X. فهرست برنامه‌های نصب‌شده با برنامه‌های درحال اجرا فرق دارد.
 - درخواست تحلیل یک پروژه -> analyze_project با دقیق‌ترین مسیر مقصد، نه list_directory روی پوشه والد. اگر مقصد وجود ندارد، خطای همان مسیر را گزارش کن و پوشه والد را جانشین نکن.
 - «اطلاعات/مشخصات سیستم، مک یا کامپیوتر من» -> system_profile (وضعیت لحظه‌ای باتری/رم/cpu همچنان system_info). «چه برنامه‌هایی نصبه» -> list_installed_apps.

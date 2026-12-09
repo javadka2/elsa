@@ -39,13 +39,14 @@ Only after Deep Search v4 is complete. Its acceptance gate remains open while th
 Implementation progress:
 - [x] Dynamic installed-app catalog (existing).
 - [x] Live running / foreground / visible process-state detection, kept separate from installed state.
-- [ ] Verified per-app media state and controls (start with IINA and Spotify).
+- [x] Dynamic media capability discovery and verified direct playback controls implemented; live acceptance pending.
+- [ ] Verify UI-only media and browser playback via the universal agent; strengthen evidence validation.
 - [ ] App-specific capabilities through documented, permission-aware interfaces.
 
 - Reliably identify running apps and distinguish running, foreground, and installed apps.
 - Read real per-app media state: playing/paused, current track/title, artist, and playback source when the app exposes it.
 - Support app-specific actions through documented macOS interfaces and permission-aware automation.
-- Start with IINA and Spotify, then evaluate other apps such as Finder, Safari, Notes, Calendar, and App Store.
+- Use the actual installed-app inventory as acceptance coverage (including IINA, Spotify, Music, QuickTime, Podcasts, TV and Chrome), not an app whitelist. Extend the same agent to Finder, Notes, Pages, Terminal and App Store.
 - Separate generic app discovery from app-specific capabilities; never claim an action succeeded without verifying the result.
 - Use Accessibility, AppleScript, Shortcuts, or supported APIs only where appropriate and permissioned.
 

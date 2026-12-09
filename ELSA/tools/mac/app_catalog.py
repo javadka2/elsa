@@ -171,7 +171,7 @@ def find_app(query: str, apps: list[dict] | None = None) -> dict | None:
         if len(exact) == 1:
             return exact[0]
         if len(exact) > 1:
-            return exact[0]
+            return None
     starts = [a for a in apps if _FOLDED(a["name"]).startswith(wanted) or _FOLDED(a["file_name"]).startswith(wanted)]
     if len(starts) == 1:
         return starts[0]

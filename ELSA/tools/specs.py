@@ -208,7 +208,7 @@ SPECS: list[ToolSpec] = [
         'media_control', 'mac', 'system',
         'کنترل موسیقی/مدیا',
         'Media control',
-        '{"action":"play_pause|play|pause|next|previous|status","target":"auto|music|spotify"}',
+        '{"action":"play_pause|play|pause|next|previous|status","target":"auto یا نام/شناسه واقعی برنامه"}',
     ),
     ToolSpec(
         'system_info', 'mac', 'read',
