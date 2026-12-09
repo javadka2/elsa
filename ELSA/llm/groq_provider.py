@@ -412,6 +412,8 @@ class GroqProvider:
 
         try:
             data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError("Completion response must be an object")
             budget.usage(model, purpose, response.status_code, data.get("usage"))
             choices = data.get("choices") or []
             message = choices[0].get("message") if choices else None
@@ -453,33 +455,38 @@ class GroqProvider:
                 produced = False
                 finish_reason = None
                 usage = None
-                async for line in response.aiter_lines():
-                    if not line or not line.startswith("data:"):
-                        continue
-                    data_text = line[5:].strip()
-                    if data_text == "[DONE]":
-                        break
-                    try:
-                        data = json.loads(data_text)
-                    except json.JSONDecodeError as error:
-                        raise GroqAPIError("Groq returned an invalid streaming event.") from error
-                    if isinstance(data, dict) and data.get("error"):
-                        # Groq can fail AFTER sending 200 OK: the error arrives as an event.
-                        raise self._stream_error(data["error"])
-                    if isinstance(data, dict):
-                        reported = data.get("usage") or (data.get("x_groq") or {}).get("usage")
-                        if isinstance(reported, dict):
-                            usage = reported
-                    choices = data.get("choices") or []
-                    if not choices:
-                        continue
-                    finish_reason = choices[0].get("finish_reason") or finish_reason
-                    delta = choices[0].get("delta") or {}
-                    chunk = delta.get("content")
-                    if chunk:
-                        produced = True
-                        yield str(chunk)
-                budget.usage(model, purpose, response.status_code, usage)
+                try:
+                    async for line in response.aiter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data_text = line[5:].strip()
+                        if data_text == "[DONE]":
+                            break
+                        try:
+                            data = json.loads(data_text)
+                        except json.JSONDecodeError as error:
+                            raise GroqAPIError("Groq returned an invalid streaming event.") from error
+                        if isinstance(data, dict) and data.get("error"):
+                            # Groq can fail AFTER sending 200 OK: the error arrives as an event.
+                            raise self._stream_error(data["error"])
+                        if isinstance(data, dict):
+                            extra = data.get("x_groq")
+                            reported = data.get("usage") or (extra.get("usage") if isinstance(extra, dict) else None)
+                            if isinstance(reported, dict):
+                                usage = reported
+                        if not isinstance(data, dict):
+                            raise GroqAPIError("Groq returned an invalid streaming event.")
+                        choices = data.get("choices") or []
+                        if not choices:
+                            continue
+                        finish_reason = choices[0].get("finish_reason") or finish_reason
+                        delta = choices[0].get("delta") or {}
+                        chunk = delta.get("content")
+                        if chunk:
+                            produced = True
+                            yield str(chunk)
+                finally:
+                    budget.usage(model, purpose, response.status_code, usage)
                 if not produced:
                     raise GroqEmptyResponseError(
                         f"Groq returned no answer text (finish_reason={finish_reason or 'none'})."

@@ -799,6 +799,7 @@ class ConversationEngine:
             temperature=0.25,
             keep_alive=EXPERT_KEEP_ALIVE,
             num_ctx=EXPERT_NUM_CTX,
+            **({"purpose": "expert"} if isinstance(self.llm, GroqProvider) else {}),
         )
 
         expert_response = self._strip_thinking_tags(

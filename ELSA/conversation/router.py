@@ -20,7 +20,7 @@ from conversation.working_memory import working_memory
 from search.nlquery import parse_file_question
 from typing import Any
 
-from llm.groq_provider import GroqError, GroqInvalidJSONError
+from llm.groq_provider import GroqError, GroqInvalidJSONError, GroqProvider
 
 
 class Router:
@@ -960,6 +960,7 @@ class Router:
                         temperature=0.1,
                         keep_alive=ROUTER_KEEP_ALIVE,
                         num_ctx=ROUTER_NUM_CTX,
+                        **({"purpose": "router"} if isinstance(self.llm, GroqProvider) else {}),
                     )
                     break
                 except GroqInvalidJSONError:

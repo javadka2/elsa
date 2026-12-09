@@ -21,7 +21,9 @@ Other clients or projects can consume the same organization limits.
 - Summaries have a 768-token default cap. Router and general chat/expert limits
   are unchanged. No new local model.
 - Provider usage_snapshot() and [groq-usage] log report API-measured input/output
-  counts when available; missing usage is not invented. Counters are process
+  counts when available; missing usage is not invented. Router, expert, app
+  agent and summary are explicitly tagged; other calls are inferred by model.
+  Counters are process
   lifetime and cover HTTP responses (not all failed network attempts or costs).
   Do not log prompts, credentials, response text or images.
 
