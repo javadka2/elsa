@@ -37,7 +37,7 @@ async def main():
         runner2 = FakeRunner()
         result2 = await agent.run_app_task(request, "Notes", "en", resume=resume, confirm=True,
                    apps=apps, runner=runner2, settle=0,
-                   llm=FakeLLM([{"action":"read"},{"action":"done","reply":"Observed document window."}]))
+                   llm=FakeLLM([{"action":"read"},{"action":"done","reply":"Observed document window.","evidence":[{"step":1,"quote":"now in front (verified)"},{"step":3,"quote":"Fixture document"}]}]))
         assert result2.ok
         assert runner2.shells[0][0] == "open"
         assert result2.data["visited_apps"] == ["com.apple.Notes", "test.editor"]

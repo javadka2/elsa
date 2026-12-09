@@ -111,6 +111,25 @@ Installation and Terminal intelligence (implementation; real Mac acceptance pend
   Existing Homebrew configuration, network, OS permissions and package
   behavior can still prevent installation; actual Mac acceptance remains open.
 
+Task verification and recovery (implementation; real Mac acceptance pending)
+
+- done requires exact quotes from numbered eligible observations. Every
+  modified app must have cited state evidence at/after its latest mutation.
+  Dispatch alone, missing steps, fabricated quotes and refused/error records
+  cannot establish completion. File metadata verification uses exact paths
+  from the request or earlier script observation; it does not read contents.
+- Evidence provenance is checked locally; semantic correctness is not proven.
+  App-agent done results use verification=evidence_backed, and the engine
+  records observed rather than completed. Existing tool APIs remain intact.
+- Pending approvals are recorded separately rather than as finished work.
+- Model interruption, uncertain mutation, step limit and give_up can return
+  a signed, expiring, single-use inspection-only recovery. Confirmation reads
+  live foreground state (or package metadata), without repeating any input,
+  activating an app, calling a model or resuming mutations. Full goal remains
+  unverified. A new task is needed to continue editing/installing.
+- No persistence across engine restarts, no universal rollback, no guarantee
+  that quoted observations prove the user's intended semantic goal.
+
 Permissions (macOS 27)
 - Accessibility and Screen Recording: Terminal (System Settings > Privacy & Security).
 - Automation: macOS asks once per app. To answer all questions now:

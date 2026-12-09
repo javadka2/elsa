@@ -125,7 +125,7 @@ def classify_action(action: dict, app: dict | None) -> Decision:
         if bundle not in TERMINAL_BUNDLES:
             return Decision(DENY, "package and terminal diagnostics require an explicit terminal target")
         return Decision(CONFIRM, "installs an exact observed Homebrew package") if kind == "package_install" else Decision(AUTO)
-    if kind in {"read", "read_menu", "find_apps"}:
+    if kind in {"read", "read_menu", "find_apps", "verify_file"}:
         return Decision(AUTO)
     # Store navigation uses ordinary AX inspection; clicks and keys may start
     # a purchase or install even when a label is a price or a localized icon.
@@ -204,7 +204,7 @@ def validate_action(action: object) -> tuple[bool, str]:
     if kind == "find_apps":
         query = action.get("query")
         return isinstance(query, str) and 0 < len(query.strip()) <= 80, "find_apps needs an app name or category"
-    if kind == "open_document":
+    if kind in {"open_document", "verify_file"}:
         path, source = action.get("path"), action.get("source_step")
         return (isinstance(path, str) and 0 < len(path) <= 4096 and (source is None or type(source) is int and source > 0)), "open_document needs exact path and optional source step"
     if kind == "read":

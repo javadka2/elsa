@@ -128,7 +128,7 @@ def open_document(app: dict, handoff: dict, runner) -> str:
 
 
 def record_step(trace: list[dict], step: dict, app: dict, observation: str, **extra) -> dict:
-    status = "refused" if observation.startswith("REFUSED:") else "error" if observation.startswith("ERROR:") else "observed"
+    status = "refused" if observation.startswith("REFUSED:") else "error" if observation.startswith("ERROR:") or "READBACK UNAVAILABLE:" in observation else "observed"
     return {"number": len(trace)+1, "step": step, "bundle": app.get("bundle_id", ""),
             "app": app.get("name", ""), "status": status, "observation": observation, **extra}
 

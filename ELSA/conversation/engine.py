@@ -742,6 +742,14 @@ class ConversationEngine:
                 return "I couldn't finish that operation because a tool failed. Please retry or check the engine log."
             return "نتونستم این عملیات رو کامل کنم؛ ابزار خطای داخلی داد. لطفاً دوباره امتحان کن یا گزارش موتور رو بررسی کن."
         if isinstance(result, ToolResult):
+            pending = result.data.get("confirm_action") if isinstance(result.data, dict) else None
+            if isinstance(pending, dict) and pending.get("tool"):
+                self.pending_confirmation = pending
+                self._record_tool_activity(tool_name, arguments, "awaiting_confirmation" if result.ok else "interrupted")
+                # Use existing HUD terminal status without claiming completion
+                # in the verified tool history. Prompt is the actual result.
+                self._emit({"type":"tool","name":tool_name,"status":"done" if result.ok else "error"})
+                return result.text
             if not result.ok:
                 self._record_tool_activity(tool_name, arguments, "failed")
                 self._emit({"type": "tool", "name": tool_name, "status": "error"})
@@ -777,7 +785,8 @@ class ConversationEngine:
                 "ابزار پاسخی برنگردوند؛ نمی‌تونم تأیید کنم عملیات موفق بوده."
             )
         self._update_active_directory_from_tool(tool_name, arguments)
-        self._record_tool_activity(tool_name, arguments, "completed", result_count=exact_count)
+        activity_status = "observed" if isinstance(result, ToolResult) and result.data.get("verification") == "evidence_backed" else "completed"
+        self._record_tool_activity(tool_name, arguments, activity_status, result_count=exact_count)
         if isinstance(result, ToolResult) and tool_name in {"query_files", "list_directory", "ask_computer"}:
             next_offset = result.data.get("next_offset")
             if type(next_offset) is int and next_offset > 0 and result.data.get("scan_complete") is True:

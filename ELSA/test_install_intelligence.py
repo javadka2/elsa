@@ -44,7 +44,7 @@ async def main():
     resume=result.data["confirm_action"]["arguments"]["resume"]
     assert resume["install_plan"] == PLAN and "brew install --cask example-editor" in result.text
     result=await agent.run_app_task(task,"Terminal","en",apps=apps,runner=runner,settle=0,
-                 install_backend=backend,resume=resume,confirm=True,llm=FakeLLM([{"action":"done","reply":"Package installed"}]))
+                 install_backend=backend,resume=resume,confirm=True,llm=FakeLLM([{"action":"done","reply":"Package installed","evidence":[{"step":2,"quote":"\"status\": \"installed\""}]}]))
     assert result.ok and backend.calls == [PLAN]
     result=await agent.run_app_task(task,"Terminal","en",apps=apps,runner=runner,settle=0,
                  install_backend=backend,resume=resume,confirm=True,llm=FakeLLM([]))

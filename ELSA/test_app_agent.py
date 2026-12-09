@@ -50,7 +50,11 @@ class FakeRunner(Runner):
             raise self.fail_with
         if "return true\nend tell" in script:
             return "true"
-        return self.results.pop(0) if self.results else ""
+        if self.results:
+            return self.results.pop(0)
+        if "FRONT WINDOW:" in script:
+            return "FRONT WINDOW: Fixture document\nAXStaticText | Fixture state | enabled=true | observed"
+        return ""
 
     def shell(self, args, timeout=10, stdin=None):
         self.shells.append((args[0].split("/")[-1], stdin))
@@ -77,7 +81,7 @@ def test_a_read_only_question_is_answered_from_the_observation():
     result, llm, runner = run(
         "what is playing in Spotify?",
         [{"action": "script", "script": 'tell application "Spotify" to get name of current track'},
-         {"action": "done", "reply": "Blue in Green is playing."}],
+         {"action": "done", "reply": "Blue in Green is playing.", "evidence":[{"step":1,"quote":"Blue in Green"}]}],
         runner=FakeRunner(["Blue in Green"]))
     assert result.ok and result.text == "Blue in Green is playing."
     assert runner.scripts == ['tell application "Spotify" to get name of current track']
@@ -86,11 +90,11 @@ def test_a_read_only_question_is_answered_from_the_observation():
 
 
 def test_the_app_is_found_from_the_request_the_model_or_the_hint():
-    result, llm, _ = run("pause it in Spotify", [{"action": "done", "reply": "ok"}])
+    result, llm, _ = run("pause it in Spotify", [{"action": "give_up", "reply": "not tested"}])
     assert "Spotify" in llm.calls[0][1]["content"]
-    result, llm, _ = run("save an idea", [{"app": "Notes"}, {"action": "done", "reply": "ok"}])           # the model picks
+    result, llm, _ = run("save an idea", [{"app": "Notes"}, {"action":"read"}, {"action": "done", "reply": "observed", "evidence":[{"step":1,"quote":"Fixture document"}]}])           # the model picks
     assert result.ok and "Notes" in llm.calls[1][1]["content"]
-    result, llm, _ = run("do it", [{"action": "done", "reply": "ok"}], app="messages")
+    result, llm, _ = run("do it", [{"action": "give_up", "reply": "not tested"}], app="messages")
     assert "Messages" in llm.calls[0][1]["content"]
     result, _, _ = run("do something", [{"app": ""}])
     assert not result.ok and result.error == "app_not_found"
@@ -103,18 +107,18 @@ def test_risky_steps_pause_for_a_signed_approval_and_then_resume():
     result, llm, runner = run("send my text in Messages", plan)
     assert runner.scripts == [] and result.data["needs_confirmation"] and "Say “confirm”" in result.text
     pending = result.data["confirm_action"]
-    assert pending["tool"] == "app_do" and pending["arguments"]["resume"]["step"] == plan[0]
+    assert pending["tool"] == "app_do" and pending["arguments"]["resume"]["step"] == {**plan[0],"app":"com.apple.MobileSMS"}
 
     # the user says confirm: the engine re-runs the tool with confirm=True
-    llm2 = FakeLLM([{"action": "done", "reply": "Sent."}])
+    llm2 = FakeLLM([{"action": "give_up", "reply": "Send input dispatched; delivery not verified."}])
     runner2 = FakeRunner()
     args = {**pending["arguments"], "confirm": True}
     result2 = asyncio.run(agent.run_app_task(args["request"], args["app"], "en", resume=args["resume"], confirm=True,
                                               llm=llm2, runner=runner2, apps=CATALOG, settle=0))
-    assert result2.ok and result2.text == "Sent."
+    assert not result2.ok and "delivery not verified" in result2.text
     assert any('"Send"' in script for script in runner2.scripts)                  # the approved press really ran
     replay = [m["content"] for m in llm2.calls[0] if m["role"] == "assistant"]
-    assert json.loads(replay[0]) == plan[0]                                        # the model is told what happened
+    assert json.loads(replay[0]) == {**plan[0],"app":"com.apple.MobileSMS"}                                        # the model is told what happened
 
 
 def test_forged_or_unconfirmed_approvals_are_rejected():
@@ -141,7 +145,7 @@ def test_forbidden_steps_are_refused_and_the_model_must_choose_another_way():
         "clean up in Notes",
         [{"action": "script", "script": 'do shell script "rm -rf ~"'},
          {"action": "give_up", "reply": "I can't do that safely."}], app="Notes")
-    assert runner.scripts == [] and result.text == "I can't do that safely."
+    assert runner.scripts == [] and result.text.startswith("I can't do that safely.")
     assert "REFUSED" in llm.calls[1][-1]["content"]
 
 
@@ -151,7 +155,7 @@ def test_secrets_app_is_never_read_or_driven():
 
 
 def test_bad_model_output_is_retried_then_abandoned():
-    result, llm, _ = run("hi in Notes", ["not json", {"action": "nope"}, {"action": "done", "reply": "fine"}], app="Notes")
+    result, llm, _ = run("hi in Notes", ["not json", {"action": "nope"}, {"action": "give_up", "reply": "fine"}], app="Notes")
     assert result.text == "fine" and any("Invalid step" in m["content"] for m in llm.calls[-1])
     result, _, _ = run("hi in Notes", ["x", "y", "z"], app="Notes")
     assert result.error == "planner"
@@ -175,21 +179,21 @@ def test_macos_automation_refusal_is_explained():
 
 
 def test_typing_uses_the_clipboard_and_puts_it_back():
-    result, _, runner = run("write in Notes", [{"action": "type", "text": "سلام دنیا"}, {"action": "done", "reply": "typed"}], app="Notes")
+    result, _, runner = run("write in Notes", [{"action": "type", "text": "سلام دنیا"}, {"action": "give_up", "reply": "typing observed"}], app="Notes")
     names = [name for name, _ in runner.shells]
     assert names == ["pbpaste", "pbcopy", "pbpaste", "pbcopy"] and runner.shells[1][1] == "سلام دنیا" and runner.shells[3][1] == "OLD CLIPBOARD"
-    assert any('keystroke "v" using command down' in script for script in runner.scripts)
+    assert any('keystroke "v" using {command down}' in script for script in runner.scripts)
 
 
 def test_a_step_can_switch_to_another_app_and_unknown_apps_are_reported():
     result, llm, runner = run("copy between apps", [
-        {"action": "activate", "app": "Notes"}, {"action": "activate", "app": "Ghost App"}, {"action": "done", "reply": "ok"}], app="Spotify")
+        {"action": "activate", "app": "Notes"}, {"action": "activate", "app": "Ghost App"}, {"action": "give_up", "reply": "unknown app"}], app="Spotify")
     assert 'application id "com.apple.Notes"' in runner.scripts[0]
     assert "no installed app called 'Ghost App'" in llm.calls[2][-1]["content"]
 
 
 def test_links_run_directly_and_risky_links_pause():
-    result, _, runner = run("search jazz", [{"action": "open_url", "url": "spotify:search:jazz"}, {"action": "done", "reply": "opened"}], app="Spotify")
+    result, _, runner = run("search jazz", [{"action": "open_url", "url": "spotify:search:jazz"}, {"action": "give_up", "reply": "link dispatched"}], app="Spotify")
     assert runner.urls == ["spotify:search:jazz"]
     result, _, runner = run("call someone", [{"action": "open_url", "url": "tel:+123"}], app="Messages")
     assert runner.urls == [] and result.data["needs_confirmation"]
