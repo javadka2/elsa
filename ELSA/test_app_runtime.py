@@ -104,7 +104,7 @@ def test_open_existing_app_brings_it_forward():
          patch.object(apps,"running_processes",return_value=after) as state, \
          patch.object(apps.subprocess,"run") as command:
         result=apps.app_action("open","Editor","en")
-        assert result.ok and command.call_count==1 and "foreground" in result.text
+        assert result.ok and command.call_count==1 and result.text == "I opened Example Editor Plus."
         assert state.call_count == 1
         assert command.call_args.args[0] == ["/usr/bin/open","-b",entry["bundle_id"]]
     assert apps.app_catalog.resolve_launch_target("Example Editor",[entry]) == entry

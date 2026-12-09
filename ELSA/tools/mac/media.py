@@ -226,6 +226,16 @@ async def media_control(action: str, target: str = "auto", language: str = "fa")
         if target.casefold() != "auto" and not app_catalog.exact_identity(target, catalog):
             catalog = await asyncio.to_thread(app_catalog.load_catalog, rescan=True)
         processes = await asyncio.to_thread(apps.running_processes)
+        if action == "play" and target.casefold() != "auto":
+            entry = app_catalog.exact_identity(target, catalog)
+            if entry and _eligible(entry) and not _live(entry, processes):
+                profile = await asyncio.to_thread(_profile, entry, runner)
+                if profile.get("state") and "play" in profile.get("commands", set()):
+                    # No cloud planner needed to launch a declared player.
+                    launched = await asyncio.to_thread(apps.app_action, "open", entry["bundle_id"], language)
+                    processes = await asyncio.to_thread(apps.running_processes)
+                    if not _live(entry, processes):
+                        return ToolResult(ok=False, error="launch_unverified", text=msg(language, f"باز شدن {entry['name']} تأیید نشد.", f"I couldn’t verify that {entry['name']} opened."))
         result = await asyncio.to_thread(_direct, action, target, language, runner, catalog, processes)
     except Exception:
         return ToolResult(ok=False, error="unavailable", text=msg(language, "خواندن وضعیت زندهٔ اپ‌ها ممکن نشد.", "Could not read live app state."))
@@ -244,5 +254,11 @@ async def media_control(action: str, target: str = "auto", language: str = "fa")
                "play_pause": "Toggle playback.", "next": "Go to the next track.",
                "previous": "Go to the previous track."}[action]
     request += " Use only the requested app; verify the result from its real state."
-    return await run_app_task(request, result["bundle_id"], language, apps=catalog, runner=runner,
-                              locked_bundle=result["bundle_id"], read_only_ui=action == "status")
+    from llm.groq_provider import GroqRequestBudgetError, GroqInvalidJSONError
+    try:
+        return await run_app_task(request, result["bundle_id"], language, apps=catalog, runner=runner,
+                                  locked_bundle=result["bundle_id"], read_only_ui=action == "status")
+    except (GroqRequestBudgetError, GroqInvalidJSONError):
+        return ToolResult(ok=False, error="planner_unavailable", text=msg(language,
+                          f"کنترل مستقیم پخش در {result['name']} در دسترس نبود و مسیر هوشمند هم نتونست فرمان رو آماده کنه.",
+                          f"I couldn’t prepare a playback command for {result['name']}. Its direct controls were unavailable."))

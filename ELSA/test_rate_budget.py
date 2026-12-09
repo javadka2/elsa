@@ -96,6 +96,21 @@ async def main():
     assert requests[1]["max_completion_tokens"] < requests[0]["max_completion_tokens"]
     assert requests[1]["messages"][-1]["content"] == "current task"
     await p.close()
+    from conversation.prompts import build_router_prompt
+    from config import ROUTER_MODEL
+    from unittest.mock import patch
+    provider = GroqProvider(api_key="offline-test")
+    with patch("tools.specs.installed_app_names",return_value=["studio editor"]):
+        for task in ("Play jazz on Studio Editor", "Create a document in Studio Editor and export it as PDF",
+                     "Analyze project ~/Desktop/python/example", "Find my photos and show them",
+                     "با برنامه تدوینگر یک سند بساز و ذخیره کن"):
+            messages = [{"role":"system","content":build_router_prompt(task)},
+                        {"role":"user","content":task}]
+            payload=provider._payload(ROUTER_MODEL,messages,stream=False,temperature=.1,json_mode=True,purpose="router")
+            assert payload["messages"][-1]["content"]==task
+            assert estimate_input(messages)+payload["max_completion_tokens"] <= 8000
+            assert payload["max_completion_tokens"] <= 768
+    await provider.close()
     print("Rate budget regression checks passed.")
 
 if __name__ == "__main__":

@@ -287,10 +287,10 @@ def app_action(action: str, app_name: str = "", language: str = "fa") -> str | T
 
     def success(already):
         phrases = {
-            "open": (f"{name} باز و جلوی صفحه است.", f"{name} is open and in the foreground."),
-            "activate": (f"{name} جلوی صفحه است.", f"{name} is foreground."),
-            "hide": (f"{name} مخفی است.", f"{name} is hidden."),
-            "quit": (f"{name} دیگر در حال اجرا نیست.", f"{name} is no longer running."),
+            "open": (f"{name} رو باز کردم.", f"I opened {name}."),
+            "activate": (f"{name} رو آوردم جلوی صفحه.", f"I brought {name} to the front."),
+            "hide": (f"{name} رو مخفی کردم." if not already else f"{name} از قبل مخفی بود.", f"I hid {name}." if not already else f"{name} was already hidden."),
+            "quit": (f"{name} رو بستم." if not already else f"{name} از قبل بسته بود.", f"I closed {name}." if not already else f"{name} was already closed."),
         }
         return ToolResult(text=msg(language,*phrases[action]),data={"verification":"runtime_state","bundle_id":bundle,"action":action,"already":already})
 

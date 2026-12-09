@@ -412,7 +412,7 @@ class ConversationEngine:
                 "ELSA couldn't reach Groq. Check the internet connection and VPN route, then try again."
             )
         if isinstance(error, GroqRequestBudgetError):
-            return ("اندازهٔ درخواست از سقف توکن دقیقه‌ای Groq بیشتره؛ بخش کوتاه‌تری از کار رو مشخص کن." if self.last_language == "fa" else "This request exceeds Groq’s per-minute token allowance even after reducing its size. Please specify a smaller task.")
+            return ("حجم اطلاعاتی که برای مدل آماده کردم از بودجهٔ درخواست بیشتر شده و نتونستم این مرحله رو انجام بدم." if self.last_language == "fa" else "I couldn’t fit the information I prepared into the model’s request budget. I haven’t completed this step.")
         if isinstance(error, GroqContextLengthError):
             return (
                 "متن گفتگو از محدودیت طول ورودی Groq بیشتر شده. گفتگو رو در یک نشست تازه ادامه بده."

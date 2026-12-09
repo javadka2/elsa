@@ -69,9 +69,10 @@ class GroqContextLengthError(GroqError):
 
 
 class GroqRequestBudgetError(GroqContextLengthError):
-    def __init__(self, limit: int):
+    def __init__(self, limit: int, *, local_estimate: bool = False):
         super().__init__(f"Request exceeds Groq single-request token budget ({limit}).")
         self.limit = limit
+        self.local_estimate = local_estimate
 
 
 class GroqConnectionError(GroqError):
@@ -258,6 +259,8 @@ class GroqProvider:
             "temperature": min(2.0, max(0.0000001, float(temperature))),
             "max_completion_tokens": self._max_completion_tokens(model),
         }
+        if purpose == "router":
+            payload["max_completion_tokens"] = min(payload["max_completion_tokens"], 768)
         if purpose == "chat":
             payload["max_completion_tokens"] = GROQ_CHAT_MAX_COMPLETION_TOKENS
         elif purpose == "expert":
@@ -272,7 +275,8 @@ class GroqProvider:
         fitted, cap = fit_request(messages, payload["max_completion_tokens"], fit_limit, purpose)
         estimated = estimate_input(fitted)
         if estimated and estimated + cap > fit_limit:
-            raise GroqRequestBudgetError(limit)
+            print(f"[groq-budget] local estimate rejected model={model} purpose={purpose} input_estimate={estimated} output_cap={cap} ceiling={fit_limit}", flush=True)
+            raise GroqRequestBudgetError(limit, local_estimate=True)
         payload["messages"] = self._normalize_messages(fitted, allow_image_upload=self.allow_image_upload)
         payload["max_completion_tokens"] = cap
         effort = self._reasoning_effort(model)
@@ -619,7 +623,7 @@ class GroqProvider:
             except AdmissionDeferred as error:
                 raise self._admission_error(error) from error
             except GroqRequestBudgetError as error:
-                if resized or background:
+                if resized or background or error.local_estimate:
                     raise
                 budget.budgets[model].limit = error.limit
                 budget.budgets[model].fit_ceiling = max(512, int(error.limit * .7))
@@ -664,7 +668,7 @@ class GroqProvider:
             except AdmissionDeferred as error:
                 raise self._admission_error(error) from error
             except GroqRequestBudgetError as error:
-                if resized or yielded:
+                if resized or yielded or error.local_estimate:
                     raise
                 budget.budgets[model].limit = error.limit
                 budget.budgets[model].fit_ceiling = max(512, int(error.limit * .7))
