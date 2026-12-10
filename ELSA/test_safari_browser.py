@@ -91,6 +91,7 @@ def test_public_url_rejects_internal_and_nonstandard_targets():
         "http://192.168.1.1/",
         "https://printer.local/",
         "https://example.com:8443/",
+        "https://example.com/article?access_token=secret",
         "https://user:pass@example.com/",
     ):
         try:
