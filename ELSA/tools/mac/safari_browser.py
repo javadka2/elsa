@@ -208,7 +208,6 @@ tell application "Safari"
                 set pageTitle to name of workTab
             end try
             try
-            try
                 set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
                 if domText is not "" then set pageText to domText
             end try
