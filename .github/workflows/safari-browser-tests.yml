@@ -16,5 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Compile changed Python modules
+        run: python -m py_compile ELSA/tools/mac/safari_browser.py ELSA/tools/web_tools.py ELSA/tools/specs.py ELSA/test_safari_browser.py ELSA/test_web_search.py ELSA/run_app_acceptance.py
       - name: Run Safari adapter fixture tests (no Mac/browser/network)
         run: python ELSA/test_safari_browser.py
