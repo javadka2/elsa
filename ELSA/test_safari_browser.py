@@ -100,7 +100,7 @@ def test_public_url_rejects_internal_and_nonstandard_targets():
             raise AssertionError("Unsafe URL was accepted: " + value)
 
 
-def test_collect_reuses_one_temporary_tab_and_reads_serially():
+def test_collect_uses_at_most_one_temporary_tab_and_reads_serially():
     runner = FakeRunner([search_response(), page_response("https://example.com/a", "https://www.example.com/a", "Example A page", "A" * 250), page_response("https://example.org/b", "https://example.org/b", "Example B page", "B" * 50)])
     with patch.object(socket, "getaddrinfo", side_effect=dns_public):
         result = safari.collect("latest public information", mode="smart", runner=runner)
