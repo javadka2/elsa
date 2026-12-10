@@ -89,7 +89,7 @@ def _event(**event):
 
 def _failure(code, language):
     en = {
-        "provider_not_configured": "Web search needs a configured search provider (Brave or SearXNG). I can still read public links you give me.",
+        "provider_not_configured": "No external search provider is configured. Safari can search with its own default engine when it is already running.",
         "disabled": "Web Intelligence is disabled in the local configuration.",
         "private_query": "I won't send a potentially private query to a web provider. Ask using public information only.",
         "blocked_url": "I can't access that URL: only public HTTP(S) pages are supported.",
@@ -104,7 +104,7 @@ def _failure(code, language):
         "invalid_request": "I couldn't validate that web request.",
     }
     fa = {
-        "provider_not_configured": "برای سرچ وب باید Brave یا SearXNG رو تنظیم کنی. لینک عمومی رو بدون موتور سرچ هم می‌تونم بخونم.",
+        "provider_not_configured": "موتور جست‌وجوی خارجی تنظیم نشده؛ Safari می‌تونه با موتور پیش‌فرض خودش جست‌وجو کنه، به شرطی که از قبل باز باشه.",
         "disabled": "قابلیت Web Intelligence در تنظیمات غیرفعاله.",
         "private_query": "درخواست ممکنه اطلاعات خصوصی داشته باشه. برای سرچ اینترنتی فقط اطلاعات عمومی رو بده.",
         "blocked_url": "این آدرس قابل دسترسی نیست؛ فقط صفحات عمومی HTTP(S) پشتیبانی می‌شن.",
