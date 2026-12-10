@@ -535,9 +535,14 @@ class SafariBrowser:
             if "timeout" in str(error).lower():
                 raise SafariError("browser_timeout") from None
             raise SafariError("search_failed", str(error)) from None
-        self._check_cancelled()
         data = self._decode(raw)
-        return data, data["session"]
+        session = data["session"]
+        try:
+            self._check_cancelled()
+        except SafariError:
+            self.close_session(session)
+            raise
+        return data, session
 
     def open_page(self, url: str) -> tuple[dict, dict]:
         self._ensure_running()
@@ -549,9 +554,14 @@ class SafariBrowser:
             if "timeout" in str(error).lower():
                 raise SafariError("browser_timeout") from None
             raise SafariError("page_read_failed", str(error)) from None
-        self._check_cancelled()
         data = self._decode(raw)
-        return data, data["session"]
+        session = data["session"]
+        try:
+            self._check_cancelled()
+        except SafariError:
+            self.close_session(session)
+            raise
+        return data, session
 
     def read_pages(self, urls: list[str], session: dict) -> list[dict]:
         results = []
@@ -572,7 +582,6 @@ class SafariBrowser:
                 if "timeout" in str(error).lower():
                     raise SafariError("browser_timeout") from None
                 raise SafariError("page_read_failed", str(error)) from None
-            self._check_cancelled()
             try:
                 data = json.loads(raw)
             except (ValueError, TypeError):
@@ -582,6 +591,7 @@ class SafariBrowser:
             next_session = data.get("session")
             if isinstance(next_session, dict):
                 session.update(next_session)
+            self._check_cancelled()
             if data.get("error") == "session_lost":
                 raise SafariError("browser_session_lost")
             if data.get("error"):
