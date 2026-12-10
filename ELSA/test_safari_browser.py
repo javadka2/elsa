@@ -54,7 +54,7 @@ def search_response():
 
 def page_response():
     return json.dumps([
-        {"requested_url": "https://example.com/a", "url": "https://example.com/a",
+        {"requested_url": "https://example.com/a", "url": "https://www.example.com/a",
          "title": "Example A page", "text": "A" * 250},
         {"requested_url": "https://example.org/b", "url": "https://example.org/b",
          "title": "Example B page", "text": "B" * 50},
@@ -109,6 +109,7 @@ def test_collect_reuses_one_temporary_tab_and_reads_serially():
     assert len(result["sources"]) == 2
     assert result["sources"][0]["read"] is True
     assert result["sources"][0]["title"] == "Example A page"
+    assert result["sources"][0]["url"] == "https://www.example.com/a"
     assert result["sources"][1]["read"] is False
     assert len(runner.scripts) == 2
     search_script, search_timeout = runner.scripts[0]
