@@ -126,10 +126,18 @@ tell application "Safari"
                 if currentURL is not "about:blank" and (count of currentText) > 50 then exit repeat
             end try
         end repeat
-        set resultURL to URL of workTab
-        set resultTitle to name of workTab
-        set resultText to text of workTab
-        set resultSource to source of workTab
+        set resultURL to ""
+        set resultTitle to ""
+        set resultText to ""
+        set resultSource to ""
+        try
+            set resultURL to URL of workTab
+            set resultTitle to name of workTab
+            set resultText to text of workTab
+        end try
+        try
+            set resultSource to source of workTab
+        end try
         if (count of resultText) > {MAX_SEARCH_TEXT} then set resultText to text 1 thru {MAX_SEARCH_TEXT} of resultText
         if (count of resultSource) > {MAX_SEARCH_HTML} then set resultSource to text 1 thru {MAX_SEARCH_HTML} of resultSource
         set domData to ""
@@ -193,8 +201,13 @@ tell application "Safari"
                     end if
                 end try
             end repeat
-            set finalURL to URL of workTab
-            set pageTitle to name of workTab
+            set finalURL to targetURL
+            set pageTitle to ""
+            try
+                set finalURL to URL of workTab
+                set pageTitle to name of workTab
+            end try
+            try
             try
                 set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
                 if domText is not "" then set pageText to domText
