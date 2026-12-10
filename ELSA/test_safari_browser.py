@@ -52,14 +52,11 @@ def search_response():
     })
 
 
-def page_response():
-    return json.dumps([
-        {"requested_url": "https://example.com/a", "url": "https://www.example.com/a",
-         "title": "Example A page", "text": "A" * 250},
-        {"requested_url": "https://example.org/b", "url": "https://example.org/b",
-         "title": "Example B page", "text": "B" * 50},
-    ])
-
+def page_response(url, final_url, title, text):
+    return json.dumps([{
+        "requested_url": url, "url": final_url,
+        "title": title, "text": text,
+    }])
 
 def test_search_parser_filters_engine_and_private_urls():
     with patch.object(socket, "getaddrinfo", side_effect=dns_public):
@@ -103,7 +100,7 @@ def test_public_url_rejects_internal_and_nonstandard_targets():
 
 
 def test_collect_reuses_one_temporary_tab_and_reads_serially():
-    runner = FakeRunner([search_response(), page_response()])
+    runner = FakeRunner([search_response(), page_response("https://example.com/a", "https://www.example.com/a", "Example A page", "A" * 250), page_response("https://example.org/b", "https://example.org/b", "Example B page", "B" * 50)])
     with patch.object(socket, "getaddrinfo", side_effect=dns_public):
         result = safari.collect("latest public information", mode="smart", runner=runner)
     assert result["provider"] == "safari"
@@ -112,15 +109,16 @@ def test_collect_reuses_one_temporary_tab_and_reads_serially():
     assert result["sources"][0]["title"] == "Example A page"
     assert result["sources"][0]["url"] == "https://www.example.com/a"
     assert result["sources"][1]["read"] is False
-    assert len(runner.scripts) == 2
+    assert len(runner.scripts) == 3
     search_script, search_timeout = runner.scripts[0]
-    read_script, read_timeout = runner.scripts[1]
+    first_read_script, first_read_timeout = runner.scripts[1]
+    second_read_script, second_read_timeout = runner.scripts[2]
     assert "search the web for" in search_script
     assert "make new tab" in search_script and "close workTab" in search_script
     assert "make new document" not in search_script and "activate" not in search_script.lower()
-    assert "close workTab" in read_script
-    assert "https://example.com/a" in read_script and "https://example.org/b" in read_script
-    assert search_timeout == 20 and read_timeout == 45
+    assert "close workTab" in first_read_script and "https://example.com/a" in first_read_script
+    assert "close workTab" in second_read_script and "https://example.org/b" in second_read_script
+    assert search_timeout == 20 and first_read_timeout == 12 and second_read_timeout == 12
     assert len(runner.shell_calls) == 2
     assert not runner.outputs
 
