@@ -467,7 +467,7 @@ class SafariBrowser:
         return [row for row in data if isinstance(row, dict)]
 
 
-def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", runner: Runner | None = None) -> dict:
+def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", runner: Runner | None = None, progress=lambda **_: None) -> dict:
     if not isinstance(query, str) or not query.strip() or len(query) > 1000:
         raise SafariError("invalid_query")
     if mode not in MODES:
@@ -479,6 +479,8 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
     browser = SafariBrowser(runner)
 
     if url:
+        progress(stage="reading", mode=mode, provider="safari", total=1)
+        browser._ensure_running()
         target_url = _validate_public_url(url)
         target_host = (urlsplit(target_url).hostname or "").lower()
         if site and target_host != site and not target_host.endswith("." + site):
@@ -507,6 +509,7 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
     if site:
         search_query += " site:" + site
 
+    progress(stage="searching", mode=mode, provider="safari")
     search_data = browser.search_page(search_query)
     if _page_is_blocked(str(search_data.get("title", "")), str(search_data.get("text", ""))):
         raise SafariError("search_blocked")
@@ -514,8 +517,9 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
     if not rows:
         raise SafariError("no_results")
 
+    progress(stage="reading", mode=mode, provider="safari", total=min(len(rows), page_count))
     page_data = browser.read_pages([row["url"] for row in rows[:page_count]]) if page_count else []
-    by_url = {str(row.get("url", "")): row for row in page_data}
+    by_url = {str(row.get("requested_url") or row.get("url", "")): row for row in page_data}
     sources = []
     for row in rows:
         page = by_url.get(row["url"], {})
