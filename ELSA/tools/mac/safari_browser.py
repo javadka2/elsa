@@ -13,7 +13,7 @@ import re
 import socket
 import subprocess
 import time
-from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, parse_qsl, urljoin, urlsplit, urlunsplit
 
 from tools.mac.app_control import AutomationDenied, Runner
 
@@ -274,6 +274,9 @@ def _validate_public_url(value: str, *, resolve: bool = True) -> str:
         if parts.scheme not in {"http", "https"} or not host or parts.username is not None or parts.password is not None:
             raise ValueError
         if port not in {None, 80 if parts.scheme == "http" else 443}:
+            raise ValueError
+        if any(re.search(r"(?i)(?:token|secret|password|signature|api.?key|auth|credential|session)", key)
+               for key, _ in parse_qsl(parts.query, keep_blank_values=True, max_num_fields=100)):
             raise ValueError
         host = host.encode("idna").decode("ascii").lower().rstrip(".")
         if "." not in host and ":" not in host:
