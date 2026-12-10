@@ -190,7 +190,7 @@ def main():
     test_search_parser_filters_engine_and_private_urls()
     test_site_scope_and_redirect_unwrap()
     test_public_url_rejects_internal_and_nonstandard_targets()
-    test_collect_reuses_one_temporary_tab_and_reads_serially()
+    test_collect_uses_at_most_one_temporary_tab_and_reads_serially()
     test_quick_mode_uses_only_one_tab_and_does_not_read_pages()
     test_direct_url_reads_without_search()
     test_never_launches_safari_when_it_is_not_running()
