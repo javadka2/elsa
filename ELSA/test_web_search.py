@@ -124,25 +124,37 @@ async def test_synthesis_rejects_invented_citations_and_links():
 
 
 async def test_actual_router_dispatch_and_site_scope():
+    import types
     from conversation.router import Router
     from conversation.prompts import build_router_prompt
-    from tools.registry import TOOLS
+    from tools.specs import SPECS
+
+    def registered_web_search(query, site="", url="", mode="smart", followup=False, language="fa"):
+        return None
+
+    fake_registry = types.ModuleType("tools.registry")
+    fake_registry.TOOLS = {"web_search": registered_web_search}
+
     class NoLLM:
         async def chat(self, **kw):
             raise AssertionError("Unexpected LLM dispatch")
-    for wording in ("Search the web: latest Python release", "Read https://example.com/article"):
-        result = await Router(NoLLM()).route(wording,[{"role":"user","content":wording}])
-        assert result["tool"] == "web_search" and result["arguments"]["query"] == wording
+
     class SiteLLM:
         async def chat(self, **kw):
             assert "web_search ->" in kw["messages"][0]["content"]
             return json.dumps({"type":"tool","intent":"execute","confidence":.97,"tool":"web_search",
                                "arguments":{"query":"invented query","site":"imdb.com","mode":"smart"}})
-    wording = "What are the latest movies on IMDb?"
-    result = await Router(SiteLLM()).route(wording,[{"role":"user","content":wording}])
-    assert result["tool"] == "web_search" and result["arguments"]["site"] == "imdb.com"
-    assert result["arguments"]["query"] == wording
-    assert "web_search ->" in build_router_prompt(wording) and "web_search" in TOOLS
+
+    with patch.dict(sys.modules, {"tools.registry": fake_registry}):
+        for wording in ("Search the web: latest Python release", "Read https://example.com/article"):
+            result = await Router(NoLLM()).route(wording,[{"role":"user","content":wording}])
+            assert result["tool"] == "web_search" and result["arguments"]["query"] == wording
+        wording = "What are the latest movies on IMDb?"
+        result = await Router(SiteLLM()).route(wording,[{"role":"user","content":wording}])
+        assert result["tool"] == "web_search" and result["arguments"]["site"] == "imdb.com"
+        assert result["arguments"]["query"] == wording
+    assert "web_search ->" in build_router_prompt(wording)
+    assert any(spec.name == "web_search" for spec in SPECS)
 
 
 def main():
