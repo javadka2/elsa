@@ -113,9 +113,13 @@ tell application "Safari"
     if (count of windows) is 0 then return "{{\\"error\\":\\"no_window\\"}}"
     set targetWindow to front window
     set originalTab to current tab of targetWindow
+    set originalIndex to index of originalTab
+    set originalURL to URL of originalTab
+    set windowId to id of targetWindow
     set workTab to missing value
     try
         set workTab to make new tab at end of tabs of targetWindow with properties {{URL:"about:blank"}}
+        set workIndex to index of workTab
         set current tab of targetWindow to workTab
         search the web for {_as_literal(query)} in workTab
         repeat 40 times
@@ -144,13 +148,8 @@ tell application "Safari"
         try
             set domData to do JavaScript {_as_literal(_JS_CAPTURE)} in workTab
         end try
-        set outputJson to "{{\\"url\\":" & my jsonString(resultURL) & ",\\"title\\":" & my jsonString(resultTitle) & ",\\"text\\":" & my jsonString(resultText) & ",\\"source\\":" & my jsonString(resultSource) & ",\\"dom\\":" & my jsonString(domData) & "}}"
-        try
-            if (current tab of targetWindow) is workTab then set current tab of targetWindow to originalTab
-        end try
-        try
-            close workTab
-        end try
+        set sessionJson to "{{\\"window_id\\":" & windowId & ",\\"original_tab_index\\":" & originalIndex & ",\\"work_tab_index\\":" & workIndex & ",\\"original_url\\":" & my jsonString(originalURL) & ",\\"expected_url\\":" & my jsonString(resultURL) & "}}"
+        set outputJson to "{{\\"url\\":" & my jsonString(resultURL) & ",\\"title\\":" & my jsonString(resultTitle) & ",\\"text\\":" & my jsonString(resultText) & ",\\"source\\":" & my jsonString(resultSource) & ",\\"dom\\":" & my jsonString(domData) & ",\\"session\\":" & sessionJson & "}}"
         return outputJson
     on error errorMessage number errorNumber
         try
@@ -165,63 +164,46 @@ end tell
 '''
 
 
-def _read_script(urls: list[str]) -> str:
+def _open_script(url: str) -> str:
     helpers = _applescript_json_helpers()
-    url_list = "{" + ", ".join(_as_literal(url) for url in urls) + "}"
     return helpers + f'''
 tell application "Safari"
     if (count of windows) is 0 then return "{{\\"error\\":\\"no_window\\"}}"
     set targetWindow to front window
     set originalTab to current tab of targetWindow
+    set originalIndex to index of originalTab
+    set originalURL to URL of originalTab
+    set windowId to id of targetWindow
     set workTab to missing value
-    set pageRows to {{}}
     try
         set workTab to make new tab at end of tabs of targetWindow with properties {{URL:"about:blank"}}
+        set workIndex to index of workTab
         set current tab of targetWindow to workTab
-        set urlList to {url_list}
-        repeat with urlItem in urlList
-            set targetURL to contents of urlItem
-            set URL of workTab to targetURL
-            set pageText to ""
-            set previousLength to -1
-            set stableCount to 0
-            repeat 20 times
-                delay 0.25
-                try
-                    set pageText to text of workTab
-                    set currentURL to URL of workTab
-                    if currentURL is not "about:blank" and (count of pageText) > 80 then
-                        if (count of pageText) = previousLength then
-                            set stableCount to stableCount + 1
-                        else
-                            set stableCount to 0
-                        end if
-                        set previousLength to count of pageText
-                        if stableCount is greater than or equal to 2 then exit repeat
-                    end if
-                end try
-            end repeat
-            set finalURL to targetURL
-            set pageTitle to ""
+        set URL of workTab to {_as_literal(url)}
+        repeat 40 times
+            delay 0.25
             try
-                set finalURL to URL of workTab
-                set pageTitle to name of workTab
+                set currentURL to URL of workTab
+                set currentText to text of workTab
+                if currentURL is not "about:blank" and (count of currentText) > 80 then exit repeat
             end try
-            try
-                set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
-                if domText is not "" then set pageText to domText
-            end try
-            if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
-            set pageJson to "{{\\"requested_url\\":" & my jsonString(targetURL) & ",\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & "}}"
-            set end of pageRows to pageJson
         end repeat
+        set finalURL to ""
+        set pageTitle to ""
+        set pageText to ""
         try
-            if (current tab of targetWindow) is workTab then set current tab of targetWindow to originalTab
+            set finalURL to URL of workTab
+            set pageTitle to name of workTab
+            set pageText to text of workTab
         end try
         try
-            close workTab
+            set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
+            if domText is not "" then set pageText to domText
         end try
-        return "[" & my joinText(pageRows, ",") & "]"
+        if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
+        set sessionJson to "{{\\"window_id\\":" & windowId & ",\\"original_tab_index\\":" & originalIndex & ",\\"work_tab_index\\":" & workIndex & ",\\"original_url\\":" & my jsonString(originalURL) & ",\\"expected_url\\":" & my jsonString(finalURL) & "}}"
+        set outputJson to "{{\\"requested_url\\":" & my jsonString({_as_literal(url)}) & ",\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & ",\\"session\\":" & sessionJson & "}}"
+        return outputJson
     on error errorMessage number errorNumber
         try
             if workTab is not missing value then
@@ -234,6 +216,83 @@ tell application "Safari"
 end tell
 '''
 
+
+def _read_script(session: dict, url: str) -> str:
+    helpers = _applescript_json_helpers()
+    window_id = int(session["window_id"])
+    original_index = int(session["original_tab_index"])
+    work_index = int(session["work_tab_index"])
+    expected_url = _as_literal(str(session["expected_url"]))
+    return helpers + f'''
+tell application "Safari"
+    try
+        set targetWindow to window id {window_id}
+        set workTab to tab {work_index} of targetWindow
+        if (URL of workTab) is not {expected_url} then return "{{\\"error\\":\\"session_lost\\"}}"
+        set current tab of targetWindow to workTab
+        set URL of workTab to {_as_literal(url)}
+        set pageText to ""
+        set previousLength to -1
+        set stableCount to 0
+        repeat 20 times
+            delay 0.25
+            try
+                set pageText to text of workTab
+                set currentURL to URL of workTab
+                if currentURL is not "about:blank" and (count of pageText) > 80 then
+                    if (count of pageText) = previousLength then
+                        set stableCount to stableCount + 1
+                    else
+                        set stableCount to 0
+                    end if
+                    set previousLength to count of pageText
+                    if stableCount is greater than or equal to 2 then exit repeat
+                end if
+            end try
+        end repeat
+        set finalURL to URL of workTab
+        set pageTitle to name of workTab
+        try
+            set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
+            if domText is not "" then set pageText to domText
+        end try
+        if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
+        set sessionJson to "{{\\"window_id\\":" & {window_id} & ",\\"original_tab_index\\":" & {original_index} & ",\\"work_tab_index\\":" & {work_index} & ",\\"original_url\\":" & my jsonString({_as_literal(str(session["original_url"]))}) & ",\\"expected_url\\":" & my jsonString(finalURL) & "}}"
+        set outputJson to "{{\\"requested_url\\":" & my jsonString({_as_literal(url)}) & ",\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & ",\\"session\\":" & sessionJson & "}}"
+        return outputJson
+    on error errorMessage number errorNumber
+        return "{{\\"error\\":\\"page_read_failed\\",\\"message\\":" & my jsonString(errorMessage) & "}}"
+    end try
+end tell
+'''
+
+
+def _close_script(session: dict) -> str:
+    helpers = _applescript_json_helpers()
+    window_id = int(session["window_id"])
+    original_index = int(session["original_tab_index"])
+    work_index = int(session["work_tab_index"])
+    original_url = _as_literal(str(session["original_url"]))
+    expected_url = _as_literal(str(session["expected_url"]))
+    return helpers + f'''
+tell application "Safari"
+    try
+        set targetWindow to window id {window_id}
+        set workTab to tab {work_index} of targetWindow
+        if (URL of workTab) is not {expected_url} then return "{{\\"closed\\":false,\\"reason\\":\\"tab_changed\\"}}"
+        if {original_index} is less than or equal to (count of tabs of targetWindow) then
+            set originalTab to tab {original_index} of targetWindow
+            if (URL of originalTab) is {original_url} then
+                if (current tab of targetWindow) is workTab then set current tab of targetWindow to originalTab
+            end if
+        end if
+        close workTab
+        return "{{\\"closed\\":true}}"
+    on error
+        return "{{\\"closed\\":false,\\"reason\\":\\"session_unavailable\\"}}"
+    end try
+end tell
+'''
 
 class _AnchorParser(HTMLParser):
     def __init__(self):
