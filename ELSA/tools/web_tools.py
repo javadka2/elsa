@@ -235,7 +235,7 @@ async def _safari_worker(payload):
                 mode=payload.get("mode", "smart"),
                 progress=lambda **event: _event(**event),
             ),
-            timeout=52,
+            timeout=70,
         )
     except SafariError as error:
         return {"type": "error", "code": error.code}
