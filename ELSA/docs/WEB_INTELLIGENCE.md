@@ -15,7 +15,7 @@ WEB_SEARCH_ENABLED=true
 WEB_SEARCH_PROVIDER=safari
 ```
 
-Obtain the key and check the provider's current quota/pricing at https://brave.com/search/api/. This is a separate service from Groq; the user's key must never be committed or pasted into chat. Do not replace the rest of the .env file.
+No API key is needed for Safari mode. To use it explicitly, set WEB_SEARCH_PROVIDER=safari. Keep the rest of the existing .env file unchanged.
 
 Alternatively, configure a trusted HTTPS SearXNG instance with JSON search enabled:
 
@@ -25,7 +25,7 @@ WEB_SEARCH_PROVIDER=searxng
 SEARXNG_URL=https://your-instance.example.org
 ```
 
-The URL above is a placeholder, not a real configured provider. In this revision SearXNG must be a public HTTPS endpoint. Public anonymous instances may disable JSON, impose limits or have privacy policies that do not suit the user. No random public instance is chosen automatically. `WEB_SEARCH_PROVIDER=auto` chooses Brave if its key exists, otherwise the explicitly configured SearXNG endpoint. Direct public HTML/text links can be retrieved without either search provider. Restart ELSA after editing .env.
+The URL above is a placeholder, not a real configured provider. In this revision SearXNG must be a public HTTPS endpoint. Public anonymous instances may disable JSON, impose limits or have privacy policies that do not suit the user. No random public instance is chosen automatically. WEB_SEARCH_PROVIDER=auto chooses Brave if its key exists, otherwise SearXNG if its URL exists, otherwise Safari. Direct public links can be read in Safari without either external provider. Restart ELSA after editing .env.
 
 Set `WEB_SEARCH_ENABLED=false` to disable backend retrieval, and optionally `VITE_ELSA_WEB_PANEL=0` in the UI build environment to hide the extra panel. Rebuild the UI after changing a Vite setting. No VPN/Xray settings are changed.
 
@@ -48,7 +48,7 @@ Set `WEB_SEARCH_ENABLED=false` to disable backend retrieval, and optionally `VIT
 - Quick: up to 4 search snippets.
 - Smart (default): up to 5 results, attempts to read up to 3 pages.
 - Deep: up to 8 results, attempts to read up to 5 pages. This is broader retrieval, not yet iterative multi-query Deep Research.
-- Fetcher: at most 3 redirects, bounded bytes and request timeout; worker deadline 25 seconds; synthesis deadline 25 seconds. Provider/routing and end-to-end times still require live measurement.
+- HTTP fetcher: at most 3 redirects, bounded bytes and request timeout; worker deadline 25 seconds. Safari: one search tab and one sequential page-reading tab, each closed before completion; Safari call deadline 52 seconds. Synthesis deadline 25 seconds. Provider/routing and end-to-end times still require live measurement.
 - Synthesis: at most 7,600 UTF-8 bytes of selected excerpts plus bounded metadata and the current question; 1,536 completion-token cap for the dedicated web_search purpose, shared Groq rate admission, low reasoning effort. One logical synthesis call; bounded retries may create additional HTTP requests. If model synthesis is unavailable or cites nonexistent source IDs, return labeled excerpts with actual URLs rather than fabricated analysis.
 - Exact repeated retrievals may reuse a per-engine 6-entry cache for 90 seconds; explicit refresh wording bypasses it. Follow-ups reuse recent evidence for up to 15 minutes. No page cache is persisted on disk. Existing normal conversation history can retain the final answer and its source URLs.
 
