@@ -561,6 +561,9 @@ class SafariBrowser:
             if _sensitive_url(safe_url):
                 continue
             self._ensure_running()
+            # Record the pending URL so final cleanup can still identify the tab
+            # if osascript itself times out before returning an updated session.
+            session["expected_url"] = safe_url
             try:
                 raw = self.runner.osascript(_read_script(session, safe_url), timeout=12)
             except AutomationDenied:
@@ -574,14 +577,17 @@ class SafariBrowser:
                 data = json.loads(raw)
             except (ValueError, TypeError):
                 raise SafariError("page_read_failed") from None
-            if isinstance(data, dict) and data.get("error") == "session_lost":
-                raise SafariError("browser_session_lost")
-            if not isinstance(data, dict) or data.get("error"):
-                raise SafariError("page_read_failed", str(data.get("error", "invalid response")) if isinstance(data, dict) else "invalid response")
+            if not isinstance(data, dict):
+                raise SafariError("page_read_failed")
             next_session = data.get("session")
-            if not isinstance(next_session, dict):
+            if isinstance(next_session, dict):
+                session.update(next_session)
+            if data.get("error") == "session_lost":
                 raise SafariError("browser_session_lost")
-            session.update(next_session)
+            if data.get("error"):
+                raise SafariError("page_read_failed", str(data.get("message", data.get("error"))))
+            if not isinstance(data.get("session"), dict):
+                raise SafariError("browser_session_lost")
             results.append(data)
         return results
 
