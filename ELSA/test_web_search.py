@@ -29,6 +29,36 @@ def test_explicit_and_local_routing_helpers():
     assert not web.web_followup_candidate("Show files in my folder", True)
 
 
+
+def test_provider_selection_prefers_configured_api_then_safari():
+    with patch.dict(os.environ, {}, clear=True):
+        assert web._selected_provider() == "safari"
+    with patch.dict(os.environ, {"WEB_SEARCH_PROVIDER": "auto", "SEARXNG_URL": "https://searx.example"}, clear=True):
+        assert web._selected_provider() == "searxng"
+    with patch.dict(os.environ, {"WEB_SEARCH_PROVIDER": "auto", "BRAVE_SEARCH_API_KEY": "fixture"}, clear=True):
+        assert web._selected_provider() == "brave"
+    with patch.dict(os.environ, {"WEB_SEARCH_PROVIDER": "safari", "BRAVE_SEARCH_API_KEY": "fixture"}, clear=True):
+        assert web._selected_provider() == "safari"
+
+
+async def test_auto_provider_uses_safari_without_external_configuration():
+    events = []
+    context = {"request": "Search the web: latest public facts", "emit": events.append, "cache": {}}
+    token = web.web_context.set(context)
+    try:
+        with patch.dict(os.environ, {"WEB_SEARCH_ENABLED": "true"}, clear=True), \
+             patch.object(web, "_safari_worker", new=AsyncMock(return_value=fixture())) as safari_worker, \
+             patch.object(web, "_worker", new=AsyncMock(side_effect=AssertionError("external worker must not run"))), \
+             patch.object(web, "_synthesize", new=AsyncMock(return_value="Observed answer [1].")):
+            result = await web.web_search("ignored", language="en")
+        assert result.ok
+        assert safari_worker.await_count == 1
+        assert safari_worker.call_args.args[0]["query"] == context["request"]
+        assert events[-1]["provider"] == "fixture"
+    finally:
+        web.web_context.reset(token)
+
+
 def fixture():
     return {"type":"result","provider":"fixture","sources":[
         {"id":9,"url":"https://example.com/a","title":"A","snippet":"Actual snippet",
@@ -42,7 +72,7 @@ async def test_context_cache_privacy_and_events():
     context = {"request":"Search the web: actual public question","emit":events.append,"cache":{}}
     token = web.web_context.set(context)
     try:
-        with patch.dict(os.environ, {"WEB_SEARCH_ENABLED":"true"}, clear=True), \
+        with patch.dict(os.environ, {"WEB_SEARCH_ENABLED":"true", "WEB_SEARCH_PROVIDER":"brave"}, clear=True), \
              patch.object(web, "_worker", new=AsyncMock(return_value=fixture())) as worker, \
              patch.object(web, "_synthesize", new=AsyncMock(return_value="Observed answer [1].")) as synth:
             result = await web.web_search("invented query", language="en")
@@ -118,10 +148,12 @@ async def test_actual_router_dispatch_and_site_scope():
 def main():
     worker_tests()
     test_explicit_and_local_routing_helpers()
+    test_provider_selection_prefers_configured_api_then_safari()
+    asyncio.run(test_auto_provider_uses_safari_without_external_configuration())
     asyncio.run(test_context_cache_privacy_and_events())
     asyncio.run(test_synthesis_rejects_invented_citations_and_links())
     asyncio.run(test_actual_router_dispatch_and_site_scope())
-    print("Web adapter and router regression checks passed (4/4)")
+    print("Web adapter and router regression checks passed (6/6)")
 
 
 if __name__ == "__main__":
