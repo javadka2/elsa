@@ -622,7 +622,7 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
             browser.close_session(session)
 
     search_query = re.sub(
-        r"^(?:please\\s+)?(?:search (?:the )?web|web search|search online)\\s*:\\s*",
+        r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*",
         "", query, flags=re.I,
     )
     if site:
