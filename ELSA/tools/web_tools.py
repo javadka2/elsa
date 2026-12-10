@@ -209,6 +209,41 @@ async def _worker(payload):
             await proc.wait()
 
 
+
+def _selected_provider() -> str:
+    """Prefer explicit cloud providers; otherwise use the existing Safari session."""
+    provider = os.getenv("WEB_SEARCH_PROVIDER", "auto").strip().lower()
+    if provider == "auto":
+        if os.getenv("BRAVE_SEARCH_API_KEY", "").strip():
+            return "brave"
+        if os.getenv("SEARXNG_URL", "").strip():
+            return "searxng"
+        return "safari"
+    return provider
+
+
+async def _safari_worker(payload):
+    """Run Safari automation in a bounded thread; never launch a browser process."""
+    from tools.mac.safari_browser import SafariError, collect
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(
+                collect,
+                payload["query"],
+                site=payload.get("site", ""),
+                url=payload.get("url", ""),
+                mode=payload.get("mode", "smart"),
+            ),
+            timeout=52,
+        )
+    except SafariError as error:
+        return {"type": "error", "code": error.code}
+    except asyncio.TimeoutError:
+        return {"type": "error", "code": "browser_timeout"}
+    except Exception:
+        return {"type": "error", "code": "browser_error"}
+
+
 def _fallback(sources, language):
     header = ("این منابع رو پیدا کردم، ولی تحلیل کامل مدل در دسترس نبود. اطلاعات زیر از نتایج جست‌وجو یا متن صفحات گرفته شده:" if language == "fa"
               else "I retrieved these sources, but model synthesis was unavailable. These are excerpts, not a fully analyzed answer:")
@@ -295,8 +330,12 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
     elif cached and time.monotonic() - cached["at"] < 90 and not re.search(r"\b(?:refresh|again|recheck|now)\b|دوباره|الان|به.?روز کن", query, re.I):
         result = {**cached["result"], "provider": "cache"}
     else:
+        payload = {"query": query, "site": site, "url": url, "mode": mode}
         try:
-            result = await _worker({"query": query, "site": site, "url": url, "mode": mode})
+            if _selected_provider() == "safari":
+                result = await _safari_worker(payload)
+            else:
+                result = await _worker(payload)
         except (OSError, ValueError, TypeError):
             return _failure("network_or_provider_error", language)
         if result.get("type") == "error":
