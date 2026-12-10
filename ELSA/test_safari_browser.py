@@ -1,7 +1,6 @@
 """Offline contracts for the Safari-first browser retrieval adapter."""
 from __future__ import annotations
 
-import asyncio
 import json
 import socket
 import subprocess
@@ -50,14 +49,24 @@ def search_response():
         "text": "Example A\nA current description for source A\nExample B\nA description for source B",
         "source": source,
         "dom": "",
+        "session": {
+            "window_id": 10, "original_tab_index": 1, "work_tab_index": 2,
+            "original_url": "https://example.net/home",
+            "expected_url": "https://www.google.com/search?q=latest",
+        },
     })
 
 
 def page_response(url, final_url, title, text):
-    return json.dumps([{
+    return json.dumps({
         "requested_url": url, "url": final_url,
         "title": title, "text": text,
-    }])
+        "session": {
+            "window_id": 10, "original_tab_index": 1, "work_tab_index": 2,
+            "original_url": "https://example.net/home", "expected_url": final_url,
+        },
+    })
+
 
 def test_search_parser_filters_engine_and_private_urls():
     with patch.object(socket, "getaddrinfo", side_effect=dns_public):
@@ -100,8 +109,13 @@ def test_public_url_rejects_internal_and_nonstandard_targets():
             raise AssertionError("Unsafe URL was accepted: " + value)
 
 
-def test_collect_uses_at_most_one_temporary_tab_and_reads_serially():
-    runner = FakeRunner([search_response(), page_response("https://example.com/a", "https://www.example.com/a", "Example A page", "A" * 250), page_response("https://example.org/b", "https://example.org/b", "Example B page", "B" * 50)])
+def test_collect_reuses_one_temporary_tab_and_reads_serially():
+    runner = FakeRunner([
+        search_response(),
+        page_response("https://example.com/a", "https://www.example.com/a", "Example A page", "A" * 250),
+        page_response("https://example.org/b", "https://example.org/b", "Example B page", "B" * 50),
+        '{"closed":true}',
+    ])
     with patch.object(socket, "getaddrinfo", side_effect=dns_public):
         result = safari.collect("latest public information", mode="smart", runner=runner)
     assert result["provider"] == "safari"
@@ -110,34 +124,48 @@ def test_collect_uses_at_most_one_temporary_tab_and_reads_serially():
     assert result["sources"][0]["title"] == "Example A page"
     assert result["sources"][0]["url"] == "https://www.example.com/a"
     assert result["sources"][1]["read"] is False
-    assert len(runner.scripts) == 3
+    assert len(runner.scripts) == 4
     search_script, search_timeout = runner.scripts[0]
     first_read_script, first_read_timeout = runner.scripts[1]
     second_read_script, second_read_timeout = runner.scripts[2]
+    cleanup_script, cleanup_timeout = runner.scripts[3]
     assert "search the web for" in search_script
-    assert "make new tab" in search_script and "close workTab" in search_script
+    assert "make new tab" in search_script and "return outputJson" in search_script
     assert "make new document" not in search_script and "activate" not in search_script.lower()
-    assert "close workTab" in first_read_script and "https://example.com/a" in first_read_script
-    assert "close workTab" in second_read_script and "https://example.org/b" in second_read_script
-    assert search_timeout == 20 and first_read_timeout == 12 and second_read_timeout == 12
-    assert len(runner.shell_calls) == 2
+    assert "tab 2 of targetWindow" in first_read_script and "https://example.com/a" in first_read_script
+    assert "tab 2 of targetWindow" in second_read_script and "https://example.org/b" in second_read_script
+    assert "make new tab" not in first_read_script and "make new tab" not in second_read_script
+    assert "close workTab" in cleanup_script
+    assert search_timeout == 20 and first_read_timeout == 12 and second_read_timeout == 12 and cleanup_timeout == 5
+    assert len(runner.shell_calls) == 4
     assert not runner.outputs
 
 
-def test_quick_mode_uses_only_one_tab_and_does_not_read_pages():
-    runner = FakeRunner([search_response()])
+def test_quick_mode_uses_one_tab_and_does_not_read_pages():
+    runner = FakeRunner([search_response(), '{"closed":true}'])
     with patch.object(socket, "getaddrinfo", side_effect=dns_public):
         result = safari.collect("latest public information", mode="quick", runner=runner)
     assert len(result["sources"]) == 2
-    assert len(runner.scripts) == 1
+    assert len(runner.scripts) == 2
+    assert "close workTab" in runner.scripts[1][0]
     assert not runner.outputs
 
 
 def test_direct_url_reads_without_search():
-    runner = FakeRunner([json.dumps([
-        {"requested_url": "https://example.com/article", "url": "https://example.com/article",
-         "title": "Article", "text": "Public article text " * 20}
-    ])])
+    runner = FakeRunner([
+        json.dumps({
+            "requested_url": "https://example.com/article",
+            "url": "https://example.com/article",
+            "title": "Article",
+            "text": "Public article text " * 20,
+            "session": {
+                "window_id": 10, "original_tab_index": 1, "work_tab_index": 2,
+                "original_url": "https://example.net/home",
+                "expected_url": "https://example.com/article",
+            },
+        }),
+        '{"closed":true}',
+    ])
     with patch.object(socket, "getaddrinfo", side_effect=dns_public):
         result = safari.collect(
             "Read https://example.com/article",
@@ -146,8 +174,9 @@ def test_direct_url_reads_without_search():
         )
     assert result["provider"] == "safari"
     assert result["sources"][0]["read"] is True
-    assert len(runner.scripts) == 1
+    assert len(runner.scripts) == 2
     assert "search the web for" not in runner.scripts[0][0]
+    assert "close workTab" in runner.scripts[1][0]
 
 
 def test_never_launches_safari_when_it_is_not_running():
@@ -160,6 +189,16 @@ def test_never_launches_safari_when_it_is_not_running():
         raise AssertionError("Expected Safari not running to fail closed")
     assert not runner.scripts
 
+
+def test_no_window_is_reported_without_opening_a_new_window():
+    runner = FakeRunner(['{"error":"no_window"}'])
+    try:
+        safari.SafariBrowser(runner).search_page("latest news")
+    except safari.SafariError as error:
+        assert error.code == "browser_no_window"
+    else:
+        raise AssertionError("Expected no-window failure")
+    assert "make new document" not in runner.scripts[0][0]
 
 
 def test_cancelled_request_stops_before_touching_safari():
@@ -175,23 +214,12 @@ def test_cancelled_request_stops_before_touching_safari():
     assert not runner.shell_calls and not runner.scripts
 
 
-def test_no_window_is_reported_without_opening_a_new_window():
-    runner = FakeRunner(['{"error":"no_window"}'])
-    try:
-        safari.SafariBrowser(runner).search_page("latest news")
-    except safari.SafariError as error:
-        assert error.code == "browser_no_window"
-    else:
-        raise AssertionError("Expected no-window failure")
-    assert "make new document" not in runner.scripts[0][0]
-
-
 def main():
     test_search_parser_filters_engine_and_private_urls()
     test_site_scope_and_redirect_unwrap()
     test_public_url_rejects_internal_and_nonstandard_targets()
-    test_collect_uses_at_most_one_temporary_tab_and_reads_serially()
-    test_quick_mode_uses_only_one_tab_and_does_not_read_pages()
+    test_collect_reuses_one_temporary_tab_and_reads_serially()
+    test_quick_mode_uses_one_tab_and_does_not_read_pages()
     test_direct_url_reads_without_search()
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
