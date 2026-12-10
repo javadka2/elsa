@@ -439,6 +439,7 @@ class SafariBrowser:
         return data
 
     def read_pages(self, urls: list[str]) -> list[dict]:
+        self._ensure_running()
         safe_urls = []
         for url in urls[:5]:
             safe = _validate_public_url(url)
@@ -466,7 +467,7 @@ class SafariBrowser:
         return [row for row in data if isinstance(row, dict)]
 
 
-def collect(query: str, *, site: str = "", mode: str = "smart", runner: Runner | None = None) -> dict:
+def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", runner: Runner | None = None) -> dict:
     if not isinstance(query, str) or not query.strip() or len(query) > 1000:
         raise SafariError("invalid_query")
     if mode not in MODES:
@@ -475,6 +476,30 @@ def collect(query: str, *, site: str = "", mode: str = "smart", runner: Runner |
     site = _domain(site) if site else ""
     started = time.monotonic()
     count, page_count = MODES[mode]
+    browser = SafariBrowser(runner)
+
+    if url:
+        target_url = _validate_public_url(url)
+        target_host = (urlsplit(target_url).hostname or "").lower()
+        if site and target_host != site and not target_host.endswith("." + site):
+            raise SafariError("site_redirect")
+        page_rows = browser.read_pages([target_url])
+        page = page_rows[0] if page_rows else {}
+        final_url = _validate_public_url(str(page.get("url") or target_url))
+        final_host = (urlsplit(final_url).hostname or "").lower()
+        if site and final_host != site and not final_host.endswith("." + site):
+            raise SafariError("site_redirect")
+        page_title = _clean(page.get("title"), 180) or target_host
+        page_text = _clean(page.get("text"), MAX_PAGE_TEXT)
+        if not page_text or len(page_text) < 120 or _page_is_blocked(page_title, page_text):
+            raise SafariError("no_sources")
+        return {
+            "sources": [{"id": 1, "url": final_url, "title": page_title, "snippet": "",
+                         "date": "", "text": page_text, "read": True, "provider": "safari"}],
+            "provider": "safari", "mode": mode,
+            "elapsed_ms": round((time.monotonic() - started) * 1000),
+        }
+
     search_query = re.sub(
         r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*",
         "", query, flags=re.I,
@@ -482,7 +507,6 @@ def collect(query: str, *, site: str = "", mode: str = "smart", runner: Runner |
     if site:
         search_query += " site:" + site
 
-    browser = SafariBrowser(runner)
     search_data = browser.search_page(search_query)
     if _page_is_blocked(str(search_data.get("title", "")), str(search_data.get("text", ""))):
         raise SafariError("search_blocked")
