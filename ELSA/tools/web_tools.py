@@ -233,6 +233,7 @@ async def _safari_worker(payload):
                 site=payload.get("site", ""),
                 url=payload.get("url", ""),
                 mode=payload.get("mode", "smart"),
+                progress=lambda **event: _event(**event),
             ),
             timeout=52,
         )
