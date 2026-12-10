@@ -441,6 +441,7 @@ class SafariBrowser:
         self._ensure_running()
         try:
             raw = self.runner.osascript(_search_script(query), timeout=20)
+            self._check_cancelled()
         except AutomationDenied:
             raise SafariError("automation_denied") from None
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
