@@ -261,7 +261,19 @@ tell application "Safari"
         set outputJson to "{{\\"requested_url\\":" & my jsonString({_as_literal(url)}) & ",\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & ",\\"session\\":" & sessionJson & "}}"
         return outputJson
     on error errorMessage number errorNumber
-        return "{{\\"error\\":\\"page_read_failed\\",\\"message\\":" & my jsonString(errorMessage) & "}}"
+        set currentURL to {_as_literal(url)}
+        try
+            set currentURL to URL of workTab
+        end try
+        try
+            set originalTab to tab {original_index} of targetWindow
+            if (URL of originalTab) is {_as_literal(str(session["original_url"]))} then
+                if (current tab of targetWindow) is workTab then set current tab of targetWindow to originalTab
+            end if
+            close workTab
+        end try
+        set sessionJson to "{{\\"window_id\\":" & {window_id} & ",\\"original_tab_index\\":" & {original_index} & ",\\"work_tab_index\\":" & {work_index} & ",\\"original_url\\":" & my jsonString({_as_literal(str(session["original_url"]))}) & ",\\"expected_url\\":" & my jsonString(currentURL) & "}}"
+        return "{{\\"error\\":\\"page_read_failed\\",\\"message\\":" & my jsonString(errorMessage) & ",\\"session\\":" & sessionJson & "}}"
     end try
 end tell
 '''
