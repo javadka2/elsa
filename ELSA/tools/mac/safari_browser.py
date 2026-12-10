@@ -200,7 +200,7 @@ tell application "Safari"
                 if domText is not "" then set pageText to domText
             end try
             if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
-            set pageJson to "{{\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & "}}"
+            set pageJson to "{{\\"requested_url\\":" & my jsonString(targetURL) & ",\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & "}}"
             set end of pageRows to pageJson
         end repeat
         try
