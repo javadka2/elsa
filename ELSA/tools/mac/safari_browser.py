@@ -493,7 +493,7 @@ class SafariBrowser:
             results.extend(row for row in data if isinstance(row, dict))
         return results
 
-def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", runner: Runner | None = None, progress=lambda **_: None) -> dict:
+def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", runner: Runner | None = None, progress=lambda **_: None, cancel_event=None) -> dict:
     if not isinstance(query, str) or not query.strip() or len(query) > 1000:
         raise SafariError("invalid_query")
     if mode not in MODES:
@@ -502,7 +502,7 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
     site = _domain(site) if site else ""
     started = time.monotonic()
     count, page_count = MODES[mode]
-    browser = SafariBrowser(runner)
+    browser = SafariBrowser(runner, cancel_event=cancel_event)
 
     if url:
         progress(stage="reading", mode=mode, provider="safari", total=1)
@@ -539,6 +539,7 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
 
     progress(stage="searching", mode=mode, provider="safari")
     search_data = browser.search_page(search_query)
+    browser._check_cancelled()
     if _page_is_blocked(str(search_data.get("title", "")), str(search_data.get("text", ""))):
         raise SafariError("search_blocked")
     rows = _search_links(search_data, site, count)
