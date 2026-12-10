@@ -64,7 +64,7 @@ export default function WebIntelligence({ state, connection, isProcessing, onSen
             <button type="button" className="web-intelligence-icon" onClick={onCancel} aria-label="Cancel search"><Square size={13}/></button>
           </div>}
           {error && <div className="web-intelligence-note">{error}</div>}
-          {stage === 'error' && <div className="web-intelligence-note">{state?.code === 'provider_not_configured' ? 'Configure Brave or SearXNG. Direct public links are supported.' : 'Search unavailable. See the chat response.'}</div>}
+          {stage === 'error' && <div className="web-intelligence-note">{state?.code === 'provider_not_configured' ? 'Open Safari and allow Automation, or configure Brave/SearXNG. Direct public links are supported.' : 'Search unavailable. See the chat response.'}</div>}
           {stage === 'cancelled' && <div className="web-intelligence-note">Search cancelled.</div>}
           {!sources.length && !active && stage === 'idle' && <div className="web-intelligence-note">Public web search · Sources appear here.</div>}
           {sources.map((source) => (
