@@ -74,7 +74,7 @@ cd ../ui
 npm run build
 ```
 
-The first command uses fixtures only. The integrated acceptance script includes the web adapter/router test and the Safari adapter fixtures; it continues blocking real sockets/subprocesses in test children. Expected integrated count is 21 checks if all scripts pass. The previous branch's post-fix 19/19 and real-Mac gates remain unverified.
+The first command uses fixtures only. The integrated acceptance script includes the web adapter/router test and the Safari adapter fixtures; it continues blocking real sockets/subprocesses in test children. Expected integrated count is 21 checks if all scripts pass. A GitHub Actions workflow also runs the Safari adapter's fake-runner tests on pushes to this feature branch; this does not exercise a real Mac or Safari. The previous branch's post-fix 19/19 and real-Mac gates remain unverified.
 
 Live cases (run after configuring a provider):
 1. Read https://www.python.org/ — direct retrieval, source citation.
