@@ -468,27 +468,30 @@ class SafariBrowser:
             safe = _validate_public_url(url)
             if not _sensitive_url(safe):
                 safe_urls.append(safe)
-        if not safe_urls:
-            return []
-        try:
-            raw = self.runner.osascript(_read_script(safe_urls), timeout=45)
-        except AutomationDenied:
-            raise SafariError("automation_denied") from None
-        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-            message = str(error).lower()
-            if "timeout" in message:
-                raise SafariError("browser_timeout") from None
-            raise SafariError("page_read_failed", str(error)) from None
-        try:
-            data = json.loads(raw)
-        except (ValueError, TypeError):
-            raise SafariError("page_read_failed") from None
-        if isinstance(data, dict) and data.get("error") == "no_window":
-            raise SafariError("browser_no_window")
-        if not isinstance(data, list):
-            raise SafariError("page_read_failed")
-        return [row for row in data if isinstance(row, dict)]
-
+        results = []
+        # One temporary tab per page. This allows cancellation between pages.
+        for safe_url in safe_urls:
+            self._check_cancelled()
+            try:
+                raw = self.runner.osascript(_read_script([safe_url]), timeout=12)
+            except AutomationDenied:
+                raise SafariError("automation_denied") from None
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                message = str(error).lower()
+                if "timeout" in message:
+                    raise SafariError("browser_timeout") from None
+                raise SafariError("page_read_failed", str(error)) from None
+            self._check_cancelled()
+            try:
+                data = json.loads(raw)
+            except (ValueError, TypeError):
+                raise SafariError("page_read_failed") from None
+            if isinstance(data, dict) and data.get("error") == "no_window":
+                raise SafariError("browser_no_window")
+            if not isinstance(data, list):
+                raise SafariError("page_read_failed")
+            results.extend(row for row in data if isinstance(row, dict))
+        return results
 
 def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", runner: Runner | None = None, progress=lambda **_: None) -> dict:
     if not isinstance(query, str) or not query.strip() or len(query) > 1000:
