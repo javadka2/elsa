@@ -1,0 +1,525 @@
+"""Low-overhead, read-only web retrieval through the user's existing Safari session.
+
+This adapter never launches Safari, creates a browser process, installs a driver,
+or keeps tabs open. It uses one temporary tab in the front Safari window and
+closes it after search/read. Search uses Safari's configured default engine.
+"""
+from __future__ import annotations
+
+from html.parser import HTMLParser
+import ipaddress
+import json
+import re
+import socket
+import subprocess
+import time
+from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
+
+from tools.mac.app_control import AutomationDenied, Runner
+
+
+MODES = {"quick": (4, 0), "smart": (5, 3), "deep": (8, 5)}
+MAX_SEARCH_HTML = 200_000
+MAX_SEARCH_TEXT = 20_000
+MAX_PAGE_TEXT = 9_000
+SENSITIVE_PATH = re.compile(
+    r"(?i)(?:^|/)(?:account|accounts|profile|settings|mail|inbox|messages|"
+    r"dashboard|checkout|cart|orders|billing|payments?)(?:/|$)"
+)
+BLOCKED_PAGE = re.compile(
+    r"(?i)(?:verify you are human|checking your browser|unusual traffic|"
+    r"access denied|sign in to continue|log in to continue|subscribe to continue reading)"
+)
+NAV_LABELS = {
+    "all", "images", "image", "videos", "video", "news", "maps", "shopping",
+    "books", "settings", "tools", "next", "previous", "more", "sign in", "log in",
+}
+
+
+class SafariError(RuntimeError):
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(detail or code)
+        self.code = code
+        self.detail = detail[:240]
+
+
+def _as_literal(value: str) -> str:
+    value = str(value).replace("\x00", "").replace("\r", " ").replace("\n", " ")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _applescript_json_helpers() -> str:
+    return r'''
+on replaceText(findText, replacementText, subjectText)
+    set oldDelimiters to AppleScript's text item delimiters
+    set AppleScript's text item delimiters to findText
+    set textParts to text items of subjectText
+    set AppleScript's text item delimiters to replacementText
+    set resultText to textParts as text
+    set AppleScript's text item delimiters to oldDelimiters
+    return resultText
+end replaceText
+
+on jsonString(valueText)
+    set safeText to valueText as text
+    set safeText to my replaceText("\\", "\\\\", safeText)
+    set safeText to my replaceText("\"", "\\\"", safeText)
+    set safeText to my replaceText(return, "\\n", safeText)
+    set safeText to my replaceText(linefeed, "\\n", safeText)
+    set safeText to my replaceText(tab, "\\t", safeText)
+    return "\"" & safeText & "\""
+end jsonString
+
+on joinText(theList, theDelimiter)
+    set oldDelimiters to AppleScript's text item delimiters
+    set AppleScript's text item delimiters to theDelimiter
+    set joinedText to theList as text
+    set AppleScript's text item delimiters to oldDelimiters
+    return joinedText
+end joinText
+'''
+
+
+_JS_CAPTURE = r'''(function(){
+  var body = document.body;
+  var links = Array.prototype.slice.call(document.querySelectorAll("a[href]"), 0, 120)
+    .map(function(a){
+      var parent = a.closest ? a.closest("div") : a.parentElement;
+      var snippet = parent ? (parent.innerText || "") : "";
+      return {
+        href: a.href || "",
+        text: (a.innerText || a.getAttribute("aria-label") || a.title || "").replace(/\s+/g, " ").trim(),
+        snippet: snippet.replace(/\s+/g, " ").trim().slice(0, 500)
+      };
+    });
+  return JSON.stringify({
+    url: location.href,
+    title: document.title || "",
+    text: body ? (body.innerText || "") : "",
+    links: links
+  });
+})()'''
+
+_JS_PAGE_TEXT = r'''(function(){
+  var body = document.body;
+  return body ? (body.innerText || "") : "";
+})()'''
+
+
+def _search_script(query: str) -> str:
+    helpers = _applescript_json_helpers()
+    return helpers + f'''
+tell application "Safari"
+    if (count of windows) is 0 then return "{{\\"error\\":\\"no_window\\"}}"
+    set targetWindow to front window
+    set originalTab to current tab of targetWindow
+    set workTab to missing value
+    try
+        set workTab to make new tab at end of tabs of targetWindow with properties {{URL:"about:blank"}}
+        set current tab of targetWindow to workTab
+        search the web for {_as_literal(query)} in workTab
+        repeat 40 times
+            delay 0.25
+            try
+                set currentURL to URL of workTab
+                set currentText to text of workTab
+                if currentURL is not "about:blank" and (count of currentText) > 50 then exit repeat
+            end try
+        end repeat
+        set resultURL to URL of workTab
+        set resultTitle to name of workTab
+        set resultText to text of workTab
+        set resultSource to source of workTab
+        if (count of resultText) > {MAX_SEARCH_TEXT} then set resultText to text 1 thru {MAX_SEARCH_TEXT} of resultText
+        if (count of resultSource) > {MAX_SEARCH_HTML} then set resultSource to text 1 thru {MAX_SEARCH_HTML} of resultSource
+        set domData to ""
+        try
+            set domData to do JavaScript {_as_literal(_JS_CAPTURE)} in workTab
+        end try
+        set outputJson to "{{\\"url\\":" & my jsonString(resultURL) & ",\\"title\\":" & my jsonString(resultTitle) & ",\\"text\\":" & my jsonString(resultText) & ",\\"source\\":" & my jsonString(resultSource) & ",\\"dom\\":" & my jsonString(domData) & "}}"
+        try
+            if (current tab of targetWindow) is workTab then set current tab of targetWindow to originalTab
+        end try
+        try
+            close workTab
+        end try
+        return outputJson
+    on error errorMessage number errorNumber
+        try
+            if workTab is not missing value then
+                if (current tab of targetWindow) is workTab then set current tab of targetWindow to originalTab
+                close workTab
+            end if
+        end try
+        return "{{\\"error\\":\\"script_error\\",\\"message\\":" & my jsonString(errorMessage) & ",\\"number\\":" & errorNumber & "}}"
+    end try
+end tell
+'''
+
+
+def _read_script(urls: list[str]) -> str:
+    helpers = _applescript_json_helpers()
+    url_list = "{" + ", ".join(_as_literal(url) for url in urls) + "}"
+    return helpers + f'''
+tell application "Safari"
+    if (count of windows) is 0 then return "{{\\"error\\":\\"no_window\\"}}"
+    set targetWindow to front window
+    set originalTab to current tab of targetWindow
+    set workTab to missing value
+    set pageRows to {{}}
+    try
+        set workTab to make new tab at end of tabs of targetWindow with properties {{URL:"about:blank"}}
+        set current tab of targetWindow to workTab
+        set urlList to {url_list}
+        repeat with urlItem in urlList
+            set targetURL to contents of urlItem
+            set URL of workTab to targetURL
+            set pageText to ""
+            set previousLength to -1
+            set stableCount to 0
+            repeat 20 times
+                delay 0.25
+                try
+                    set pageText to text of workTab
+                    set currentURL to URL of workTab
+                    if currentURL is not "about:blank" and (count of pageText) > 80 then
+                        if (count of pageText) = previousLength then
+                            set stableCount to stableCount + 1
+                        else
+                            set stableCount to 0
+                        end if
+                        set previousLength to count of pageText
+                        if stableCount is greater than or equal to 2 then exit repeat
+                    end if
+                end try
+            end repeat
+            set finalURL to URL of workTab
+            set pageTitle to name of workTab
+            try
+                set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
+                if domText is not "" then set pageText to domText
+            end try
+            if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
+            set pageJson to "{{\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & "}}"
+            set end of pageRows to pageJson
+        end repeat
+        try
+            if (current tab of targetWindow) is workTab then set current tab of targetWindow to originalTab
+        end try
+        try
+            close workTab
+        end try
+        return "[" & my joinText(pageRows, ",") & "]"
+    on error errorMessage number errorNumber
+        try
+            if workTab is not missing value then
+                if (current tab of targetWindow) is workTab then set current tab of targetWindow to originalTab
+                close workTab
+            end if
+        end try
+        return "{{\\"error\\":\\"script_error\\",\\"message\\":" & my jsonString(errorMessage) & ",\\"number\\":" & errorNumber & "}}"
+    end try
+end tell
+'''
+
+
+class _AnchorParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links: list[dict] = []
+        self.current: dict | None = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "a" and self.current is None:
+            values = dict(attrs)
+            self.current = {
+                "href": values.get("href", ""),
+                "text": [],
+                "label": values.get("aria-label", "") or values.get("title", ""),
+            }
+
+    def handle_data(self, data):
+        if self.current is not None:
+            self.current["text"].append(data)
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self.current is not None:
+            self.links.append({
+                "href": self.current["href"],
+                "text": " ".join(" ".join(self.current["text"]).split()) or self.current["label"],
+                "snippet": "",
+            })
+            self.current = None
+
+
+def _clean(value: object, limit: int) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
+
+
+def _is_public_ip(value: str) -> bool:
+    ip = ipaddress.ip_address(value)
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped or ip.sixtofour or ip.teredo or ip not in ipaddress.ip_network("2000::/3"):
+            return False
+    return ip.is_global and not ip.is_multicast and not ip.is_reserved and not ip.is_unspecified
+
+
+def _validate_public_url(value: str, *, resolve: bool = True) -> str:
+    if not isinstance(value, str) or not value or len(value) > 2048 or re.search(r"[\s\\\x00-\x1f\x7f]", value):
+        raise SafariError("blocked_url")
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+        port = parts.port
+        if parts.scheme not in {"http", "https"} or not host or parts.username is not None or parts.password is not None:
+            raise ValueError
+        if port not in {None, 80 if parts.scheme == "http" else 443}:
+            raise ValueError
+        host = host.encode("idna").decode("ascii").lower().rstrip(".")
+        if "." not in host and ":" not in host:
+            raise ValueError
+        if host.endswith((".localhost", ".local", ".internal", ".home", ".lan", ".test", ".invalid", ".onion")):
+            raise ValueError
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            if not re.fullmatch(r"[a-z0-9.-]+", host):
+                raise ValueError
+        else:
+            if not _is_public_ip(str(ip)):
+                raise ValueError
+        if resolve and "." in host:
+            rows = socket.getaddrinfo(host, port or (443 if parts.scheme == "https" else 80), type=socket.SOCK_STREAM)
+            ips = list(dict.fromkeys(row[4][0] for row in rows))
+            if not ips or any(not _is_public_ip(ip) for ip in ips):
+                raise ValueError
+        netloc = f"[{host}]" if ":" in host else host
+        return urlunsplit((parts.scheme, netloc, parts.path or "/", parts.query, ""))
+    except (ValueError, UnicodeError, OSError):
+        raise SafariError("blocked_url") from None
+
+
+def _domain(value: str) -> str:
+    host = str(value or "").strip().lower().rstrip(".")
+    if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host):
+        raise SafariError("invalid_site")
+    _validate_public_url("https://" + host, resolve=False)
+    return host
+
+
+def _unwrap_search_redirect(value: str) -> str:
+    try:
+        parts = urlsplit(value)
+        params = parse_qs(parts.query)
+        host = (parts.hostname or "").lower()
+        if (host.endswith("google.com") or re.match(r"^(?:www\.)?google\.[a-z.]+$", host)) and parts.path == "/url":
+            for key in ("q", "url"):
+                candidate = params.get(key, [""])[0]
+                if candidate.startswith(("http://", "https://")):
+                    return candidate
+        if host.endswith("duckduckgo.com") and parts.path.startswith("/l/"):
+            candidate = params.get("uddg", [""])[0]
+            if candidate.startswith(("http://", "https://")):
+                return candidate
+        if host.endswith("search.yahoo.com") and params.get("RU"):
+            candidate = params["RU"][0]
+            if candidate.startswith(("http://", "https://")):
+                return candidate
+    except ValueError:
+        pass
+    return value
+
+
+def _snippet_for_title(text: str, title: str) -> str:
+    if not text or not title:
+        return ""
+    index = text.casefold().find(title.casefold())
+    if index < 0:
+        return ""
+    excerpt = text[index + len(title): index + len(title) + 650]
+    excerpt = re.sub(r"(?i)\b(?:cached|translate this result|feedback|more results)\b", " ", excerpt)
+    return _clean(excerpt, 450)
+
+
+def _search_links(search_data: dict, site: str, limit: int) -> list[dict]:
+    search_url = str(search_data.get("url", ""))
+    if not search_url.startswith(("http://", "https://")):
+        raise SafariError("search_failed")
+    search_host = (urlsplit(search_url).hostname or "").lower()
+    raw_links: list[dict] = []
+    dom = search_data.get("dom")
+    if isinstance(dom, str) and dom:
+        try:
+            dom_object = json.loads(dom)
+            if isinstance(dom_object, dict) and isinstance(dom_object.get("links"), list):
+                raw_links = [row for row in dom_object["links"] if isinstance(row, dict)]
+        except (ValueError, TypeError):
+            raw_links = []
+    if not raw_links:
+        parser = _AnchorParser()
+        parser.feed(str(search_data.get("source", "")))
+        raw_links = parser.links
+
+    rows = []
+    seen = set()
+    for item in raw_links:
+        href = item.get("href", "")
+        if not isinstance(href, str) or not href:
+            continue
+        href = urljoin(search_url, href)
+        href = _unwrap_search_redirect(href)
+        try:
+            candidate = _validate_public_url(href)
+            parts = urlsplit(candidate)
+            host = (parts.hostname or "").lower()
+        except (SafariError, ValueError):
+            continue
+        if host == search_host or host.endswith("." + search_host):
+            continue
+        if site and host != site and not host.endswith("." + site):
+            continue
+        title = _clean(item.get("text") or item.get("title") or item.get("label"), 180)
+        if len(title) < 4 or title.casefold() in NAV_LABELS or candidate in seen:
+            continue
+        seen.add(candidate)
+        rows.append({
+            "url": candidate,
+            "title": title or host,
+            "snippet": _clean(item.get("snippet"), 450) or _snippet_for_title(str(search_data.get("text", "")), title),
+            "date": "",
+            "provider": "safari",
+        })
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def _sensitive_url(url: str) -> bool:
+    return bool(SENSITIVE_PATH.search(urlsplit(url).path or "/"))
+
+
+def _page_is_blocked(title: str, text: str) -> bool:
+    sample = (title + "\n" + text[:1600]).strip()
+    return bool(BLOCKED_PAGE.search(sample))
+
+
+class SafariBrowser:
+    def __init__(self, runner: Runner | None = None):
+        self.runner = runner or Runner()
+
+    def _ensure_running(self) -> None:
+        try:
+            self.runner.shell(["/usr/bin/pgrep", "-x", "Safari"], timeout=3)
+        except subprocess.CalledProcessError:
+            raise SafariError("browser_not_running") from None
+        except (OSError, subprocess.TimeoutExpired):
+            raise SafariError("browser_probe_failed") from None
+
+    def search_page(self, query: str) -> dict:
+        self._ensure_running()
+        try:
+            raw = self.runner.osascript(_search_script(query), timeout=20)
+        except AutomationDenied:
+            raise SafariError("automation_denied") from None
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            message = str(error).lower()
+            if "timeout" in message:
+                raise SafariError("browser_timeout") from None
+            raise SafariError("search_failed", str(error)) from None
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            raise SafariError("search_results_unreadable") from None
+        if not isinstance(data, dict):
+            raise SafariError("search_results_unreadable")
+        if data.get("error") == "no_window":
+            raise SafariError("browser_no_window")
+        if data.get("error"):
+            raise SafariError("search_failed", str(data.get("message", data.get("error"))))
+        return data
+
+    def read_pages(self, urls: list[str]) -> list[dict]:
+        safe_urls = []
+        for url in urls[:5]:
+            safe = _validate_public_url(url)
+            if not _sensitive_url(safe):
+                safe_urls.append(safe)
+        if not safe_urls:
+            return []
+        try:
+            raw = self.runner.osascript(_read_script(safe_urls), timeout=45)
+        except AutomationDenied:
+            raise SafariError("automation_denied") from None
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            message = str(error).lower()
+            if "timeout" in message:
+                raise SafariError("browser_timeout") from None
+            raise SafariError("page_read_failed", str(error)) from None
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            raise SafariError("page_read_failed") from None
+        if isinstance(data, dict) and data.get("error") == "no_window":
+            raise SafariError("browser_no_window")
+        if not isinstance(data, list):
+            raise SafariError("page_read_failed")
+        return [row for row in data if isinstance(row, dict)]
+
+
+def collect(query: str, *, site: str = "", mode: str = "smart", runner: Runner | None = None) -> dict:
+    if not isinstance(query, str) or not query.strip() or len(query) > 1000:
+        raise SafariError("invalid_query")
+    if mode not in MODES:
+        raise SafariError("invalid_mode")
+    query = " ".join(query.split())
+    site = _domain(site) if site else ""
+    started = time.monotonic()
+    count, page_count = MODES[mode]
+    search_query = re.sub(
+        r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*",
+        "", query, flags=re.I,
+    )
+    if site:
+        search_query += " site:" + site
+
+    browser = SafariBrowser(runner)
+    search_data = browser.search_page(search_query)
+    if _page_is_blocked(str(search_data.get("title", "")), str(search_data.get("text", ""))):
+        raise SafariError("search_blocked")
+    rows = _search_links(search_data, site, count)
+    if not rows:
+        raise SafariError("no_results")
+
+    page_data = browser.read_pages([row["url"] for row in rows[:page_count]]) if page_count else []
+    by_url = {str(row.get("url", "")): row for row in page_data}
+    sources = []
+    for row in rows:
+        page = by_url.get(row["url"], {})
+        final_url = str(page.get("url") or row["url"])
+        try:
+            final_url = _validate_public_url(final_url)
+            final_host = (urlsplit(final_url).hostname or "").lower()
+            if site and final_host != site and not final_host.endswith("." + site):
+                raise SafariError("site_redirect")
+        except SafariError:
+            final_url = row["url"]
+            page = {}
+        page_title = _clean(page.get("title"), 180)
+        page_text = _clean(page.get("text"), MAX_PAGE_TEXT)
+        readable = bool(page_text) and len(page_text) >= 120 and not _page_is_blocked(page_title, page_text)
+        sources.append({
+            "id": len(sources) + 1,
+            "url": final_url,
+            "title": page_title or row["title"],
+            "snippet": row["snippet"],
+            "date": row["date"],
+            "text": page_text if readable else "",
+            "read": readable,
+            "provider": "safari",
+        })
+    return {
+        "sources": sources,
+        "provider": "safari",
+        "mode": mode,
+        "elapsed_ms": round((time.monotonic() - started) * 1000),
+    }
