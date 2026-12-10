@@ -1,0 +1,187 @@
+"""Offline contracts for the Safari-first browser retrieval adapter."""
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+import subprocess
+from unittest.mock import patch
+
+from tools.mac import safari_browser as safari
+
+
+class FakeRunner:
+    def __init__(self, outputs=(), *, running=True):
+        self.outputs = list(outputs)
+        self.running = running
+        self.scripts = []
+        self.shell_calls = []
+
+    def shell(self, args, timeout=10, stdin=None):
+        self.shell_calls.append((args, timeout))
+        if not self.running:
+            raise subprocess.CalledProcessError(1, args)
+        return "12345\n"
+
+    def osascript(self, script, timeout=25):
+        self.scripts.append((script, timeout))
+        if not self.outputs:
+            raise AssertionError("Unexpected AppleScript call")
+        return self.outputs.pop(0)
+
+
+def dns_public(*args, **kwargs):
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+
+
+def search_response():
+    source = """
+    <html><body>
+      <a href="https://example.com/a">Example A</a>
+      <a href="https://example.org/b">Example B</a>
+      <a href="https://www.google.com/search?q=another">Next</a>
+      <a href="http://127.0.0.1/admin">Private admin</a>
+    </body></html>
+    """
+    return json.dumps({
+        "url": "https://www.google.com/search?q=latest",
+        "title": "Google Search",
+        "text": "Example A\nA current description for source A\nExample B\nA description for source B",
+        "source": source,
+        "dom": "",
+    })
+
+
+def page_response():
+    return json.dumps([
+        {"requested_url": "https://example.com/a", "url": "https://example.com/a",
+         "title": "Example A page", "text": "A" * 250},
+        {"requested_url": "https://example.org/b", "url": "https://example.org/b",
+         "title": "Example B page", "text": "B" * 50},
+    ])
+
+
+def test_search_parser_filters_engine_and_private_urls():
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        rows = safari._search_links(json.loads(search_response()), "", 5)
+    assert [row["url"] for row in rows] == ["https://example.com/a", "https://example.org/b"]
+    assert rows[0]["snippet"].startswith("A current description")
+    assert all(row["provider"] == "safari" for row in rows)
+
+
+def test_site_scope_and_redirect_unwrap():
+    data = {
+        "url": "https://www.google.com/search?q=example",
+        "title": "Search",
+        "text": "",
+        "source": '<a href="https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Fstory">Example story</a>'
+                  '<a href="https://example.org/outside">Outside story</a>',
+        "dom": "",
+    }
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        rows = safari._search_links(data, "example.com", 5)
+    assert len(rows) == 1
+    assert rows[0]["url"] == "https://example.com/story"
+
+
+def test_public_url_rejects_internal_and_nonstandard_targets():
+    for value in (
+        "file:///etc/passwd",
+        "http://127.0.0.1/admin",
+        "http://192.168.1.1/",
+        "https://printer.local/",
+        "https://example.com:8443/",
+        "https://user:pass@example.com/",
+    ):
+        try:
+            safari._validate_public_url(value, resolve=False)
+        except safari.SafariError as error:
+            assert error.code == "blocked_url"
+        else:
+            raise AssertionError("Unsafe URL was accepted: " + value)
+
+
+def test_collect_reuses_one_temporary_tab_and_reads_serially():
+    runner = FakeRunner([search_response(), page_response()])
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        result = safari.collect("latest public information", mode="smart", runner=runner)
+    assert result["provider"] == "safari"
+    assert len(result["sources"]) == 2
+    assert result["sources"][0]["read"] is True
+    assert result["sources"][0]["title"] == "Example A page"
+    assert result["sources"][1]["read"] is False
+    assert len(runner.scripts) == 2
+    search_script, search_timeout = runner.scripts[0]
+    read_script, read_timeout = runner.scripts[1]
+    assert "search the web for" in search_script
+    assert "make new tab" in search_script and "close workTab" in search_script
+    assert "make new document" not in search_script and "activate" not in search_script.lower()
+    assert "close workTab" in read_script
+    assert "https://example.com/a" in read_script and "https://example.org/b" in read_script
+    assert search_timeout == 20 and read_timeout == 45
+    assert len(runner.shell_calls) == 2
+    assert not runner.outputs
+
+
+def test_quick_mode_uses_only_one_tab_and_does_not_read_pages():
+    runner = FakeRunner([search_response()])
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        result = safari.collect("latest public information", mode="quick", runner=runner)
+    assert len(result["sources"]) == 2
+    assert len(runner.scripts) == 1
+    assert not runner.outputs
+
+
+def test_direct_url_reads_without_search():
+    runner = FakeRunner([json.dumps([
+        {"requested_url": "https://example.com/article", "url": "https://example.com/article",
+         "title": "Article", "text": "Public article text " * 20}
+    ])])
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        result = safari.collect(
+            "Read https://example.com/article",
+            url="https://example.com/article",
+            runner=runner,
+        )
+    assert result["provider"] == "safari"
+    assert result["sources"][0]["read"] is True
+    assert len(runner.scripts) == 1
+    assert "search the web for" not in runner.scripts[0][0]
+
+
+def test_never_launches_safari_when_it_is_not_running():
+    runner = FakeRunner(running=False)
+    try:
+        safari.collect("latest news", runner=runner)
+    except safari.SafariError as error:
+        assert error.code == "browser_not_running"
+    else:
+        raise AssertionError("Expected Safari not running to fail closed")
+    assert not runner.scripts
+
+
+def test_no_window_is_reported_without_opening_a_new_window():
+    runner = FakeRunner(['{"error":"no_window"}'])
+    try:
+        safari.SafariBrowser(runner).search_page("latest news")
+    except safari.SafariError as error:
+        assert error.code == "browser_no_window"
+    else:
+        raise AssertionError("Expected no-window failure")
+    assert "make new document" not in runner.scripts[0][0]
+
+
+def main():
+    test_search_parser_filters_engine_and_private_urls()
+    test_site_scope_and_redirect_unwrap()
+    test_public_url_rejects_internal_and_nonstandard_targets()
+    test_collect_reuses_one_temporary_tab_and_reads_serially()
+    test_quick_mode_uses_only_one_tab_and_does_not_read_pages()
+    test_direct_url_reads_without_search()
+    test_never_launches_safari_when_it_is_not_running()
+    test_no_window_is_reported_without_opening_a_new_window()
+    print("Safari browser adapter offline checks passed (8/8)")
+
+
+if __name__ == "__main__":
+    main()
