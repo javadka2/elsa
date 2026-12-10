@@ -5,6 +5,7 @@ import asyncio
 import json
 import socket
 import subprocess
+import threading
 from unittest.mock import patch
 
 from tools.mac import safari_browser as safari
@@ -160,6 +161,20 @@ def test_never_launches_safari_when_it_is_not_running():
     assert not runner.scripts
 
 
+
+def test_cancelled_request_stops_before_touching_safari():
+    event = threading.Event()
+    event.set()
+    runner = FakeRunner()
+    try:
+        safari.collect("latest news", runner=runner, cancel_event=event)
+    except safari.SafariError as error:
+        assert error.code == "cancelled"
+    else:
+        raise AssertionError("Expected cancelled request to stop")
+    assert not runner.shell_calls and not runner.scripts
+
+
 def test_no_window_is_reported_without_opening_a_new_window():
     runner = FakeRunner(['{"error":"no_window"}'])
     try:
@@ -180,7 +195,8 @@ def main():
     test_direct_url_reads_without_search()
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
-    print("Safari browser adapter offline checks passed (8/8)")
+    test_cancelled_request_stops_before_touching_safari()
+    print("Safari browser adapter offline checks passed (9/9)")
 
 
 if __name__ == "__main__":
