@@ -495,18 +495,8 @@ class SafariBrowser:
         except (OSError, subprocess.TimeoutExpired):
             raise SafariError("browser_probe_failed") from None
 
-    def search_page(self, query: str) -> dict:
-        self._ensure_running()
-        try:
-            raw = self.runner.osascript(_search_script(query), timeout=20)
-            self._check_cancelled()
-        except AutomationDenied:
-            raise SafariError("automation_denied") from None
-        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-            message = str(error).lower()
-            if "timeout" in message:
-                raise SafariError("browser_timeout") from None
-            raise SafariError("search_failed", str(error)) from None
+    @staticmethod
+    def _decode(raw: str) -> dict:
         try:
             data = json.loads(raw)
         except (ValueError, TypeError):
@@ -515,28 +505,56 @@ class SafariBrowser:
             raise SafariError("search_results_unreadable")
         if data.get("error") == "no_window":
             raise SafariError("browser_no_window")
+        if data.get("error") == "session_lost":
+            raise SafariError("browser_session_lost")
         if data.get("error"):
             raise SafariError("search_failed", str(data.get("message", data.get("error"))))
+        if not isinstance(data.get("session"), dict):
+            raise SafariError("browser_session_lost")
         return data
 
-    def read_pages(self, urls: list[str]) -> list[dict]:
+    def search_page(self, query: str) -> tuple[dict, dict]:
         self._ensure_running()
-        safe_urls = []
-        for url in urls[:5]:
-            safe = _validate_public_url(url)
-            if not _sensitive_url(safe):
-                safe_urls.append(safe)
+        try:
+            raw = self.runner.osascript(_search_script(query), timeout=20)
+        except AutomationDenied:
+            raise SafariError("automation_denied") from None
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            if "timeout" in str(error).lower():
+                raise SafariError("browser_timeout") from None
+            raise SafariError("search_failed", str(error)) from None
+        self._check_cancelled()
+        data = self._decode(raw)
+        return data, data["session"]
+
+    def open_page(self, url: str) -> tuple[dict, dict]:
+        self._ensure_running()
+        try:
+            raw = self.runner.osascript(_open_script(url), timeout=20)
+        except AutomationDenied:
+            raise SafariError("automation_denied") from None
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            if "timeout" in str(error).lower():
+                raise SafariError("browser_timeout") from None
+            raise SafariError("page_read_failed", str(error)) from None
+        self._check_cancelled()
+        data = self._decode(raw)
+        return data, data["session"]
+
+    def read_pages(self, urls: list[str], session: dict) -> list[dict]:
         results = []
-        # One temporary tab per page. This allows cancellation between pages.
-        for safe_url in safe_urls:
+        for url in urls[:5]:
             self._check_cancelled()
+            safe_url = _validate_public_url(url)
+            if _sensitive_url(safe_url):
+                continue
+            self._ensure_running()
             try:
-                raw = self.runner.osascript(_read_script([safe_url]), timeout=12)
+                raw = self.runner.osascript(_read_script(session, safe_url), timeout=12)
             except AutomationDenied:
                 raise SafariError("automation_denied") from None
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-                message = str(error).lower()
-                if "timeout" in message:
+                if "timeout" in str(error).lower():
                     raise SafariError("browser_timeout") from None
                 raise SafariError("page_read_failed", str(error)) from None
             self._check_cancelled()
@@ -544,12 +562,26 @@ class SafariBrowser:
                 data = json.loads(raw)
             except (ValueError, TypeError):
                 raise SafariError("page_read_failed") from None
-            if isinstance(data, dict) and data.get("error") == "no_window":
-                raise SafariError("browser_no_window")
-            if not isinstance(data, list):
-                raise SafariError("page_read_failed")
-            results.extend(row for row in data if isinstance(row, dict))
+            if isinstance(data, dict) and data.get("error") == "session_lost":
+                raise SafariError("browser_session_lost")
+            if not isinstance(data, dict) or data.get("error"):
+                raise SafariError("page_read_failed", str(data.get("error", "invalid response")) if isinstance(data, dict) else "invalid response")
+            next_session = data.get("session")
+            if not isinstance(next_session, dict):
+                raise SafariError("browser_session_lost")
+            session.update(next_session)
+            results.append(data)
         return results
+
+    def close_session(self, session: dict | None) -> None:
+        if not isinstance(session, dict):
+            return
+        # Do not let cleanup launch Safari if the user closed it mid-task.
+        try:
+            self.runner.shell(["/usr/bin/pgrep", "-x", "Safari"], timeout=3)
+            self.runner.osascript(_close_script(session), timeout=5)
+        except Exception:
+            return
 
 def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", runner: Runner | None = None, progress=lambda **_: None, cancel_event=None) -> dict:
     if not isinstance(query, str) or not query.strip() or len(query) > 1000:
