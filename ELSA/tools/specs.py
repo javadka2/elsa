@@ -363,7 +363,7 @@ SPECS: list[ToolSpec] = [
 SPECS.append(ToolSpec(
     "web_search", "web", "read",
     "جست‌وجوی وب و خواندن صفحات عمومی با منابع واقعی",
-    "Search public web pages and answer with sources (configured provider)",
+    "Search and read public web pages with sources (existing Safari session by default; optional Brave/SearXNG)",
     '{"query":"current user public question","site":"optional public domain without scheme","url":"exact public URL explicitly in user request or empty","mode":"quick|smart|deep","followup":false}',
 ))
 
