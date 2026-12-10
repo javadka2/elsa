@@ -596,79 +596,83 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
 
     if url:
         progress(stage="reading", mode=mode, provider="safari", total=1)
-        browser._ensure_running()
         target_url = _validate_public_url(url)
         target_host = (urlsplit(target_url).hostname or "").lower()
         if site and target_host != site and not target_host.endswith("." + site):
             raise SafariError("site_redirect")
-        page_rows = browser.read_pages([target_url])
-        page = page_rows[0] if page_rows else {}
-        final_url = _validate_public_url(str(page.get("url") or target_url))
-        if _sensitive_url(final_url):
-            raise SafariError("no_sources")
-        final_host = (urlsplit(final_url).hostname or "").lower()
-        if site and final_host != site and not final_host.endswith("." + site):
-            raise SafariError("site_redirect")
-        page_title = _clean(page.get("title"), 180) or target_host
-        page_text = _clean(page.get("text"), MAX_PAGE_TEXT)
-        if not page_text or len(page_text) < 120 or _page_is_blocked(page_title, page_text):
-            raise SafariError("no_sources")
-        return {
-            "sources": [{"id": 1, "url": final_url, "title": page_title, "snippet": "",
-                         "date": "", "text": page_text, "read": True, "provider": "safari"}],
-            "provider": "safari", "mode": mode,
-            "elapsed_ms": round((time.monotonic() - started) * 1000),
-        }
+        page, session = browser.open_page(target_url)
+        try:
+            final_url = _validate_public_url(str(page.get("url") or target_url))
+            if _sensitive_url(final_url):
+                raise SafariError("no_sources")
+            final_host = (urlsplit(final_url).hostname or "").lower()
+            if site and final_host != site and not final_host.endswith("." + site):
+                raise SafariError("site_redirect")
+            page_title = _clean(page.get("title"), 180) or target_host
+            page_text = _clean(page.get("text"), MAX_PAGE_TEXT)
+            if not page_text or len(page_text) < 120 or _page_is_blocked(page_title, page_text):
+                raise SafariError("no_sources")
+            return {
+                "sources": [{"id": 1, "url": final_url, "title": page_title, "snippet": "",
+                             "date": "", "text": page_text, "read": True, "provider": "safari"}],
+                "provider": "safari", "mode": mode,
+                "elapsed_ms": round((time.monotonic() - started) * 1000),
+            }
+        finally:
+            browser.close_session(session)
 
     search_query = re.sub(
-        r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*",
+        r"^(?:please\\s+)?(?:search (?:the )?web|web search|search online)\\s*:\\s*",
         "", query, flags=re.I,
     )
     if site:
         search_query += " site:" + site
 
     progress(stage="searching", mode=mode, provider="safari")
-    search_data = browser.search_page(search_query)
-    browser._check_cancelled()
-    if _page_is_blocked(str(search_data.get("title", "")), str(search_data.get("text", ""))):
-        raise SafariError("search_blocked")
-    rows = _search_links(search_data, site, count)
-    if not rows:
-        raise SafariError("no_results")
+    search_data, session = browser.search_page(search_query)
+    try:
+        browser._check_cancelled()
+        if _page_is_blocked(str(search_data.get("title", "")), str(search_data.get("text", ""))):
+            raise SafariError("search_blocked")
+        rows = _search_links(search_data, site, count)
+        if not rows:
+            raise SafariError("no_results")
 
-    progress(stage="reading", mode=mode, provider="safari", total=min(len(rows), page_count))
-    page_data = browser.read_pages([row["url"] for row in rows[:page_count]]) if page_count else []
-    by_url = {str(row.get("requested_url") or row.get("url", "")): row for row in page_data}
-    sources = []
-    for row in rows:
-        page = by_url.get(row["url"], {})
-        final_url = str(page.get("url") or row["url"])
-        try:
-            final_url = _validate_public_url(final_url)
-            if _sensitive_url(final_url):
-                raise SafariError("site_redirect")
-            final_host = (urlsplit(final_url).hostname or "").lower()
-            if site and final_host != site and not final_host.endswith("." + site):
-                raise SafariError("site_redirect")
-        except SafariError:
-            final_url = row["url"]
-            page = {}
-        page_title = _clean(page.get("title"), 180)
-        page_text = _clean(page.get("text"), MAX_PAGE_TEXT)
-        readable = bool(page_text) and len(page_text) >= 120 and not _page_is_blocked(page_title, page_text)
-        sources.append({
-            "id": len(sources) + 1,
-            "url": final_url,
-            "title": page_title or row["title"],
-            "snippet": row["snippet"],
-            "date": row["date"],
-            "text": page_text if readable else "",
-            "read": readable,
+        progress(stage="reading", mode=mode, provider="safari", total=min(len(rows), page_count))
+        page_data = browser.read_pages([row["url"] for row in rows[:page_count]], session) if page_count else []
+        by_url = {str(row.get("requested_url") or row.get("url", "")): row for row in page_data}
+        sources = []
+        for row in rows:
+            page = by_url.get(row["url"], {})
+            final_url = str(page.get("url") or row["url"])
+            try:
+                final_url = _validate_public_url(final_url)
+                if _sensitive_url(final_url):
+                    raise SafariError("site_redirect")
+                final_host = (urlsplit(final_url).hostname or "").lower()
+                if site and final_host != site and not final_host.endswith("." + site):
+                    raise SafariError("site_redirect")
+            except SafariError:
+                final_url = row["url"]
+                page = {}
+            page_title = _clean(page.get("title"), 180)
+            page_text = _clean(page.get("text"), MAX_PAGE_TEXT)
+            readable = bool(page_text) and len(page_text) >= 120 and not _page_is_blocked(page_title, page_text)
+            sources.append({
+                "id": len(sources) + 1,
+                "url": final_url,
+                "title": page_title or row["title"],
+                "snippet": row["snippet"],
+                "date": row["date"],
+                "text": page_text if readable else "",
+                "read": readable,
+                "provider": "safari",
+            })
+        return {
+            "sources": sources,
             "provider": "safari",
-        })
-    return {
-        "sources": sources,
-        "provider": "safari",
-        "mode": mode,
-        "elapsed_ms": round((time.monotonic() - started) * 1000),
-    }
+            "mode": mode,
+            "elapsed_ms": round((time.monotonic() - started) * 1000),
+        }
+    finally:
+        browser.close_session(session)
