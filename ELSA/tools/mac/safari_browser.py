@@ -488,6 +488,8 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
         page_rows = browser.read_pages([target_url])
         page = page_rows[0] if page_rows else {}
         final_url = _validate_public_url(str(page.get("url") or target_url))
+        if _sensitive_url(final_url):
+            raise SafariError("no_sources")
         final_host = (urlsplit(final_url).hostname or "").lower()
         if site and final_host != site and not final_host.endswith("." + site):
             raise SafariError("site_redirect")
@@ -526,6 +528,8 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
         final_url = str(page.get("url") or row["url"])
         try:
             final_url = _validate_public_url(final_url)
+            if _sensitive_url(final_url):
+                raise SafariError("site_redirect")
             final_host = (urlsplit(final_url).hostname or "").lower()
             if site and final_host != site and not final_host.endswith("." + site):
                 raise SafariError("site_redirect")
