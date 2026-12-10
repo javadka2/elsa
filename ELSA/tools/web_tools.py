@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -225,6 +226,7 @@ def _selected_provider() -> str:
 async def _safari_worker(payload):
     """Run Safari automation in a bounded thread; never launch a browser process."""
     from tools.mac.safari_browser import SafariError, collect
+    cancel_event = threading.Event()
     try:
         return await asyncio.wait_for(
             asyncio.to_thread(
@@ -234,16 +236,22 @@ async def _safari_worker(payload):
                 url=payload.get("url", ""),
                 mode=payload.get("mode", "smart"),
                 progress=lambda **event: _event(**event),
+                cancel_event=cancel_event,
             ),
-            timeout=70,
+            timeout=85,
         )
+    except asyncio.CancelledError:
+        # The in-flight AppleScript finishes its bounded current page and closes
+        # its temporary tab; the event prevents any subsequent page from opening.
+        cancel_event.set()
+        raise
     except SafariError as error:
         return {"type": "error", "code": error.code}
     except asyncio.TimeoutError:
+        cancel_event.set()
         return {"type": "error", "code": "browser_timeout"}
     except Exception:
         return {"type": "error", "code": "browser_error"}
-
 
 def _fallback(sources, language):
     header = ("این منابع رو پیدا کردم، ولی تحلیل کامل مدل در دسترس نبود. اطلاعات زیر از نتایج جست‌وجو یا متن صفحات گرفته شده:" if language == "fa"
