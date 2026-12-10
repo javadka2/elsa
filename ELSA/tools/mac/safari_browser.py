@@ -420,10 +420,16 @@ def _page_is_blocked(title: str, text: str) -> bool:
 
 
 class SafariBrowser:
-    def __init__(self, runner: Runner | None = None):
+    def __init__(self, runner: Runner | None = None, cancel_event=None):
         self.runner = runner or Runner()
+        self.cancel_event = cancel_event
+
+    def _check_cancelled(self) -> None:
+        if self.cancel_event is not None and self.cancel_event.is_set():
+            raise SafariError("cancelled")
 
     def _ensure_running(self) -> None:
+        self._check_cancelled()
         try:
             self.runner.shell(["/usr/bin/pgrep", "-x", "Safari"], timeout=3)
         except subprocess.CalledProcessError:
