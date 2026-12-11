@@ -138,6 +138,44 @@ def test_main_content_extractor_prefers_article_and_removes_page_chrome():
     assert "privateLookingNoise" not in text
 
 
+def test_main_content_extractor_removes_generic_navigation_link_lists_and_promotions():
+    html = """
+    <html><body><main>
+      <div id="mainnav">
+        <a href="#content">Skip to content</a><a href="/about">Python</a>
+        <a href="/psf">PSF</a><a href="/docs">Docs</a><a href="/pypi">PyPI</a>
+        <a href="/jobs">Jobs</a><a href="/community">Community</a>
+      </div>
+      <div class="link-strip">
+        <a href="/one">A long navigation destination one</a>
+        <a href="/two">A long navigation destination two</a>
+        <a href="/three">A long navigation destination three</a>
+        <a href="/four">A long navigation destination four</a>
+      </div>
+      <section class="download-content">
+        <h1>Download the latest version of Python</h1>
+        <p>Download Python 3.15.3 for your operating system from the official release page.</p>
+        <p>Looking for Python with a different operating system? Choose the appropriate installer.</p>
+        <p>Active Python releases include maintenance updates and security fixes.</p>
+      </section>
+      <div class="donate-banner">
+        <p>Support Python for everyone by grabbing a discount on a developer tool.</p>
+        <a href="/sponsor">Get the promotion</a>
+      </div>
+    </main></body></html>
+    """
+    text, method = safari._extract_main_content_from_html(html)
+    assert method == "html-structured"
+    assert "Download the latest version of Python" in text
+    assert "Download Python 3.15.3" in text
+    assert "Active Python releases" in text
+    assert "Skip to content" not in text
+    assert "PSF" not in text
+    assert "navigation destination" not in text
+    assert "developer tool" not in text
+    assert "Get the promotion" not in text
+
+
 def test_main_content_extractor_uses_main_and_has_plain_html_fallback():
     main_html = """
     <body>
@@ -212,6 +250,10 @@ def test_page_scripts_use_semantic_dom_and_bounded_html_fallback():
     assert "9000" in script
     assert "cloneNode(true)" in script
     assert "aria-hidden" in script
+    assert "mainnav" in script
+    assert "shouldDropLinkBlock" in script
+    assert "bestLinkDensity > 0.48" in script
+    assert "donate" in script
 
 
 def test_public_url_rejects_internal_and_nonstandard_targets():
@@ -363,6 +405,7 @@ def main():
     test_site_scope_and_redirect_unwrap()
     test_page_scripts_use_semantic_dom_and_bounded_html_fallback()
     test_main_content_extractor_prefers_article_and_removes_page_chrome()
+    test_main_content_extractor_removes_generic_navigation_link_lists_and_promotions()
     test_main_content_extractor_uses_main_and_has_plain_html_fallback()
     test_collect_uses_semantic_html_when_rendered_text_contains_chrome()
     test_public_url_rejects_internal_and_nonstandard_targets()
@@ -373,7 +416,7 @@ def main():
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
     test_cancelled_request_stops_before_touching_safari()
-    print("Safari browser adapter offline checks passed (15/15)")
+    print("Safari browser adapter offline checks passed (16/16)")
 
 
 if __name__ == "__main__":
