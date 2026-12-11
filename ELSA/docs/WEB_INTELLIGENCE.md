@@ -89,4 +89,4 @@ Live cases (run after configuring a provider):
 10. Inspect HUD at different window sizes and check the existing lower chassis.
 11. Browser tasks: test the existing named-browser App Agent separately, verifying actual playback on the website. Do not mark generic browser automation accepted.
 
-The standalone worker's eight mock-transport/security tests and the Safari adapter's nine fake-runner checks are intended to run offline. Full integrated suite, live Safari, actual RAM delta, macOS permissions, HUD build and real browser acceptance have not been run here. The feature branch is a development branch, not a merged release.
+The standalone worker's eight mock-transport/security tests and the Safari adapter's ten fake-runner checks are intended to run offline. Full integrated suite, live Safari, actual RAM delta, macOS permissions, HUD build and real browser acceptance have not been run here. The feature branch is a development branch, not a merged release.
