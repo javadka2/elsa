@@ -259,14 +259,17 @@ tell application "Safari"
             set pageTitle to name of workTab
             set pageText to text of workTab
         end try
+        set domText to ""
         try
             set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
-            if domText is not "" then set pageText to domText
         end try
+        if domText is not "" then set pageText to domText
         set pageSource to ""
-        try
-            set pageSource to source of workTab
-        end try
+        if domText is "" then
+            try
+                set pageSource to source of workTab
+            end try
+        end if
         if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
         if (count of pageSource) > {MAX_PAGE_HTML} then set pageSource to text 1 thru {MAX_PAGE_HTML} of pageSource
         set sessionJson to "{{\\"window_id\\":" & windowId & ",\\"original_tab_index\\":" & originalIndex & ",\\"work_tab_index\\":" & workIndex & ",\\"original_url\\":" & my jsonString(originalURL) & ",\\"expected_url\\":" & my jsonString(finalURL) & "}}"
@@ -320,14 +323,17 @@ tell application "Safari"
         end repeat
         set finalURL to URL of workTab
         set pageTitle to name of workTab
+        set domText to ""
         try
             set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
-            if domText is not "" then set pageText to domText
         end try
+        if domText is not "" then set pageText to domText
         set pageSource to ""
-        try
-            set pageSource to source of workTab
-        end try
+        if domText is "" then
+            try
+                set pageSource to source of workTab
+            end try
+        end if
         if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
         if (count of pageSource) > {MAX_PAGE_HTML} then set pageSource to text 1 thru {MAX_PAGE_HTML} of pageSource
         set sessionJson to "{{\\"window_id\\":" & {window_id} & ",\\"original_tab_index\\":" & {original_index} & ",\\"work_tab_index\\":" & {work_index} & ",\\"original_url\\":" & my jsonString({_as_literal(str(session["original_url"]))}) & ",\\"expected_url\\":" & my jsonString(finalURL) & "}}"
