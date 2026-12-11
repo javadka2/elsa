@@ -223,12 +223,14 @@ def _read_script(session: dict, url: str) -> str:
     original_index = int(session["original_tab_index"])
     work_index = int(session["work_tab_index"])
     expected_url = _as_literal(str(session["expected_url"]))
+    pending_url = _as_literal(str(session.get("pending_url") or session["expected_url"]))
     return helpers + f'''
 tell application "Safari"
     try
         set targetWindow to window id {window_id}
         set workTab to tab {work_index} of targetWindow
-        if (URL of workTab) is not {expected_url} then return "{{\\"error\\":\\"session_lost\\"}}"
+        set currentWorkURL to URL of workTab
+        if currentWorkURL is not {expected_url} and currentWorkURL is not {pending_url} then return "{{\\"closed\\":false,\\"reason\\":\\"tab_changed\\"}}"
         set current tab of targetWindow to workTab
         set URL of workTab to {_as_literal(url)}
         set pageText to ""
@@ -573,7 +575,10 @@ class SafariBrowser:
             self._ensure_running()
             # Record the pending URL so final cleanup can still identify the tab
             # if osascript itself times out before returning an updated session.
-            session["expected_url"] = safe_url
+            # Keep expected_url pointing at the page currently in the tab.
+            # _read_script validates it before navigating to safe_url.
+            # Track the destination separately for cleanup if AppleScript times out.
+            session["pending_url"] = safe_url
             try:
                 raw = self.runner.osascript(_read_script(session, safe_url), timeout=12)
             except AutomationDenied:
@@ -598,6 +603,7 @@ class SafariBrowser:
                 raise SafariError("page_read_failed", str(data.get("message", data.get("error"))))
             if not isinstance(data.get("session"), dict):
                 raise SafariError("browser_session_lost")
+            session.pop("pending_url", None)
             results.append(data)
         return results
 
