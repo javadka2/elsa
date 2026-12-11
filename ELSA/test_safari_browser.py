@@ -133,12 +133,32 @@ def test_collect_reuses_one_temporary_tab_and_reads_serially():
     assert "make new tab" in search_script and "return outputJson" in search_script
     assert "make new document" not in search_script and "activate" not in search_script.lower()
     assert "tab 2 of targetWindow" in first_read_script and "https://example.com/a" in first_read_script
+    # Guard against the search-results URL; the destination must not replace it
+    # until AppleScript has validated the existing temporary tab.
+    assert "https://www.google.com/search?q=latest" in first_read_script
     assert "tab 2 of targetWindow" in second_read_script and "https://example.org/b" in second_read_script
+    assert "https://www.example.com/a" in second_read_script
     assert "make new tab" not in first_read_script and "make new tab" not in second_read_script
     assert "close workTab" in cleanup_script
     assert search_timeout == 20 and first_read_timeout == 12 and second_read_timeout == 12 and cleanup_timeout == 5
     assert len(runner.shell_calls) == 4
     assert not runner.outputs
+
+
+
+def test_cleanup_accepts_current_or_pending_page_url():
+    session = {
+        "window_id": 10,
+        "original_tab_index": 1,
+        "work_tab_index": 2,
+        "original_url": "https://example.net/home",
+        "expected_url": "https://www.google.com/search?q=latest",
+        "pending_url": "https://example.com/article",
+    }
+    script = safari._close_script(session)
+    assert "https://www.google.com/search?q=latest" in script
+    assert "https://example.com/article" in script
+    assert "currentWorkURL is not" in script
 
 
 def test_quick_mode_uses_one_tab_and_does_not_read_pages():
@@ -219,12 +239,13 @@ def main():
     test_site_scope_and_redirect_unwrap()
     test_public_url_rejects_internal_and_nonstandard_targets()
     test_collect_reuses_one_temporary_tab_and_reads_serially()
+    test_cleanup_accepts_current_or_pending_page_url()
     test_quick_mode_uses_one_tab_and_does_not_read_pages()
     test_direct_url_reads_without_search()
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
     test_cancelled_request_stops_before_touching_safari()
-    print("Safari browser adapter offline checks passed (9/9)")
+    print("Safari browser adapter offline checks passed (10/10)")
 
 
 if __name__ == "__main__":
