@@ -24,7 +24,8 @@ MAX_SEARCH_TEXT = 20_000
 MAX_PAGE_TEXT = 9_000
 SENSITIVE_PATH = re.compile(
     r"(?i)(?:^|/)(?:account|accounts|profile|settings|mail|inbox|messages|"
-    r"dashboard|checkout|cart|orders|billing|payments?)(?:/|$)"
+    r"dashboard|checkout|cart|orders|billing|payments?|oauth|auth|consent|"
+    r"sign.?in[a-z0-9_-]*|sign.?out[a-z0-9_-]*|log.?in[a-z0-9_-]*|log.?out[a-z0-9_-]*)(?:/|$)"
 )
 BLOCKED_PAGE = re.compile(
     r"(?i)(?:verify you are human|checking your browser|unusual traffic|"
@@ -429,6 +430,37 @@ def _snippet_for_title(text: str, title: str) -> str:
     return _clean(excerpt, 450)
 
 
+def _search_engine_root(host: str) -> str:
+    """Return the provider's host root for common search-result host prefixes."""
+    host = host.lower().strip(".")
+    for prefix in ("www.", "search.", "html.", "lite.", "m."):
+        if host.startswith(prefix):
+            return host[len(prefix):]
+    return host
+
+
+_SEARCH_ENGINE_SERVICE_LABELS = {
+    "account", "accounts", "auth", "consent", "help", "mail", "myaccount",
+    "oauth", "policies", "preferences", "profile", "settings", "signin",
+    "signout", "support", "webmail",
+}
+
+
+def _is_search_engine_owned_host(host: str, search_host: str) -> bool:
+    host = host.lower().strip(".")
+    search_host = search_host.lower().strip(".")
+    if host == search_host or host.endswith("." + search_host):
+        return True
+    root = _search_engine_root(search_host)
+    if host == root:
+        return True
+    suffix = "." + root
+    if host.endswith(suffix):
+        subdomain = host[:-len(suffix)]
+        return subdomain.split(".", 1)[0] in _SEARCH_ENGINE_SERVICE_LABELS
+    return False
+
+
 def _search_links(search_data: dict, site: str, limit: int) -> list[dict]:
     search_url = str(search_data.get("url", ""))
     if not search_url.startswith(("http://", "https://")):
@@ -462,7 +494,9 @@ def _search_links(search_data: dict, site: str, limit: int) -> list[dict]:
             host = (parts.hostname or "").lower()
         except (SafariError, ValueError):
             continue
-        if host == search_host or host.endswith("." + search_host):
+        # Exclude the search provider's own UI/help/authentication destinations,
+        # but do not blanket-block its unrelated content products (for example docs).
+        if _is_search_engine_owned_host(host, search_host) or _sensitive_url(candidate):
             continue
         if site and host != site and not host.endswith("." + site):
             continue
