@@ -223,14 +223,12 @@ def _read_script(session: dict, url: str) -> str:
     original_index = int(session["original_tab_index"])
     work_index = int(session["work_tab_index"])
     expected_url = _as_literal(str(session["expected_url"]))
-    pending_url = _as_literal(str(session.get("pending_url") or session["expected_url"]))
     return helpers + f'''
 tell application "Safari"
     try
         set targetWindow to window id {window_id}
         set workTab to tab {work_index} of targetWindow
-        set currentWorkURL to URL of workTab
-        if currentWorkURL is not {expected_url} and currentWorkURL is not {pending_url} then return "{{\\"closed\\":false,\\"reason\\":\\"tab_changed\\"}}"
+        if (URL of workTab) is not {expected_url} then return "{{\\"error\\":\\"session_lost\\"}}"
         set current tab of targetWindow to workTab
         set URL of workTab to {_as_literal(url)}
         set pageText to ""
@@ -288,12 +286,14 @@ def _close_script(session: dict) -> str:
     work_index = int(session["work_tab_index"])
     original_url = _as_literal(str(session["original_url"]))
     expected_url = _as_literal(str(session["expected_url"]))
+    pending_url = _as_literal(str(session.get("pending_url") or session["expected_url"]))
     return helpers + f'''
 tell application "Safari"
     try
         set targetWindow to window id {window_id}
         set workTab to tab {work_index} of targetWindow
-        if (URL of workTab) is not {expected_url} then return "{{\\"closed\\":false,\\"reason\\":\\"tab_changed\\"}}"
+        set currentWorkURL to URL of workTab
+        if currentWorkURL is not {expected_url} and currentWorkURL is not {pending_url} then return "{{\\"closed\\":false,\\"reason\\":\\"tab_changed\\"}}"
         if {original_index} is less than or equal to (count of tabs of targetWindow) then
             set originalTab to tab {original_index} of targetWindow
             if (URL of originalTab) is {original_url} then
