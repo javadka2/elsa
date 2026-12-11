@@ -156,8 +156,8 @@ _JS_PAGE_TEXT = r'''(function(){
     var tag = node.tagName.toLowerCase();
     var role = (node.getAttribute("role") || "").toLowerCase();
     var itemprop = (node.getAttribute("itemprop") || "").split(/\s+/);
-    var semantic = itemprop.indexOf("articleBody") >= 0 ? 3000 :
-      (tag === "article" ? 2500 : (role === "main" ? 1900 : (tag === "main" ? 1800 : 0)));
+    var semantic = itemprop.indexOf("articleBody") >= 0 ? 3200 :
+      (tag === "article" ? 3600 : (role === "main" ? 1900 : (tag === "main" ? 1800 : 0)));
     if ((tag === "div" || tag === "section") && paragraphs < 2 && text.length < 600) continue;
     var score = Math.min(text.length, 12000) + Math.min(paragraphs, 30) * 140 +
       Math.min(headings, 12) * 75 + semantic + Math.min(depthOf(node), 30) * 5 -
@@ -574,8 +574,8 @@ def _extract_main_content_from_html(source: str) -> tuple[str, str]:
         role = str(node.attrs.get("role", "")).lower()
         itemprop = str(node.attrs.get("itemprop", "")).split()
         semantic = (
-            3000 if "articleBody" in itemprop else
-            2500 if node.tag == "article" else
+            3200 if "articleBody" in itemprop else
+            3600 if node.tag == "article" else
             1900 if role == "main" else
             1800 if node.tag == "main" else
             0
