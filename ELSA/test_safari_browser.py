@@ -176,6 +176,42 @@ def test_main_content_extractor_removes_generic_navigation_link_lists_and_promot
     assert "Get the promotion" not in text
 
 
+def test_python_download_page_filters_nested_site_header_and_sponsor_promo():
+    html = """
+    <html><body><main>
+      <header class="site-header">
+        <a class="skip-link" href="#content">Skip to content</a>
+        <div class="menu-links">
+          <a href="/about">Python</a><a href="/psf">PSF</a><a href="/docs">Docs</a>
+          <a href="/pypi">PyPI</a><a href="/jobs">Jobs</a><a href="/community">Community</a>
+          <a href="/donate">Donate</a><a href="/news">News</a>
+        </div>
+      </header>
+      <section id="content" class="download-content">
+        <h1>Download the latest version of Python</h1>
+        <p>Download Python 3.15.3 for your operating system from the official release page.</p>
+        <p>Looking for Python with a different operating system? Choose the appropriate installer.</p>
+        <h2>Active Python releases</h2>
+        <p>Choose a maintained Python release and review its support status before installing.</p>
+      </section>
+      <div class="campaign">
+        <p>Support Python for everyone by grabbing a 30% discount on PyCharm. All proceeds to the Python Software Foundation.</p>
+        <a href="/offer">Get 30% off PyCharm</a>
+      </div>
+    </main></body></html>
+    """
+    text, method = safari._extract_main_content_from_html(html)
+    assert method == "html-structured"
+    assert "Download the latest version of Python" in text
+    assert "Download Python 3.15.3" in text
+    assert "Active Python releases" in text
+    assert "Skip to content" not in text
+    assert "Community" not in text
+    assert "Donate" not in text
+    assert "discount on PyCharm" not in text
+    assert "Get 30% off PyCharm" not in text
+
+
 def test_main_content_extractor_uses_main_and_has_plain_html_fallback():
     main_html = """
     <body>
@@ -245,7 +281,10 @@ def test_page_scripts_use_semantic_dom_and_bounded_html_fallback():
     script = safari._read_script(session, "https://example.com/article")
     assert "article,main,[role='main']" in script
     assert "source of workTab" in script
-    assert 'if domText is "" then' in script
+    assert 'if domText is "" then' not in script
+    assert "set pageSource to source of workTab" in script
+    assert "isPromoBlock" in script
+    assert "skip-link" in script
     assert "180000" in script
     assert "9000" in script
     assert "cloneNode(true)" in script
@@ -406,6 +445,7 @@ def main():
     test_page_scripts_use_semantic_dom_and_bounded_html_fallback()
     test_main_content_extractor_prefers_article_and_removes_page_chrome()
     test_main_content_extractor_removes_generic_navigation_link_lists_and_promotions()
+    test_python_download_page_filters_nested_site_header_and_sponsor_promo()
     test_main_content_extractor_uses_main_and_has_plain_html_fallback()
     test_collect_uses_semantic_html_when_rendered_text_contains_chrome()
     test_public_url_rejects_internal_and_nonstandard_targets()
@@ -416,7 +456,7 @@ def main():
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
     test_cancelled_request_stops_before_touching_safari()
-    print("Safari browser adapter offline checks passed (16/16)")
+    print("Safari browser adapter offline checks passed (17/17)")
 
 
 if __name__ == "__main__":
