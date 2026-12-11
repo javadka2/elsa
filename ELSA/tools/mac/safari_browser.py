@@ -22,6 +22,7 @@ MODES = {"quick": (4, 0), "smart": (5, 3), "deep": (8, 5)}
 MAX_SEARCH_HTML = 200_000
 MAX_SEARCH_TEXT = 20_000
 MAX_PAGE_TEXT = 9_000
+MAX_PAGE_HTML = 180_000
 SENSITIVE_PATH = re.compile(
     r"(?i)(?:^|/)(?:account|accounts|profile|settings|mail|inbox|messages|"
     r"dashboard|checkout|cart|orders|billing|payments?|oauth|auth|consent|"
@@ -103,7 +104,64 @@ _JS_CAPTURE = r'''(function(){
 
 _JS_PAGE_TEXT = r'''(function(){
   var body = document.body;
-  return body ? (body.innerText || "") : "";
+  if (!body) return "";
+  var dropSelector = "script,style,noscript,svg,canvas,iframe,nav,header,footer,aside,form,button,input,select,textarea,dialog,template,[hidden],[aria-hidden='true'],[inert],[role='navigation'],[role='banner'],[role='contentinfo'],[role='complementary'],[role='search'],[role='dialog']";
+  var noiseClass = /(^|[\s_-])(site-header|site-footer|navbar|navigation|nav-menu|sidebar|breadcrumbs?|cookie|consent|advertisement|advert|ad-slot|promo|social-share|share-tools|related|recommendations?|newsletter|comments?|pagination|toolbar|widget)(?:$|[\s_-])/i;
+  function isNoise(el) {
+    if (!el || !el.tagName) return false;
+    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|CANVAS|IFRAME|NAV|HEADER|FOOTER|ASIDE|FORM|BUTTON|INPUT|SELECT|TEXTAREA|DIALOG|TEMPLATE)$/.test(el.tagName)) return true;
+    if (el.hidden || el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) return true;
+    var role = (el.getAttribute("role") || "").toLowerCase();
+    if (/^(navigation|banner|contentinfo|complementary|search|dialog)$/.test(role)) return true;
+    return noiseClass.test((el.getAttribute("class") || "") + " " + (el.id || ""));
+  }
+  function normalize(value) {
+    return String(value || "").replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n")
+      .replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  function cleanedText(root) {
+    var clone = root.cloneNode(true);
+    var nodes = Array.prototype.slice.call(clone.querySelectorAll("*"));
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      var el = nodes[i];
+      if (isNoise(el) || (el.matches && el.matches(dropSelector))) {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }
+    }
+    return normalize(clone.innerText || clone.textContent || "");
+  }
+  function depthOf(el) {
+    var depth = 0;
+    while (el && el !== body && depth < 30) { depth++; el = el.parentElement; }
+    return depth;
+  }
+  var selectors = "article,main,[role='main'],[itemprop~='articleBody'],section,div";
+  var candidates = Array.prototype.slice.call(body.querySelectorAll(selectors), 0, 260);
+  var bestText = "";
+  var bestScore = -1;
+  for (var i = 0; i < candidates.length; i++) {
+    var node = candidates[i];
+    if (isNoise(node)) continue;
+    var text = cleanedText(node);
+    if (text.length < 160) continue;
+    var paragraphs = node.querySelectorAll("p").length;
+    var headings = node.querySelectorAll("h1,h2,h3,h4").length;
+    var links = node.querySelectorAll("a");
+    var linkChars = 0;
+    for (var j = 0; j < links.length; j++) linkChars += (links[j].innerText || "").length;
+    var tag = node.tagName.toLowerCase();
+    var role = (node.getAttribute("role") || "").toLowerCase();
+    var itemprop = (node.getAttribute("itemprop") || "").split(/\s+/);
+    var semantic = itemprop.indexOf("articleBody") >= 0 ? 3000 :
+      (tag === "article" ? 2500 : (role === "main" ? 1900 : (tag === "main" ? 1800 : 0)));
+    if ((tag === "div" || tag === "section") && paragraphs < 2 && text.length < 600) continue;
+    var score = Math.min(text.length, 12000) + Math.min(paragraphs, 30) * 140 +
+      Math.min(headings, 12) * 75 + semantic + Math.min(depthOf(node), 30) * 5 -
+      Math.min(linkChars, text.length) * 0.9;
+    if (score > bestScore) { bestScore = score; bestText = text; }
+  }
+  if (!bestText || bestText.length < 160) bestText = cleanedText(body);
+  return normalize(bestText).slice(0, 9000);
 })()'''
 
 
@@ -201,9 +259,14 @@ tell application "Safari"
             set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
             if domText is not "" then set pageText to domText
         end try
+        set pageSource to ""
+        try
+            set pageSource to source of workTab
+        end try
         if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
+        if (count of pageSource) > {MAX_PAGE_HTML} then set pageSource to text 1 thru {MAX_PAGE_HTML} of pageSource
         set sessionJson to "{{\\"window_id\\":" & windowId & ",\\"original_tab_index\\":" & originalIndex & ",\\"work_tab_index\\":" & workIndex & ",\\"original_url\\":" & my jsonString(originalURL) & ",\\"expected_url\\":" & my jsonString(finalURL) & "}}"
-        set outputJson to "{{\\"requested_url\\":" & my jsonString({_as_literal(url)}) & ",\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & ",\\"session\\":" & sessionJson & "}}"
+        set outputJson to "{{\\"requested_url\\":" & my jsonString({_as_literal(url)}) & ",\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & ",\\"source\\":" & my jsonString(pageSource) & ",\\"session\\":" & sessionJson & "}}"
         return outputJson
     on error errorMessage number errorNumber
         try
@@ -257,9 +320,14 @@ tell application "Safari"
             set domText to do JavaScript {_as_literal(_JS_PAGE_TEXT)} in workTab
             if domText is not "" then set pageText to domText
         end try
+        set pageSource to ""
+        try
+            set pageSource to source of workTab
+        end try
         if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
+        if (count of pageSource) > {MAX_PAGE_HTML} then set pageSource to text 1 thru {MAX_PAGE_HTML} of pageSource
         set sessionJson to "{{\\"window_id\\":" & {window_id} & ",\\"original_tab_index\\":" & {original_index} & ",\\"work_tab_index\\":" & {work_index} & ",\\"original_url\\":" & my jsonString({_as_literal(str(session["original_url"]))}) & ",\\"expected_url\\":" & my jsonString(finalURL) & "}}"
-        set outputJson to "{{\\"requested_url\\":" & my jsonString({_as_literal(url)}) & ",\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & ",\\"session\\":" & sessionJson & "}}"
+        set outputJson to "{{\\"requested_url\\":" & my jsonString({_as_literal(url)}) & ",\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & ",\\"text\\":" & my jsonString(pageText) & ",\\"source\\":" & my jsonString(pageSource) & ",\\"session\\":" & sessionJson & "}}"
         return outputJson
     on error errorMessage number errorNumber
         set currentURL to {_as_literal(url)}
@@ -336,6 +404,208 @@ class _AnchorParser(HTMLParser):
                 "snippet": "",
             })
             self.current = None
+
+
+_VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    "meta", "param", "source", "track", "wbr",
+}
+_DROP_TAGS = {
+    "script", "style", "noscript", "svg", "canvas", "iframe", "nav", "header",
+    "footer", "aside", "form", "button", "input", "select", "textarea",
+    "dialog", "template",
+}
+_BLOCK_TAGS = {
+    "address", "article", "blockquote", "div", "dl", "dt", "dd", "fieldset",
+    "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
+    "header", "hr", "li", "main", "ol", "p", "pre", "section", "table",
+    "tr", "ul",
+}
+_NOISE_CLASS = re.compile(
+    r"(?i)(?:^|[\\s_-])(?:site-header|site-footer|navbar|navigation|nav-menu|sidebar|"
+    r"breadcrumbs?|cookie|consent|advertisement|advert|ad-slot|promo|social-share|"
+    r"share-tools|related|recommendations?|newsletter|comments?|pagination|toolbar|widget)"
+    r"(?:$|[\\s_-])"
+)
+_SEMANTIC_ROLES = {"navigation", "banner", "contentinfo", "complementary", "search", "dialog"}
+
+
+class _ContentNode:
+    def __init__(self, tag: str, attrs: dict | None = None, depth: int = 0):
+        self.tag = tag
+        self.attrs = attrs or {}
+        self.depth = depth
+        self.parts = []
+        self.text = ""
+        self.paragraphs = 0
+        self.headings = 0
+        self.link_chars = 0
+
+
+def _is_noise_element(tag: str, attrs: dict) -> bool:
+    tag = tag.lower()
+    if tag in _DROP_TAGS or "hidden" in attrs or "inert" in attrs:
+        return True
+    if str(attrs.get("aria-hidden", "")).lower() == "true":
+        return True
+    role = str(attrs.get("role", "")).lower().split()
+    if any(item in _SEMANTIC_ROLES for item in role):
+        return True
+    identity = str(attrs.get("class", "")) + " " + str(attrs.get("id", ""))
+    return bool(_NOISE_CLASS.search(identity))
+
+
+class _MainContentParser(HTMLParser):
+    """Dependency-free HTML tree that scores semantic content containers."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = _ContentNode("document")
+        self.stack = [self.root]
+        self.skip_stack = []
+        self.nodes = []
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        values = {str(key).lower(): (value or "") for key, value in attrs}
+        if self.skip_stack:
+            if tag not in _VOID_TAGS:
+                self.skip_stack.append(tag)
+            return
+        if _is_noise_element(tag, values):
+            if tag not in _VOID_TAGS:
+                self.skip_stack.append(tag)
+            return
+        if tag in _VOID_TAGS:
+            if tag == "br":
+                self.stack[-1].parts.append("\n")
+            return
+        node = _ContentNode(tag, values, len(self.stack))
+        self.stack[-1].parts.append(node)
+        self.stack.append(node)
+        self.nodes.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag.lower() not in _VOID_TAGS:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if self.skip_stack:
+            for index in range(len(self.skip_stack) - 1, -1, -1):
+                if self.skip_stack[index] == tag:
+                    del self.skip_stack[index:]
+                    break
+            return
+        for index in range(len(self.stack) - 1, 0, -1):
+            if self.stack[index].tag == tag:
+                del self.stack[index:]
+                break
+
+    def handle_data(self, data):
+        if not self.skip_stack and self.stack:
+            self.stack[-1].parts.append(data)
+
+    def measure(self, node=None):
+        node = node or self.root
+        chunks = []
+        paragraphs = 1 if node.tag == "p" else 0
+        headings = 1 if node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"} else 0
+        link_chars = 0
+        for part in node.parts:
+            if isinstance(part, str):
+                chunks.append(part)
+                continue
+            child_text = self.measure(part)
+            if part.tag in _BLOCK_TAGS:
+                chunks.append("\n")
+            chunks.append(child_text)
+            if part.tag in _BLOCK_TAGS:
+                chunks.append("\n")
+            paragraphs += part.paragraphs
+            headings += part.headings
+            link_chars += part.link_chars
+        node.text = _normalise_page_text("".join(chunks))
+        if node.tag == "a":
+            link_chars += len(node.text)
+        node.paragraphs = paragraphs
+        node.headings = headings
+        node.link_chars = link_chars
+        return node.text
+
+
+def _normalise_page_text(value: object) -> str:
+    value = str(value or "").replace("\xa0", " ").replace("\r", "\n")
+    lines = []
+    for raw_line in value.splitlines():
+        line = re.sub(r"[ \t\f\v]+", " ", raw_line).strip()
+        if line:
+            lines.append(line)
+        elif lines and lines[-1] != "":
+            lines.append("")
+    return "\n".join(lines).strip()
+
+
+def _extract_main_content_from_html(source: str) -> tuple[str, str]:
+    if not isinstance(source, str) or not source.strip():
+        return "", "none"
+    parser = _MainContentParser()
+    try:
+        parser.feed(source[:MAX_PAGE_HTML])
+        parser.close()
+    except (ValueError, AssertionError):
+        return "", "html-parse-failed"
+    parser.measure()
+    candidates = []
+    for node in parser.nodes:
+        text = node.text
+        if len(text) < 120:
+            continue
+        role = str(node.attrs.get("role", "")).lower()
+        itemprop = str(node.attrs.get("itemprop", "")).split()
+        semantic = (
+            3000 if "articleBody" in itemprop else
+            2500 if node.tag == "article" else
+            1900 if role == "main" else
+            1800 if node.tag == "main" else
+            0
+        )
+        if node.tag in {"div", "section"} and node.paragraphs < 2 and len(text) < 600:
+            continue
+        if node.tag not in {"article", "main", "section", "div"} and not semantic:
+            continue
+        score = (
+            min(len(text), 12_000)
+            + min(node.paragraphs, 30) * 140
+            + min(node.headings, 12) * 75
+            + semantic
+            + min(node.depth, 30) * 5
+            - min(node.link_chars, len(text)) * 0.9
+        )
+        candidates.append((score, node.depth, text))
+    if candidates:
+        _, _, selected = max(candidates, key=lambda row: (row[0], row[1]))
+        return selected[:MAX_PAGE_TEXT], "html-structured"
+    return parser.root.text[:MAX_PAGE_TEXT], "html-fallback"
+
+
+def _content_quality(value: str) -> int:
+    lines = [line.strip() for line in str(value or "").splitlines() if line.strip()]
+    if not lines:
+        return 0
+    long_lines = sum(1 for line in lines if len(line) >= 70)
+    short_lines = sum(1 for line in lines if len(line) < 28)
+    return min(len(value), MAX_PAGE_TEXT) + long_lines * 100 - short_lines * 14
+
+
+def _extract_page_content(rendered_text: str, source_html: str = "") -> tuple[str, str]:
+    rendered = _normalise_page_text(rendered_text)
+    html_text, html_method = _extract_main_content_from_html(source_html)
+    if html_method == "html-structured" and len(html_text) >= 120:
+        return html_text, html_method
+    if _content_quality(rendered) >= _content_quality(html_text):
+        return rendered[:MAX_PAGE_TEXT], "rendered-dom" if rendered else "none"
+    return html_text[:MAX_PAGE_TEXT], html_method if html_text else "none"
 
 
 def _clean(value: object, limit: int) -> str:
@@ -677,12 +947,13 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
             if site and final_host != site and not final_host.endswith("." + site):
                 raise SafariError("site_redirect")
             page_title = _clean(page.get("title"), 180) or target_host
-            page_text = _clean(page.get("text"), MAX_PAGE_TEXT)
+            page_text, extraction_method = _extract_page_content(page.get("text", ""), page.get("source", ""))
             if not page_text or len(page_text) < 120 or _page_is_blocked(page_title, page_text):
                 raise SafariError("no_sources")
             return {
                 "sources": [{"id": 1, "url": final_url, "title": page_title, "snippet": "",
-                             "date": "", "text": page_text, "read": True, "provider": "safari"}],
+                             "date": "", "text": page_text, "read": True, "provider": "safari",
+                             "extraction": extraction_method}],
                 "provider": "safari", "mode": mode,
                 "elapsed_ms": round((time.monotonic() - started) * 1000),
             }
@@ -724,7 +995,7 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
                 final_url = row["url"]
                 page = {}
             page_title = _clean(page.get("title"), 180)
-            page_text = _clean(page.get("text"), MAX_PAGE_TEXT)
+            page_text, extraction_method = _extract_page_content(page.get("text", ""), page.get("source", ""))
             readable = bool(page_text) and len(page_text) >= 120 and not _page_is_blocked(page_title, page_text)
             sources.append({
                 "id": len(sources) + 1,
@@ -735,6 +1006,7 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
                 "text": page_text if readable else "",
                 "read": readable,
                 "provider": "safari",
+                "extraction": extraction_method if readable else "none",
             })
         return {
             "sources": sources,
