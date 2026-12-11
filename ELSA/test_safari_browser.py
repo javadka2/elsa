@@ -196,6 +196,24 @@ def test_collect_uses_semantic_html_when_rendered_text_contains_chrome():
     assert "Privacy Terms" not in first["text"]
 
 
+def test_page_scripts_use_semantic_dom_and_bounded_html_fallback():
+    session = {
+        "window_id": 10,
+        "original_tab_index": 1,
+        "work_tab_index": 2,
+        "original_url": "https://example.net/home",
+        "expected_url": "https://www.google.com/search?q=latest",
+    }
+    script = safari._read_script(session, "https://example.com/article")
+    assert "article,main,[role='main']" in script
+    assert "source of workTab" in script
+    assert 'if domText is "" then' in script
+    assert "180000" in script
+    assert "9000" in script
+    assert "cloneNode(true)" in script
+    assert "aria-hidden" in script
+
+
 def test_public_url_rejects_internal_and_nonstandard_targets():
     for value in (
         "file:///etc/passwd",
@@ -343,6 +361,7 @@ def main():
     test_search_parser_filters_engine_and_private_urls()
     test_search_provider_owned_service_hosts_are_filtered()
     test_site_scope_and_redirect_unwrap()
+    test_page_scripts_use_semantic_dom_and_bounded_html_fallback()
     test_main_content_extractor_prefers_article_and_removes_page_chrome()
     test_main_content_extractor_uses_main_and_has_plain_html_fallback()
     test_collect_uses_semantic_html_when_rendered_text_contains_chrome()
@@ -354,7 +373,7 @@ def main():
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
     test_cancelled_request_stops_before_touching_safari()
-    print("Safari browser adapter offline checks passed (14/14)")
+    print("Safari browser adapter offline checks passed (15/15)")
 
 
 if __name__ == "__main__":
