@@ -105,11 +105,15 @@ _JS_CAPTURE = r'''(function(){
 _JS_PAGE_TEXT = r'''(function(){
   var body = document.body;
   if (!body) return "";
-  var dropSelector = "script,style,noscript,svg,canvas,iframe,nav,header,footer,aside,form,button,input,select,textarea,dialog,template,[hidden],[aria-hidden='true'],[inert],[role='navigation'],[role='banner'],[role='contentinfo'],[role='complementary'],[role='search'],[role='dialog']";
+  var dropSelector = "script,style,noscript,svg,canvas,iframe,nav,aside,form,button,input,select,textarea,dialog,template,[hidden],[aria-hidden='true'],[inert],[role='navigation'],[role='banner'],[role='contentinfo'],[role='complementary'],[role='search'],[role='dialog']";
   var noiseClass = /(^|[\s_-])(site-header|site-footer|navbar|navigation|nav-menu|sidebar|breadcrumbs?|cookie|consent|advertisement|advert|ad-slot|promo|social-share|share-tools|related|recommendations?|newsletter|comments?|pagination|toolbar|widget)(?:$|[\s_-])/i;
   function isNoise(el) {
     if (!el || !el.tagName) return false;
-    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|CANVAS|IFRAME|NAV|HEADER|FOOTER|ASIDE|FORM|BUTTON|INPUT|SELECT|TEXTAREA|DIALOG|TEMPLATE)$/.test(el.tagName)) return true;
+    if (/^(HEADER|FOOTER)$/.test(el.tagName)) {
+      var contentParent = el.parentElement && el.parentElement.closest("article,main,[role='main'],[itemprop~='articleBody']");
+      if (!contentParent) return true;
+    }
+    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|CANVAS|IFRAME|NAV|ASIDE|FORM|BUTTON|INPUT|SELECT|TEXTAREA|DIALOG|TEMPLATE)$/.test(el.tagName)) return true;
     if (el.hidden || el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) return true;
     var role = (el.getAttribute("role") || "").toLowerCase();
     if (/^(navigation|banner|contentinfo|complementary|search|dialog)$/.test(role)) return true;
@@ -411,8 +415,8 @@ _VOID_TAGS = {
     "meta", "param", "source", "track", "wbr",
 }
 _DROP_TAGS = {
-    "script", "style", "noscript", "svg", "canvas", "iframe", "nav", "header",
-    "footer", "aside", "form", "button", "input", "select", "textarea",
+    "script", "style", "noscript", "svg", "canvas", "iframe", "nav",
+    "aside", "form", "button", "input", "select", "textarea",
     "dialog", "template",
 }
 _BLOCK_TAGS = {
@@ -422,10 +426,10 @@ _BLOCK_TAGS = {
     "tr", "ul",
 }
 _NOISE_CLASS = re.compile(
-    r"(?i)(?:^|[\\s_-])(?:site-header|site-footer|navbar|navigation|nav-menu|sidebar|"
+    r"(?i)(?:^|[\s_-])(?:site-header|site-footer|navbar|navigation|nav-menu|sidebar|"
     r"breadcrumbs?|cookie|consent|advertisement|advert|ad-slot|promo|social-share|"
     r"share-tools|related|recommendations?|newsletter|comments?|pagination|toolbar|widget)"
-    r"(?:$|[\\s_-])"
+    r"(?:$|[\s_-])"
 )
 _SEMANTIC_ROLES = {"navigation", "banner", "contentinfo", "complementary", "search", "dialog"}
 
@@ -471,7 +475,13 @@ class _MainContentParser(HTMLParser):
             if tag not in _VOID_TAGS:
                 self.skip_stack.append(tag)
             return
-        if _is_noise_element(tag, values):
+        inside_content = any(
+            parent.tag in {"article", "main"}
+            or str(parent.attrs.get("role", "")).lower() == "main"
+            or "articleBody" in str(parent.attrs.get("itemprop", "")).split()
+            for parent in self.stack
+        )
+        if _is_noise_element(tag, values) or (tag in {"header", "footer"} and not inside_content):
             if tag not in _VOID_TAGS:
                 self.skip_stack.append(tag)
             return
