@@ -105,8 +105,12 @@ _JS_CAPTURE = r'''(function(){
 _JS_PAGE_TEXT = r'''(function(){
   var body = document.body;
   if (!body) return "";
-  var dropSelector = "script,style,noscript,svg,canvas,iframe,nav,aside,form,button,input,select,textarea,dialog,template,[hidden],[aria-hidden='true'],[inert],[role='navigation'],[role='banner'],[role='contentinfo'],[role='complementary'],[role='search'],[role='dialog']";
-  var noiseClass = /(^|[\s_-])(site-header|site-footer|navbar|navigation|nav-menu|sidebar|breadcrumbs?|cookie|consent|advertisement|advert|ad-slot|promo|social-share|share-tools|related|recommendations?|newsletter|comments?|pagination|toolbar|widget)(?:$|[\s_-])/i;
+  var dropSelector = "script,style,noscript,svg,canvas,iframe,nav,aside,form,button,input,select,textarea,dialog,template,[hidden],[aria-hidden='true'],[inert],[role='navigation'],[role='banner'],[role='contentinfo'],[role='complementary'],[role='search'],[role='dialog'],[role='menu'],[role='menubar'],[role='toolbar'],[role='tablist']";
+  var noiseClass = /(^|[\s_-])(site-header|site-footer|global-nav|primary-nav|secondary-nav|main-nav|mainnav|header-nav|top-nav|skip-link|skip-to-content|masthead|branding|navbar|navigation|nav-menu|sidebar|breadcrumbs?|cookie|consent|advertisement|advertising|advert|ad-slot|ad-container|banner-ad|sponsors?|donate|fundraising|promo|social|social-share|share-tools|related|recommendations?|newsletter|comments?|pagination|toolbar|widget|utility|site-tools)(?:$|[\s_-])/i;
+  function normalize(value) {
+    return String(value || "").replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n")
+      .replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
   function isNoise(el) {
     if (!el || !el.tagName) return false;
     if (/^(HEADER|FOOTER)$/.test(el.tagName)) {
@@ -116,23 +120,39 @@ _JS_PAGE_TEXT = r'''(function(){
     if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|CANVAS|IFRAME|NAV|ASIDE|FORM|BUTTON|INPUT|SELECT|TEXTAREA|DIALOG|TEMPLATE)$/.test(el.tagName)) return true;
     if (el.hidden || el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) return true;
     var role = (el.getAttribute("role") || "").toLowerCase();
-    if (/^(navigation|banner|contentinfo|complementary|search|dialog)$/.test(role)) return true;
-    return noiseClass.test((el.getAttribute("class") || "") + " " + (el.id || ""));
+    if (/^(navigation|banner|contentinfo|complementary|search|dialog|menu|menubar|toolbar|tablist)$/.test(role)) return true;
+    var identity = (el.getAttribute("class") || "") + " " + (el.id || "") + " " + (el.getAttribute("aria-label") || "");
+    return noiseClass.test(identity);
   }
-  function normalize(value) {
-    return String(value || "").replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n")
-      .replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  function shouldDropLinkBlock(el) {
+    if (!el || !/^(DIV|SECTION|UL|OL|NAV)$/.test(el.tagName)) return false;
+    var text = normalize(el.innerText || el.textContent || "");
+    if (text.length < 24 || text.length > 1200) return false;
+    var links = el.querySelectorAll("a");
+    if (links.length < 3) return false;
+    var linkChars = 0;
+    for (var i = 0; i < links.length; i++) linkChars += normalize(links[i].innerText || links[i].textContent || "").length;
+    return linkChars / Math.max(text.length, 1) >= 0.5;
   }
-  function cleanedText(root) {
+  function cleanedContent(root) {
     var clone = root.cloneNode(true);
     var nodes = Array.prototype.slice.call(clone.querySelectorAll("*"));
     for (var i = nodes.length - 1; i >= 0; i--) {
       var el = nodes[i];
-      if (isNoise(el) || (el.matches && el.matches(dropSelector))) {
+      if (isNoise(el) || (el.matches && el.matches(dropSelector)) || shouldDropLinkBlock(el)) {
         if (el.parentNode) el.parentNode.removeChild(el);
       }
     }
-    return normalize(clone.innerText || clone.textContent || "");
+    var text = normalize(clone.innerText || clone.textContent || "");
+    var links = clone.querySelectorAll("a");
+    var linkChars = 0;
+    for (var j = 0; j < links.length; j++) linkChars += normalize(links[j].innerText || links[j].textContent || "").length;
+    return {
+      text: text,
+      paragraphs: clone.querySelectorAll("p").length,
+      headings: clone.querySelectorAll("h1,h2,h3,h4").length,
+      linkChars: linkChars
+    };
   }
   function depthOf(el) {
     var depth = 0;
@@ -143,28 +163,36 @@ _JS_PAGE_TEXT = r'''(function(){
   var candidates = Array.prototype.slice.call(body.querySelectorAll(selectors), 0, 260);
   var bestText = "";
   var bestScore = -1;
+  var bestLinkDensity = 0;
+  var bestParagraphs = 0;
   for (var i = 0; i < candidates.length; i++) {
     var node = candidates[i];
     if (isNoise(node)) continue;
-    var text = cleanedText(node);
+    var clean = cleanedContent(node);
+    var text = clean.text;
     if (text.length < 160) continue;
-    var paragraphs = node.querySelectorAll("p").length;
-    var headings = node.querySelectorAll("h1,h2,h3,h4").length;
-    var links = node.querySelectorAll("a");
-    var linkChars = 0;
-    for (var j = 0; j < links.length; j++) linkChars += (links[j].innerText || "").length;
+    var paragraphs = clean.paragraphs;
+    var headings = clean.headings;
+    var linkChars = clean.linkChars;
     var tag = node.tagName.toLowerCase();
     var role = (node.getAttribute("role") || "").toLowerCase();
     var itemprop = (node.getAttribute("itemprop") || "").split(/\s+/);
-    var semantic = itemprop.indexOf("articleBody") >= 0 ? 3200 :
-      (tag === "article" ? 3600 : (role === "main" ? 1900 : (tag === "main" ? 1800 : 0)));
+    var semantic = itemprop.indexOf("articleBody") >= 0 ? 9000 :
+      (tag === "article" ? 8000 : (role === "main" ? 2600 : (tag === "main" ? 2400 : 0)));
     if ((tag === "div" || tag === "section") && paragraphs < 2 && text.length < 600) continue;
-    var score = Math.min(text.length, 12000) + Math.min(paragraphs, 30) * 140 +
-      Math.min(headings, 12) * 75 + semantic + Math.min(depthOf(node), 30) * 5 -
-      Math.min(linkChars, text.length) * 0.9;
-    if (score > bestScore) { bestScore = score; bestText = text; }
+    var linkDensity = linkChars / Math.max(text.length, 1);
+    var score = Math.min(text.length, 12000) + Math.min(paragraphs, 30) * 180 +
+      Math.min(headings, 12) * 90 + semantic + Math.min(depthOf(node), 30) * 5 -
+      linkChars * 1.8 - Math.max(0, linkDensity - 0.22) * text.length * 1.4;
+    if (score > bestScore) {
+      bestScore = score;
+      bestText = text;
+      bestLinkDensity = linkDensity;
+      bestParagraphs = paragraphs;
+    }
   }
-  if (!bestText || bestText.length < 160) bestText = cleanedText(body);
+  if (!bestText || bestText.length < 160) bestText = cleanedContent(body).text;
+  if (bestLinkDensity > 0.48 && bestParagraphs < 4) return "";
   return normalize(bestText).slice(0, 9000);
 })()'''
 
@@ -432,10 +460,12 @@ _BLOCK_TAGS = {
     "tr", "ul",
 }
 _NOISE_CLASS = re.compile(
-    r"(?i)(?:^|[\s_-])(?:site-header|site-footer|navbar|navigation|nav-menu|sidebar|"
-    r"breadcrumbs?|cookie|consent|advertisement|advert|ad-slot|promo|social-share|"
-    r"share-tools|related|recommendations?|newsletter|comments?|pagination|toolbar|widget)"
-    r"(?:$|[\s_-])"
+    r"(?i)(?:^|[\s_-])(?:site-header|site-footer|global-nav|primary-nav|secondary-nav|"
+    r"main-nav|mainnav|header-nav|top-nav|skip-link|skip-to-content|masthead|branding|"
+    r"navbar|navigation|nav-menu|sidebar|breadcrumbs?|cookie|consent|advertisement|"
+    r"advertising|advert|ad-slot|ad-container|banner-ad|sponsors?|donate|fundraising|"
+    r"promo|social|social-share|share-tools|related|recommendations?|newsletter|"
+    r"comments?|pagination|toolbar|widget|utility|site-tools)(?:$|[\s_-])"
 )
 _SEMANTIC_ROLES = {"navigation", "banner", "contentinfo", "complementary", "search", "dialog"}
 
@@ -450,6 +480,8 @@ class _ContentNode:
         self.paragraphs = 0
         self.headings = 0
         self.link_chars = 0
+        self.links = 0
+        self.noise = False
 
 
 def _is_noise_element(tag: str, attrs: dict) -> bool:
@@ -459,9 +491,12 @@ def _is_noise_element(tag: str, attrs: dict) -> bool:
     if str(attrs.get("aria-hidden", "")).lower() == "true":
         return True
     role = str(attrs.get("role", "")).lower().split()
-    if any(item in _SEMANTIC_ROLES for item in role):
+    if any(item in _SEMANTIC_ROLES or item in {"menu", "menubar", "toolbar", "tablist"} for item in role):
         return True
-    identity = str(attrs.get("class", "")) + " " + str(attrs.get("id", ""))
+    identity = (
+        str(attrs.get("class", "")) + " " + str(attrs.get("id", "")) + " "
+        + str(attrs.get("aria-label", ""))
+    )
     return bool(_NOISE_CLASS.search(identity))
 
 
@@ -528,11 +563,24 @@ class _MainContentParser(HTMLParser):
         paragraphs = 1 if node.tag == "p" else 0
         headings = 1 if node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"} else 0
         link_chars = 0
+        links = 1 if node.tag == "a" else 0
         for part in node.parts:
             if isinstance(part, str):
                 chunks.append(part)
                 continue
             child_text = self.measure(part)
+            link_density = part.link_chars / max(len(part.text), 1)
+            if (
+                part.tag in {"div", "section", "ul", "ol"}
+                and part.paragraphs <= 1
+                and part.links >= 3
+                and 24 <= len(part.text) <= 1200
+                and link_density >= 0.5
+            ):
+                part.noise = True
+                continue
+            if part.noise:
+                continue
             if part.tag in _BLOCK_TAGS:
                 chunks.append("\n")
             chunks.append(child_text)
@@ -541,12 +589,14 @@ class _MainContentParser(HTMLParser):
             paragraphs += part.paragraphs
             headings += part.headings
             link_chars += part.link_chars
+            links += part.links
         node.text = _normalise_page_text("".join(chunks))
         if node.tag == "a":
             link_chars += len(node.text)
         node.paragraphs = paragraphs
         node.headings = headings
         node.link_chars = link_chars
+        node.links = links
         return node.text
 
 
@@ -574,6 +624,8 @@ def _extract_main_content_from_html(source: str) -> tuple[str, str]:
     parser.measure()
     candidates = []
     for node in parser.nodes:
+        if node.noise:
+            continue
         text = node.text
         if len(text) < 120:
             continue
@@ -593,10 +645,10 @@ def _extract_main_content_from_html(source: str) -> tuple[str, str]:
         score = (
             min(len(text), 12_000)
             + min(node.paragraphs, 30) * 140
-            + min(node.headings, 12) * 75
+            + min(node.headings, 12) * 90
             + semantic
             + min(node.depth, 30) * 5
-            - min(node.link_chars, len(text)) * 0.9
+            - min(node.link_chars, len(text)) * 1.6
         )
         candidates.append((score, node.depth, text))
     if candidates:
