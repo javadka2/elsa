@@ -116,8 +116,17 @@ _JS_PAGE_TEXT = r'''(function(){
     if (/^(HEADER|FOOTER)$/.test(el.tagName)) {
       var contentParent = el.parentElement && el.parentElement.closest("article,main,[role='main'],[itemprop~='articleBody']");
       if (!contentParent) return true;
+      if (el.tagName === "HEADER") {
+        var headerText = normalize(el.innerText || el.textContent || "");
+        var headerLinks = el.querySelectorAll("a");
+        var headerLinkChars = 0;
+        for (var h = 0; h < headerLinks.length; h++) headerLinkChars += normalize(headerLinks[h].innerText || headerLinks[h].textContent || "").length;
+        if (headerLinks.length >= 2 && el.querySelectorAll("p").length <= 1 &&
+            headerLinkChars / Math.max(headerText.length, 1) >= 0.25) return true;
+      }
     }
     if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|CANVAS|IFRAME|NAV|ASIDE|FORM|BUTTON|INPUT|SELECT|TEXTAREA|DIALOG|TEMPLATE)$/.test(el.tagName)) return true;
+    if (el.tagName === "A" && /^(skip|jump)\s+(to|over)\s+(main\s+)?content$|^back\s+to\s+top$/i.test(normalize(el.innerText || el.textContent || ""))) return true;
     if (el.hidden || el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) return true;
     var role = (el.getAttribute("role") || "").toLowerCase();
     if (/^(navigation|banner|contentinfo|complementary|search|dialog|menu|menubar|toolbar|tablist)$/.test(role)) return true;
@@ -125,21 +134,29 @@ _JS_PAGE_TEXT = r'''(function(){
     return noiseClass.test(identity);
   }
   function shouldDropLinkBlock(el) {
-    if (!el || !/^(DIV|SECTION|UL|OL|NAV)$/.test(el.tagName)) return false;
+    if (!el || !/^(DIV|SECTION|UL|OL|NAV|HEADER)$/.test(el.tagName)) return false;
     var text = normalize(el.innerText || el.textContent || "");
-    if (text.length < 24 || text.length > 1200) return false;
+    if (text.length < 24 || text.length > 1600) return false;
     var links = el.querySelectorAll("a");
-    if (links.length < 3) return false;
     var linkChars = 0;
     for (var i = 0; i < links.length; i++) linkChars += normalize(links[i].innerText || links[i].textContent || "").length;
-    return linkChars / Math.max(text.length, 1) >= 0.5;
+    var density = linkChars / Math.max(text.length, 1);
+    if (el.tagName === "HEADER" && links.length >= 2 &&
+        el.querySelectorAll("p").length <= 1 && density >= 0.25) return true;
+    return links.length >= 3 && el.querySelectorAll("p").length <= 1 && density >= 0.45;
+  }
+  function isPromoBlock(el) {
+    var text = normalize(el.innerText || el.textContent || "");
+    return text.length >= 30 && text.length <= 900 &&
+      el.querySelectorAll("p").length <= 1 &&
+      /(sponsored|advertisement|advertising|special offer|discount|promotion|promo code|all proceeds to|buy now|limited[- ]time offer|subscribe now)/i.test(text);
   }
   function cleanedContent(root) {
     var clone = root.cloneNode(true);
     var nodes = Array.prototype.slice.call(clone.querySelectorAll("*"));
     for (var i = nodes.length - 1; i >= 0; i--) {
       var el = nodes[i];
-      if (isNoise(el) || (el.matches && el.matches(dropSelector)) || shouldDropLinkBlock(el)) {
+      if (isNoise(el) || (el.matches && el.matches(dropSelector)) || shouldDropLinkBlock(el) || isPromoBlock(el)) {
         if (el.parentNode) el.parentNode.removeChild(el);
       }
     }
@@ -183,7 +200,7 @@ _JS_PAGE_TEXT = r'''(function(){
     var linkDensity = linkChars / Math.max(text.length, 1);
     var score = Math.min(text.length, 12000) + Math.min(paragraphs, 30) * 180 +
       Math.min(headings, 12) * 90 + semantic + Math.min(depthOf(node), 30) * 5 -
-      linkChars * 1.8 - Math.max(0, linkDensity - 0.22) * text.length * 1.4;
+      linkChars * 1.8 - Math.max(0, linkDensity - 0.12) * text.length * 2.0;
     if (score > bestScore) {
       bestScore = score;
       bestText = text;
@@ -293,11 +310,9 @@ tell application "Safari"
         end try
         if domText is not "" then set pageText to domText
         set pageSource to ""
-        if domText is "" then
-            try
-                set pageSource to source of workTab
-            end try
-        end if
+        try
+            set pageSource to source of workTab
+        end try
         if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
         if (count of pageSource) > {MAX_PAGE_HTML} then set pageSource to text 1 thru {MAX_PAGE_HTML} of pageSource
         set sessionJson to "{{\\"window_id\\":" & windowId & ",\\"original_tab_index\\":" & originalIndex & ",\\"work_tab_index\\":" & workIndex & ",\\"original_url\\":" & my jsonString(originalURL) & ",\\"expected_url\\":" & my jsonString(finalURL) & "}}"
@@ -357,11 +372,9 @@ tell application "Safari"
         end try
         if domText is not "" then set pageText to domText
         set pageSource to ""
-        if domText is "" then
-            try
-                set pageSource to source of workTab
-            end try
-        end if
+        try
+            set pageSource to source of workTab
+        end try
         if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
         if (count of pageSource) > {MAX_PAGE_HTML} then set pageSource to text 1 thru {MAX_PAGE_HTML} of pageSource
         set sessionJson to "{{\\"window_id\\":" & {window_id} & ",\\"original_tab_index\\":" & {original_index} & ",\\"work_tab_index\\":" & {work_index} & ",\\"original_url\\":" & my jsonString({_as_literal(str(session["original_url"]))}) & ",\\"expected_url\\":" & my jsonString(finalURL) & "}}"
@@ -468,6 +481,12 @@ _NOISE_CLASS = re.compile(
     r"comments?|pagination|toolbar|widget|utility|site-tools)(?:$|[\s_-])"
 )
 _SEMANTIC_ROLES = {"navigation", "banner", "contentinfo", "complementary", "search", "dialog"}
+_SKIP_LINK_TEXT = re.compile(r"(?i)^(?:skip|jump)\s+(?:to|over)\s+(?:main\s+)?content$|^back\s+to\s+top$")
+_PROMO_TEXT = re.compile(
+    r"(?i)(?:\bsponsored\b|\badvertisement\b|\badvertising\b|\bspecial offer\b|"
+    r"\bdiscount\b|\bpromo(?:tion| code)?\b|\ball proceeds to\b|\bbuy now\b|"
+    r"\blimited[- ]time offer\b|\bsubscribe now\b)"
+)
 
 
 class _ContentNode:
@@ -570,15 +589,30 @@ class _MainContentParser(HTMLParser):
                 continue
             child_text = self.measure(part)
             link_density = part.link_chars / max(len(part.text), 1)
+            if part.tag == "a" and _SKIP_LINK_TEXT.fullmatch(part.text.strip()):
+                part.noise = True
+            if (
+                part.tag == "header"
+                and part.links >= 2
+                and part.paragraphs <= 1
+                and link_density >= 0.25
+            ):
+                part.noise = True
             if (
                 part.tag in {"div", "section", "ul", "ol"}
                 and part.paragraphs <= 1
                 and part.links >= 3
-                and 24 <= len(part.text) <= 1200
-                and link_density >= 0.5
+                and 24 <= len(part.text) <= 1600
+                and link_density >= 0.45
             ):
                 part.noise = True
-                continue
+            if (
+                part.tag in {"div", "section", "header", "p"}
+                and 30 <= len(part.text) <= 900
+                and part.paragraphs <= 1
+                and _PROMO_TEXT.search(part.text)
+            ):
+                part.noise = True
             if part.noise:
                 continue
             if part.tag in _BLOCK_TAGS:
@@ -642,6 +676,7 @@ def _extract_main_content_from_html(source: str) -> tuple[str, str]:
             continue
         if node.tag not in {"article", "main", "section", "div"} and not semantic:
             continue
+        link_density = node.link_chars / max(len(text), 1)
         score = (
             min(len(text), 12_000)
             + min(node.paragraphs, 30) * 140
@@ -649,6 +684,7 @@ def _extract_main_content_from_html(source: str) -> tuple[str, str]:
             + semantic
             + min(node.depth, 30) * 5
             - min(node.link_chars, len(text)) * 1.6
+            - max(0.0, link_density - 0.12) * min(len(text), 12_000) * 2.0
         )
         candidates.append((score, node.depth, text))
     if candidates:
