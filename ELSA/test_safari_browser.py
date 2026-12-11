@@ -59,10 +59,10 @@ def search_response():
     })
 
 
-def page_response(url, final_url, title, text):
+def page_response(url, final_url, title, text, source=""):
     return json.dumps({
         "requested_url": url, "url": final_url,
-        "title": title, "text": text,
+        "title": title, "text": text, "source": source,
         "session": {
             "window_id": 10, "original_tab_index": 1, "work_tab_index": 2,
             "original_url": "https://example.net/home", "expected_url": final_url,
@@ -102,6 +102,98 @@ def test_site_scope_and_redirect_unwrap():
         rows = safari._search_links(data, "example.com", 5)
     assert len(rows) == 1
     assert rows[0]["url"] == "https://example.com/story"
+
+
+def test_main_content_extractor_prefers_article_and_removes_page_chrome():
+    html = """
+    <html><body>
+      <header class="site-header"><nav>Global navigation Home News Account</nav></header>
+      <main>
+        <div class="breadcrumbs">Home / Technology / Python</div>
+        <article>
+          <header><h1>Python 3.15.3 is now available</h1><p>Published by the Python team.</p></header>
+          <div itemprop="articleBody">
+            <p>Python 3.15.3 is the latest maintenance release in the Python 3.15 series.</p>
+            <p>The release includes important fixes and improvements for developers.</p>
+            <h2>Download and installation</h2>
+            <p>Installers and source archives are available from the official downloads page.</p>
+          </div>
+          <aside class="related">Related story: unrelated content</aside>
+          <div class="cookie-consent">Accept all cookies</div>
+        </article>
+      </main>
+      <footer>Privacy Terms Contact site footer</footer>
+      <script>var privateLookingNoise = "not page text";</script>
+    </body></html>
+    """
+    text, method = safari._extract_main_content_from_html(html)
+    assert method == "html-structured"
+    assert "Python 3.15.3 is now available" in text
+    assert "Published by the Python team" in text
+    assert "latest maintenance release" in text
+    assert "Global navigation" not in text
+    assert "Related story" not in text
+    assert "Accept all cookies" not in text
+    assert "site footer" not in text
+    assert "privateLookingNoise" not in text
+
+
+def test_main_content_extractor_uses_main_and_has_plain_html_fallback():
+    main_html = """
+    <body>
+      <div class="top-menu">Home Products Services Contact</div>
+      <main role="main">
+        <h1>Research overview</h1>
+        <p>This is the first paragraph of a public research overview with useful details.</p>
+        <p>This is the second paragraph and contains additional evidence for the topic.</p>
+      </main>
+      <div class="site-footer">Footer links and legal notices</div>
+    </body>
+    """
+    text, method = safari._extract_main_content_from_html(main_html)
+    assert method == "html-structured"
+    assert "Research overview" in text
+    assert "first paragraph" in text
+    assert "top-menu" not in text
+    assert "Footer links" not in text
+
+    plain_html = "<body><span>Plain public page content with no semantic wrapper. " + ("Useful detail " * 20) + "</span></body>"
+    fallback, fallback_method = safari._extract_main_content_from_html(plain_html)
+    assert fallback_method == "html-fallback"
+    assert "Plain public page content" in fallback
+
+
+def test_collect_uses_semantic_html_when_rendered_text_contains_chrome():
+    article_html = """
+    <html><body>
+      <nav>Home Search Account</nav>
+      <main><article>
+        <header><h1>Article title</h1></header>
+        <p>The actual article body contains useful information about the subject.</p>
+        <p>A second paragraph adds enough detail to verify the extraction quality.</p>
+        <p>A third paragraph explains the practical implications for readers.</p>
+      </article></main>
+      <footer>Privacy Terms</footer>
+    </body></html>
+    """
+    runner = FakeRunner([
+        search_response(),
+        page_response(
+            "https://example.com/a", "https://example.com/a", "Article title",
+            "Home Search Account Article title Privacy Terms",
+            source=article_html,
+        ),
+        page_response("https://example.org/b", "https://example.org/b", "Example B page", "B" * 50),
+        '{"closed":true}',
+    ])
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        result = safari.collect("latest public information", mode="smart", runner=runner)
+    first = result["sources"][0]
+    assert first["read"] is True
+    assert first["extraction"] == "html-structured"
+    assert "actual article body" in first["text"]
+    assert "Home Search Account" not in first["text"]
+    assert "Privacy Terms" not in first["text"]
 
 
 def test_public_url_rejects_internal_and_nonstandard_targets():
@@ -251,6 +343,9 @@ def main():
     test_search_parser_filters_engine_and_private_urls()
     test_search_provider_owned_service_hosts_are_filtered()
     test_site_scope_and_redirect_unwrap()
+    test_main_content_extractor_prefers_article_and_removes_page_chrome()
+    test_main_content_extractor_uses_main_and_has_plain_html_fallback()
+    test_collect_uses_semantic_html_when_rendered_text_contains_chrome()
     test_public_url_rejects_internal_and_nonstandard_targets()
     test_collect_reuses_one_temporary_tab_and_reads_serially()
     test_cleanup_accepts_current_or_pending_page_url()
@@ -259,7 +354,7 @@ def main():
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
     test_cancelled_request_stops_before_touching_safari()
-    print("Safari browser adapter offline checks passed (11/11)")
+    print("Safari browser adapter offline checks passed (14/14)")
 
 
 if __name__ == "__main__":
