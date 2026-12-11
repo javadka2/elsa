@@ -147,9 +147,10 @@ _JS_PAGE_TEXT = r'''(function(){
   }
   function isPromoBlock(el) {
     var text = normalize(el.innerText || el.textContent || "");
-    return text.length >= 30 && text.length <= 900 &&
-      el.querySelectorAll("p").length <= 1 &&
-      /(sponsored|advertisement|advertising|special offer|discount|promotion|promo code|all proceeds to|buy now|limited[- ]time offer|subscribe now)/i.test(text);
+    var promo = /(sponsored|advertisement|advertising|special offer|discount|promotion|promo code|all proceeds to|buy now|limited[- ]time offer|subscribe now|get\s+\d{1,2}%\s+off)/i.test(text);
+    if (!promo || text.length > 900) return false;
+    if (el.tagName === "A") return text.length >= 10;
+    return text.length >= 30 && el.querySelectorAll("p").length <= 1;
   }
   function cleanedContent(root) {
     var clone = root.cloneNode(true);
@@ -485,7 +486,7 @@ _SKIP_LINK_TEXT = re.compile(r"(?i)^(?:skip|jump)\s+(?:to|over)\s+(?:main\s+)?co
 _PROMO_TEXT = re.compile(
     r"(?i)(?:\bsponsored\b|\badvertisement\b|\badvertising\b|\bspecial offer\b|"
     r"\bdiscount\b|\bpromo(?:tion| code)?\b|\ball proceeds to\b|\bbuy now\b|"
-    r"\blimited[- ]time offer\b|\bsubscribe now\b)"
+    r"\blimited[- ]time offer\b|\bsubscribe now\b|\bget\s+\d{1,2}%\s+off\b)"
 )
 
 
@@ -607,8 +608,8 @@ class _MainContentParser(HTMLParser):
             ):
                 part.noise = True
             if (
-                part.tag in {"div", "section", "header", "p"}
-                and 30 <= len(part.text) <= 900
+                part.tag in {"div", "section", "header", "p", "a"}
+                and 10 <= len(part.text) <= 900
                 and part.paragraphs <= 1
                 and _PROMO_TEXT.search(part.text)
             ):
