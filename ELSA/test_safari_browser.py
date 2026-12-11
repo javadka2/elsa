@@ -40,6 +40,8 @@ def search_response():
       <a href="https://example.com/a">Example A</a>
       <a href="https://example.org/b">Example B</a>
       <a href="https://www.google.com/search?q=another">Next</a>
+      <a href="https://support.google.com/websearch/answer/181196">Google Search Help</a>
+      <a href="https://accounts.google.com/SignOutOptions?continue=https%3A%2F%2Fwww.google.com%2F">Google account sign out</a>
       <a href="http://127.0.0.1/admin">Private admin</a>
     </body></html>
     """
@@ -74,6 +76,17 @@ def test_search_parser_filters_engine_and_private_urls():
     assert [row["url"] for row in rows] == ["https://example.com/a", "https://example.org/b"]
     assert rows[0]["snippet"].startswith("A current description")
     assert all(row["provider"] == "safari" for row in rows)
+
+
+def test_search_provider_owned_service_hosts_are_filtered():
+    assert safari._is_search_engine_owned_host("support.google.com", "www.google.com")
+    assert safari._is_search_engine_owned_host("accounts.google.com", "www.google.com")
+    assert safari._is_search_engine_owned_host("www.google.com", "www.google.com")
+    # Keep unrelated content properties discoverable rather than blocking
+    # every subdomain belonging to the search provider.
+    assert not safari._is_search_engine_owned_host("docs.google.com", "www.google.com")
+    assert safari._sensitive_url("https://accounts.google.com/SignOutOptions")
+    assert safari._sensitive_url("https://example.com/oauth/authorize")
 
 
 def test_site_scope_and_redirect_unwrap():
@@ -236,6 +249,7 @@ def test_cancelled_request_stops_before_touching_safari():
 
 def main():
     test_search_parser_filters_engine_and_private_urls()
+    test_search_provider_owned_service_hosts_are_filtered()
     test_site_scope_and_redirect_unwrap()
     test_public_url_rejects_internal_and_nonstandard_targets()
     test_collect_reuses_one_temporary_tab_and_reads_serially()
@@ -245,7 +259,7 @@ def main():
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
     test_cancelled_request_stops_before_touching_safari()
-    print("Safari browser adapter offline checks passed (10/10)")
+    print("Safari browser adapter offline checks passed (11/11)")
 
 
 if __name__ == "__main__":
