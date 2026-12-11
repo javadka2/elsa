@@ -102,6 +102,11 @@ _JS_CAPTURE = r'''(function(){
   });
 })()'''
 
+_JS_PAGE_HTML = r'''(function(){
+  return document.documentElement ? document.documentElement.outerHTML : "";
+})()'''
+
+
 _JS_PAGE_TEXT = r'''(function(){
   var body = document.body;
   if (!body) return "";
@@ -312,7 +317,7 @@ tell application "Safari"
         if domText is not "" then set pageText to domText
         set pageSource to ""
         try
-            set pageSource to source of workTab
+            set pageSource to do JavaScript {_as_literal(_JS_PAGE_HTML)} in workTab
         end try
         if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
         if (count of pageSource) > {MAX_PAGE_HTML} then set pageSource to text 1 thru {MAX_PAGE_HTML} of pageSource
@@ -374,7 +379,7 @@ tell application "Safari"
         if domText is not "" then set pageText to domText
         set pageSource to ""
         try
-            set pageSource to source of workTab
+            set pageSource to do JavaScript {_as_literal(_JS_PAGE_HTML)} in workTab
         end try
         if (count of pageText) > {MAX_PAGE_TEXT} then set pageText to text 1 thru {MAX_PAGE_TEXT} of pageText
         if (count of pageSource) > {MAX_PAGE_HTML} then set pageSource to text 1 thru {MAX_PAGE_HTML} of pageSource
