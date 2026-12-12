@@ -338,6 +338,39 @@ end tell
 '''
 
 
+def _open_link_script(url: str) -> str:
+    """Open one already-validated public URL in a new Safari tab and report its final URL."""
+    helpers = _applescript_json_helpers()
+    return helpers + f'''
+tell application "Safari"
+    if (count of windows) is 0 then return "{{\\"error\\":\\"no_window\\"}}"
+    set targetWindow to front window
+    set workTab to missing value
+    try
+        set workTab to make new tab at end of tabs of targetWindow with properties {{URL:"about:blank"}}
+        set current tab of targetWindow to workTab
+        set URL of workTab to {_as_literal(url)}
+        set finalURL to ""
+        repeat 40 times
+            delay 0.25
+            try
+                set finalURL to URL of workTab
+                if finalURL is not "about:blank" and finalURL is not "" then exit repeat
+            end try
+        end repeat
+        set pageTitle to ""
+        try
+            set pageTitle to name of workTab
+        end try
+        set outputJson to "{{\\"url\\":" & my jsonString(finalURL) & ",\\"title\\":" & my jsonString(pageTitle) & "}}"
+        return outputJson
+    on error errorMessage number errorNumber
+        return "{{\\"error\\":\\"script_error\\",\\"message\\":" & my jsonString(errorMessage) & ",\\"number\\":" & errorNumber & "}}"
+    end try
+end tell
+'''
+
+
 def _read_script(session: dict, url: str) -> str:
     helpers = _applescript_json_helpers()
     window_id = int(session["window_id"])
@@ -1156,6 +1189,42 @@ class SafariBrowser:
             raise
         return data, session
 
+    def open_link(self, url: str) -> dict:
+        """Open a verified public URL in a new Safari tab; leave the tab open for the user."""
+        safe_url = _validate_public_url(url)
+        if _sensitive_url(safe_url):
+            raise SafariError("blocked_url")
+        self._ensure_running()
+        try:
+            raw = self.runner.osascript(_open_link_script(safe_url), timeout=20)
+        except AutomationDenied:
+            raise SafariError("automation_denied") from None
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            if "timeout" in str(error).lower():
+                raise SafariError("browser_timeout") from None
+            raise SafariError("browser_error", str(error)) from None
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            raise SafariError("browser_error") from None
+        if not isinstance(data, dict):
+            raise SafariError("browser_error")
+        if data.get("error") == "no_window":
+            raise SafariError("browser_no_window")
+        if data.get("error"):
+            raise SafariError("browser_error", str(data.get("message") or data["error"]))
+        final_url = str(data.get("url") or "").strip()
+        if not final_url or final_url == "about:blank":
+            raise SafariError("browser_timeout")
+        final_url = _validate_public_url(final_url)
+        if _sensitive_url(final_url):
+            raise SafariError("blocked_url")
+        return {
+            "requested_url": safe_url,
+            "url": final_url,
+            "title": _clean(data.get("title"), 180),
+        }
+
     def read_pages(self, urls: list[str], session: dict) -> list[dict]:
         results = []
         for url in urls[:5]:
@@ -1207,6 +1276,11 @@ class SafariBrowser:
             self.runner.osascript(_close_script(session), timeout=5)
         except Exception:
             return
+
+def open_link(url: str, runner: Runner | None = None) -> dict:
+    """Public entry point for an explicit user-requested Safari navigation."""
+    return SafariBrowser(runner).open_link(url)
+
 
 def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", runner: Runner | None = None, progress=lambda **_: None, cancel_event=None) -> dict:
     if not isinstance(query, str) or not query.strip() or len(query) > 1000:

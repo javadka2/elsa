@@ -58,7 +58,7 @@ from tools.memory_tools import save_memory_tool
 from tools.reminder_tools import create_reminder
 from tools.vision import describe_image, describe_screen
 from tools.weather_tool import get_weather
-from tools.web_tools import web_search
+from tools.web_tools import web_search, web_link_action
 from tools.system_tools import (
     create_file,
     create_folder,
@@ -127,6 +127,7 @@ TOOLS = {
     "shortcuts_action": shortcuts_action,
     "get_weather": get_weather,
     "web_search": web_search,
+    "web_link_action": web_link_action,
 
     # Time and automation
     "set_timer": set_timer,

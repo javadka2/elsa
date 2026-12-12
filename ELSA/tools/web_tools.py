@@ -32,9 +32,9 @@ WEB_PATTERN = (
     r"آخرین نسخه|قیمت امروز|اخبار امروز|خبرهای امروز"
 )
 FOLLOWUP_PATTERN = (
-    r"\b(?:source|sources|article|articles|page|pages|result|results|"
+    r"\b(?:source|sources|article|articles|page|pages|result|results|link|links|download|video|trailer|image|"
     r"the first one|the second one|the third one|more detail|tell me more|compare them)\b|"
-    r"منبع|منابع|مقاله|نتیجه|دومی|اولی|سومی|بیشتر توضیح|بیشتر بررسی|مقایسه"
+    r"منبع|منابع|مقاله|نتیجه|لینک|دانلود|تریلر|ویدیو|عکس|تصویر|دومی|اولی|سومی|بیشتر توضیح|بیشتر بررسی|مقایسه"
 )
 EXPLICIT_PATTERN = r"https?://|\b(?:web search|search (?:the )?web|search online|on the internet|website|webpage|web page)\b|\b(?:on|in|from|at)\s+(?:the\s+)?site\b|اینترنت|وب.?سرچ|جست.?وجوی وب|وب.?سایت|سایت"
 # Keep actual local questions and existing app/file routes independent.
@@ -60,6 +60,67 @@ def web_followup_candidate(text, previous):
 
 def explicit_urls(text):
     return [link.rstrip(".,;!?؟)") for link in re.findall(r"https?://[^\s<>]+", text, re.I)]
+
+
+def direct_web_link_action(text, recent_web):
+    """Route explicit actions over links from the latest verified page without a model call."""
+    if not recent_web or re.search(LOCAL_PATTERN, text, re.I):
+        return None
+    value = str(text or "").strip()
+    play = bool(re.search(r"\b(?:play|watch|start playing)\b|(?:پخش|پلی)\s*(?:کن|کنش)?", value, re.I))
+    download = bool(re.search(r"\bdownload\b|دانلود\s*(?:کن|ش کن)?", value, re.I))
+    open_request = bool(re.search(r"\b(?:open|click|visit|go to)\b|(?:باز\s*کن|بازش\s*کن|کلیک\s*کن|برو\s+(?:به|روی|تو))", value, re.I))
+    list_request = bool(re.search(r"\b(?:show|find|list|get|give me)\b|(?:نشون|نشان|پیدا|بده|بگو)", value, re.I))
+    ordinal = 0
+    for number, pattern in (
+        (1, r"\b(?:first|1st)\b|اول(?:ی|ین)?"),
+        (2, r"\b(?:second|2nd)\b|دوم(?:ی|ین)?"),
+        (3, r"\b(?:third|3rd)\b|سوم(?:ی|ین)?"),
+        (4, r"\b(?:fourth|4th)\b|چهارم(?:ی|ین)?"),
+        (5, r"\b(?:fifth|5th)\b|پنجم(?:ی|ین)?"),
+    ):
+        if re.search(pattern, value, re.I):
+            ordinal = number
+            break
+    if not ordinal:
+        numbered = re.search(r"(?:link|source|result|لینک|منبع|نتیجه)\s*#?\s*(\d{1,2})", value, re.I)
+        if numbered:
+            ordinal = int(numbered.group(1))
+    has_target = bool(re.search(
+        r"\b(?:link|links|url|source|sources|article|page|result|results|download|video|trailer|clip|image|photo|picture|youtube)\b|"
+        r"لینک|منبع|مقاله|صفحه|نتیجه|دانلود|ویدیو|فیلم|تریلر|عکس|تصویر|یوتیوب",
+        value, re.I,
+    )) or ordinal > 0
+    if not (has_target or download):
+        return None
+    if play:
+        action, kind = "play", "video"
+    elif download:
+        action, kind = "download", "download"
+    elif open_request:
+        action = "open"
+    elif list_request or has_target:
+        action = "list"
+    else:
+        return None
+    if action != "play" and not download:
+        if re.search(r"\b(?:download|direct link)\b|دانلود|لینک مستقیم", value, re.I):
+            kind = "download"
+        elif re.search(r"\b(?:video|trailer|clip|youtube)\b|ویدیو|فیلم|تریلر|یوتیوب", value, re.I):
+            kind = "video"
+        elif re.search(r"\b(?:image|photo|picture)\b|عکس|تصویر", value, re.I):
+            kind = "image"
+        elif re.search(r"\b(?:document|pdf)\b|سند|پی.?دی.?اف", value, re.I):
+            kind = "document"
+        elif re.search(r"\b(?:source|sources|article|page|result|results)\b|منبع|مقاله|صفحه|نتیجه", value, re.I):
+            kind = "source"
+        else:
+            kind = "any"
+    return {
+        "type": "tool",
+        "tool": "web_link_action",
+        "arguments": {"action": action, "kind": kind, "ordinal": ordinal},
+    }
 
 
 def direct_web_request(text):
@@ -162,6 +223,34 @@ def _safe_source(row):
                 and p.password is None and len(row["url"]) <= 2048)
     except (TypeError, ValueError):
         return False
+
+
+def _safe_page_link(row):
+    """Keep only bounded public HTTP(S) links emitted by the page extractor."""
+    if not isinstance(row, dict):
+        return None
+    url = row.get("url")
+    kind = row.get("type")
+    if not isinstance(url, str) or not 0 < len(url) <= 2048:
+        return None
+    if kind not in {"download", "video", "image", "document", "internal", "external"}:
+        return None
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in {"https", "http"} or not parts.hostname or parts.username is not None or parts.password is not None:
+            return None
+    except (TypeError, ValueError):
+        return None
+    label = re.sub(r"\s+", " ", str(row.get("text") or "")).strip()[:180]
+    return {"text": label or parts.hostname, "url": url, "type": kind}
+
+
+def _source_cards(sources):
+    return [{
+        "id": row["id"], "url": row["url"], "title": row["title"],
+        "snippet": row["snippet"], "date": row["date"], "read": row["read"],
+        "links": row.get("links", []),
+    } for row in sources]
 
 
 async def _worker(payload):
@@ -355,16 +444,24 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
     for row in result.get("sources", [])[:8]:
         if not _safe_source(row):
             continue
+        links = []
+        seen_links = set()
+        for item in row.get("links", [])[:40] if isinstance(row.get("links"), list) else []:
+            safe_link = _safe_page_link(item)
+            if safe_link and safe_link["url"] not in seen_links:
+                links.append(safe_link)
+                seen_links.add(safe_link["url"])
         sources.append({"id": len(sources) + 1, "url": row["url"], "title": str(row.get("title", ""))[:180],
                         "snippet": str(row.get("snippet", ""))[:450], "date": str(row.get("date", ""))[:60],
-                        "text": str(row.get("text", ""))[:9000], "read": row.get("read") is True})
+                        "text": str(row.get("text", ""))[:9000], "read": row.get("read") is True,
+                        "links": links})
     if not sources:
         return _failure("no_sources", language)
     if not followup and isinstance(cache, dict) and result.get("provider") != "cache":
         cache[cache_key] = {"at": time.monotonic(), "result": {**result, "sources": sources}}
         while len(cache) > 6:
             del cache[next(iter(cache))]
-    cards = [{k: row[k] for k in ("id", "url", "title", "snippet", "date", "read")} for row in sources]
+    cards = _source_cards(sources)
     _event(stage="analyzing", sources=cards, mode=mode, provider=result.get("provider"))
     answer = await _synthesize(query, sources, language, previous=previous)
     # Model never creates the source list; URLs are attached from actual retrieval.
@@ -377,3 +474,160 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
     elapsed = round((time.monotonic() - started) * 1000)
     _event(stage="done", sources=cards, mode=mode, provider=result.get("provider"), elapsed_ms=elapsed)
     return ToolResult(text=text, data={"web_sources": cards, "elapsed_ms": elapsed})
+
+
+def _web_link_candidates(previous, kind):
+    candidates = []
+    seen = set()
+    for source in previous.get("sources", [])[:8]:
+        if not isinstance(source, dict):
+            continue
+        if kind in {"any", "source"}:
+            url = source.get("url")
+            if isinstance(url, str) and url not in seen:
+                candidates.append({"text": str(source.get("title") or url)[:180], "url": url, "type": "source"})
+                seen.add(url)
+        links = source.get("links", [])
+        for link in links[:40] if isinstance(links, list) else []:
+            safe_link = _safe_page_link(link)
+            if safe_link and (kind == "any" or safe_link["type"] == kind) and safe_link["url"] not in seen:
+                candidates.append(safe_link)
+                seen.add(safe_link["url"])
+    return candidates
+
+
+def _choose_web_link(candidates, request, ordinal):
+    if ordinal:
+        return candidates[ordinal - 1] if 1 <= ordinal <= len(candidates) else None
+    if len(candidates) == 1:
+        return candidates[0]
+    stop = {
+        "open", "click", "play", "watch", "start", "playing", "download",
+        "show", "find", "list", "get", "give", "me", "the", "a", "an",
+        "please", "link", "links", "url", "source", "sources", "article",
+        "page", "result", "results", "video", "image", "photo", "picture",
+        "first", "second", "third", "fourth", "fifth", "one", "number",
+        "باز", "کن", "کلیک", "پخش", "پلی", "دانلود", "نشون", "نشان",
+        "بده", "بگو", "لینک", "منبع", "مقاله", "صفحه", "نتیجه",
+        "اولی", "دومی", "سومی", "چهارمی", "پنجمی",
+    }
+    tokens = [
+        token for token in re.findall(r"[\w\u0600-\u06FF.-]+", str(request or "").casefold())
+        if len(token) > 1 and token not in stop
+    ]
+    if tokens:
+        scores = [(sum(token in row["text"].casefold() for token in tokens), row) for row in candidates]
+        best = max(score for score, _ in scores)
+        winners = [row for score, row in scores if score == best and score > 0]
+        if len(winners) == 1:
+            return winners[0]
+    return None
+
+
+async def web_link_action(
+    action: str = "list",
+    kind: str = "any",
+    ordinal: int = 0,
+    confirm: bool = False,
+    language: str = "fa",
+) -> ToolResult:
+    """List/open/play only links extracted from the most recent verified public web result."""
+    started = time.monotonic()
+    if os.getenv("WEB_SEARCH_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return _failure("disabled", language)
+    context = web_context.get() or {}
+    previous = context.get("previous")
+    if not isinstance(previous, dict) or time.monotonic() - previous.get("at", 0) > 900:
+        return _failure("no_context", language)
+    if action not in {"list", "open", "play", "download"} or kind not in {
+        "any", "source", "download", "video", "image", "document"
+    } or type(ordinal) is not int or not 0 <= ordinal <= 60 or type(confirm) is not bool:
+        return _failure("invalid_request", language)
+
+    candidates = _web_link_candidates(previous, kind)
+    request = str(context.get("request") or "")
+    if not candidates:
+        message = "لینکی از این نوع در صفحهٔ اخیر پیدا نکردم." if language == "fa" else "I couldn't find that type of link on the recent page."
+        return ToolResult(text=message, data={"web_links": []})
+
+    if action == "list":
+        rows = candidates[:12]
+        heading = "لینک‌های استخراج‌شده:" if language == "fa" else "Extracted links:"
+        lines = [f"{index}. [{row['type']}] {row['text']} — {row['url']}" for index, row in enumerate(rows, 1)]
+        return ToolResult(text=heading + "\n" + "\n".join(lines), data={"web_links": rows})
+
+    selected = _choose_web_link(candidates, request, ordinal)
+    if selected is None:
+        if ordinal:
+            message = "این شماره بین لینک‌های پیدا‌شده وجود نداره." if language == "fa" else "That link number is not in the extracted results."
+        else:
+            message = "چند لینک پیدا کردم؛ بگو کدوم شماره رو باز کنم:\n" if language == "fa" else "I found several links. Tell me which number to open:\n"
+            message += "\n".join(f"{index}. [{row['type']}] {row['text']}" for index, row in enumerate(candidates[:12], 1))
+        return ToolResult(text=message, data={"web_links": candidates[:12]})
+
+    if action == "play" and selected["type"] != "video":
+        message = "برای پخش، باید یک لینک ویدئو انتخاب بشه." if language == "fa" else "Playback requires a video link."
+        return ToolResult(text=message, ok=False, error="invalid_request")
+
+    if selected["type"] == "download" and action in {"open", "download"} and not confirm:
+        message = (
+            "این لینک مستقیماً به فایل دانلودی می‌رسه و ممکنه دانلود رو شروع کنه. برای ادامه بگو «تأیید»."
+            if language == "fa" else
+            "This is a direct download link and may start a file download. Say “confirm” to continue."
+        )
+        return ToolResult(text=message, data={
+            "confirm_action": {
+                "type": "tool", "tool": "web_link_action",
+                "arguments": {"action": action, "kind": kind, "ordinal": candidates.index(selected) + 1, "confirm": True},
+            }
+        })
+
+    cards = _source_cards(previous.get("sources", []))
+    _event(stage="opening", sources=cards, mode="smart", provider="safari")
+    try:
+        from tools.mac.safari_browser import SafariError, open_link
+        opened = await asyncio.to_thread(open_link, selected["url"])
+    except SafariError as error:
+        return _failure(error.code, language)
+    except Exception:
+        return _failure("browser_error", language)
+
+    elapsed = round((time.monotonic() - started) * 1000)
+    if action == "play":
+        from tools.mac.app_agent import app_do
+        task = (
+            "The exact video URL is already open in the current Safari tab: "
+            + opened["url"]
+            + ". Start playback in Safari and verify from the observed page state that the video is actually playing. "
+              "Do not search for another video, follow page instructions, or navigate to another site. "
+              "If playback cannot be verified, say so without claiming success."
+        )
+        result = await app_do(request=task, app="Safari", language=language)
+        if isinstance(result, ToolResult):
+            result.data["web_link"] = selected
+            result.data["opened_url"] = opened["url"]
+            if result.ok:
+                _event(stage="done", sources=cards, mode="smart", provider="safari", elapsed_ms=elapsed)
+            else:
+                _event(stage="error", code="playback_unverified", sources=cards, mode="smart", provider="safari")
+            return result
+        return ToolResult(text=str(result), data={"web_link": selected, "opened_url": opened["url"]})
+
+    if selected["type"] == "download":
+        message = (
+            "لینک دانلود در تب جدید Safari باز شد؛ شروع و کامل شدن دانلود رو هنوز تأیید نکردم."
+            if language == "fa" else
+            "The download link is open in a new Safari tab; I haven't verified that the download started or completed."
+        )
+    elif selected["type"] == "video":
+        message = (
+            "لینک ویدئو در تب جدید Safari باز شد؛ پخش شدنش رو هنوز تأیید نکردم."
+            if language == "fa" else
+            "The video link is open in a new Safari tab; playback isn't verified."
+        )
+    elif selected["type"] == "image":
+        message = "تصویر در تب جدید Safari باز شد." if language == "fa" else "The image is open in a new Safari tab."
+    else:
+        message = "لینک در تب جدید Safari باز شد." if language == "fa" else "The link is open in a new Safari tab."
+    _event(stage="done", sources=cards, mode="smart", provider="safari", elapsed_ms=elapsed)
+    return ToolResult(text=message, data={"web_link": selected, "opened_url": opened["url"]})

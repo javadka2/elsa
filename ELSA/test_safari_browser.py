@@ -514,6 +514,40 @@ def test_cancelled_request_stops_before_touching_safari():
     assert not runner.shell_calls and not runner.scripts
 
 
+def test_open_link_uses_new_safari_tab_and_keeps_it_open():
+    url = "https://example.com/trailer.mp4"
+    runner = FakeRunner([json.dumps({"url": url, "title": "Trailer"})])
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        result = safari.open_link(url, runner=runner)
+    assert result["url"] == url
+    assert result["title"] == "Trailer"
+    assert len(runner.scripts) == 1
+    script = runner.scripts[0][0]
+    assert "make new tab at end of tabs" in script
+    assert "set URL of workTab to" in script
+    assert "close workTab" not in script
+
+
+def test_open_link_fails_closed_for_private_urls_and_when_safari_is_closed():
+    runner = FakeRunner(running=False)
+    try:
+        safari.open_link("http://127.0.0.1/admin", runner=runner)
+    except safari.SafariError as error:
+        assert error.code == "blocked_url"
+    else:
+        raise AssertionError("Expected private URL to be rejected")
+    assert not runner.shell_calls and not runner.scripts
+
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        try:
+            safari.open_link("https://example.com/article", runner=runner)
+        except safari.SafariError as error:
+            assert error.code == "browser_not_running"
+        else:
+            raise AssertionError("Expected Safari-not-running failure")
+    assert not runner.scripts
+
+
 def main():
     test_search_parser_filters_engine_and_private_urls()
     test_search_provider_owned_service_hosts_are_filtered()
@@ -534,7 +568,9 @@ def main():
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
     test_cancelled_request_stops_before_touching_safari()
-    print("Safari browser adapter offline checks passed (19/19)")
+    test_open_link_uses_new_safari_tab_and_keeps_it_open()
+    test_open_link_fails_closed_for_private_urls_and_when_safari_is_closed()
+    print("Safari browser adapter offline checks passed (21/21)")
 
 
 if __name__ == "__main__":

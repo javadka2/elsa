@@ -27,6 +27,14 @@ def test_explicit_and_local_routing_helpers():
     assert web.explicit_web_candidate("از سایت imdb جدیدترین فیلم‌ها رو بگو")
     assert web.web_followup_candidate("Tell me more about the second source", True)
     assert not web.web_followup_candidate("Show files in my folder", True)
+    download = web.direct_web_link_action("Open the download link", True)
+    assert download["tool"] == "web_link_action"
+    assert download["arguments"]["action"] == "open"
+    assert download["arguments"]["kind"] == "download"
+    video = web.direct_web_link_action("Play the trailer", True)
+    assert video["arguments"]["action"] == "play" and video["arguments"]["kind"] == "video"
+    assert web.direct_web_link_action("Open the download link", False) is None
+    assert web.direct_web_link_action("Tell me more about the trailer", True) is None
 
 
 
@@ -80,6 +88,9 @@ async def test_context_cache_privacy_and_events():
             assert worker.call_args.args[0]["query"] == context["request"]
             assert "https://example.com/a" in result.text and "javascript:" not in result.text
             assert result.data["web_sources"][0]["id"] == 1
+            assert result.data["web_sources"][0]["links"][0]["type"] == "download"
+            assert context["next"]["sources"][0]["links"][0]["url"] == "https://cdn.example.com/files/app.zip"
+            assert events[1]["sources"][0]["links"][0]["type"] == "download"
             assert [e["stage"] for e in events] == ["starting","analyzing","done"]
             result = await web.web_search("invented query", language="en")
             assert result.ok and worker.await_count == 1
@@ -149,12 +160,69 @@ async def test_actual_router_dispatch_and_site_scope():
         for wording in ("Search the web: latest Python release", "Read https://example.com/article"):
             result = await Router(NoLLM()).route(wording,[{"role":"user","content":wording}])
             assert result["tool"] == "web_search" and result["arguments"]["query"] == wording
+        recent = [{"tool":"web_search","status":"completed"}]
+        direct = await Router(NoLLM()).route(
+            "Open the download link", [{"role":"user","content":"Open the download link"}],
+            tool_activity=recent,
+        )
+        assert direct["tool"] == "web_link_action"
+        assert direct["arguments"]["kind"] == "download"
         wording = "What are the latest movies on IMDb?"
         result = await Router(SiteLLM()).route(wording,[{"role":"user","content":wording}])
         assert result["tool"] == "web_search" and result["arguments"]["site"] == "imdb.com"
         assert result["arguments"]["query"] == wording
     assert "web_search ->" in build_router_prompt(wording)
     assert any(spec.name == "web_search" for spec in SPECS)
+
+
+async def test_web_link_action_uses_only_recent_extracted_links():
+    previous = {
+        "at": time.monotonic(),
+        "question": "Read the No Heroes Here page",
+        "sources": [{
+            "id": 1, "url": "https://par30games.net/game", "title": "No Heroes Here",
+            "snippet": "", "date": "", "read": True, "text": "Public page text",
+            "links": [
+                {"text": "Download v1.4.3", "url": "https://cdn.example.com/files/game.rar", "type": "download"},
+                {"text": "No Heroes Here Trailer", "url": "https://cdn.example.com/video/trailer.mp4", "type": "video"},
+            ],
+        }],
+    }
+    events = []
+    context = {"request": "Show me the download link", "previous": previous, "emit": events.append}
+    token = web.web_context.set(context)
+    try:
+        listed = await web.web_link_action(action="list", kind="download", language="en")
+        assert listed.ok and "Download v1.4.3" in listed.text
+        assert listed.data["web_links"][0]["url"].endswith("game.rar")
+
+        with patch("tools.mac.safari_browser.open_link", return_value={
+            "url": "https://cdn.example.com/video/trailer.mp4", "title": "Trailer"
+        }) as opener:
+            context["request"] = "Open the trailer"
+            opened = await web.web_link_action(action="open", kind="video", language="en")
+        assert opened.ok and "playback isn't verified" in opened.text
+        assert opener.call_args.args[0].endswith("trailer.mp4")
+
+        with patch("tools.mac.safari_browser.open_link") as opener:
+            context["request"] = "Download the game"
+            pending = await web.web_link_action(action="download", kind="download", language="en")
+        assert pending.ok and "confirm" in pending.text.lower()
+        assert "confirm_action" in pending.data
+        opener.assert_not_called()
+
+        fake_agent = ToolResult(text="Playback verified.", data={"verification": "evidence_backed"})
+        with patch("tools.mac.safari_browser.open_link", return_value={
+            "url": "https://cdn.example.com/video/trailer.mp4", "title": "Trailer"
+        }), patch("tools.mac.app_agent.app_do", new=AsyncMock(return_value=fake_agent)) as app_do:
+            context["request"] = "Play the trailer"
+            played = await web.web_link_action(action="play", kind="video", language="en")
+        assert played.ok and played.text == "Playback verified."
+        assert played.data["opened_url"].endswith("trailer.mp4")
+        assert app_do.await_count == 1
+        assert "verify" in app_do.call_args.kwargs["request"].lower()
+    finally:
+        web.web_context.reset(token)
 
 
 def main():
@@ -165,7 +233,8 @@ def main():
     asyncio.run(test_context_cache_privacy_and_events())
     asyncio.run(test_synthesis_rejects_invented_citations_and_links())
     asyncio.run(test_actual_router_dispatch_and_site_scope())
-    print("Web adapter and router regression checks passed (6/6)")
+    asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
+    print("Web adapter and router regression checks passed (7/7)")
 
 
 if __name__ == "__main__":

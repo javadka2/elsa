@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile changed Python modules
-        run: python -m py_compile ELSA/tools/mac/safari_browser.py ELSA/tools/web_tools.py ELSA/tools/specs.py ELSA/test_safari_browser.py ELSA/test_web_search.py ELSA/run_app_acceptance.py
+        run: python -m py_compile ELSA/tools/mac/safari_browser.py ELSA/tools/web_tools.py ELSA/tools/specs.py ELSA/tools/registry.py ELSA/conversation/router.py ELSA/conversation/engine.py ELSA/test_safari_browser.py ELSA/test_web_search.py ELSA/run_app_acceptance.py
       - name: Install lightweight test dependencies
         run: python -m pip install httpx python-dotenv
       - name: Run web adapter and router regression tests

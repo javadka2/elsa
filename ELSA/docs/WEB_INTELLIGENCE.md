@@ -58,7 +58,7 @@ The isolated HTTP worker uses public HTTP(S), standard ports, no URL credentials
 
 ## Browser interaction and future work
 
-Public sites are not whitelisted by brand. Safari search and page reading are now implemented as the first browser-backed retrieval path, but access still depends on the selected search engine, site JavaScript, rate limits, logins, paywalls and page structure. The adapter does not bypass access restrictions. General clicking, form submission, account actions, YouTube playback, and verified media state are NOT part of this increment. Those tasks may later use the existing App Agent with explicit safety checks and observed state; do not claim a video played merely because a link was opened. Chrome is a later fallback, not an active dependency.
+Public sites are not whitelisted by brand. Safari search and page reading work across public sites, subject to the selected search engine, site JavaScript, rate limits, logins, paywalls and page structure. The adapter does not bypass access restrictions. This increment also retains bounded links extracted from readable pages and allows explicit follow-up commands to list or open those exact links in a new Safari tab. Opening a direct download link requires confirmation; opening it does not prove that a download started or completed. A request to play an extracted video opens that exact URL and delegates playback to the existing App Agent, which must verify observed playback before reporting success. General arbitrary clicking, form submission, account actions and sign-in remain out of scope. Chrome is a later fallback, not an active dependency.
 
 Iterative query planning, source ranking by relevance/authority, dynamic browser extraction, PDF retrieval, and consented local/web hybrid comparison are future increments. No affect state or emotional UI has been implemented in this phase.
 
@@ -87,6 +87,9 @@ Live cases (run after configuring a provider):
 8. Try a blocked local/private address — fail without accessing it.
 9. Existing open Spotify, pause, OS version, file listing, chat and voice — no regressions.
 10. Inspect HUD at different window sizes and check the existing lower chassis.
-11. Browser tasks: test the existing named-browser App Agent separately, verifying actual playback on the website. Do not mark generic browser automation accepted.
+11. From a freshly read public page, list its download/video links; open one unambiguous video or image link in a new Safari tab.
+12. Ask to open a direct download link and verify that ELSA requests confirmation before opening it; do not claim download completion.
+13. Ask to play an extracted video and verify that the App Agent reports success only when playback is observed. If several links match, ELSA must ask which one.
+14. Browser tasks beyond these explicit link actions still use the existing named-browser App Agent; do not mark generic browser automation accepted.
 
-The standalone worker's eight mock-transport/security tests and the Safari adapter's seventeen fake-runner/content-extraction checks are intended to run offline. Full integrated suite, live Safari, actual RAM delta, macOS permissions, HUD build and real browser acceptance have not been run here. The feature branch is a development branch, not a merged release.
+The standalone worker's eight mock-transport/security tests, web adapter/router regressions, and Safari adapter fake-runner/content-extraction/open-link checks are intended to run offline. Full integrated suite, live Safari, actual RAM delta, macOS permissions, HUD build and real browser acceptance have not been run here. The feature branch is a development branch, not a merged release.
