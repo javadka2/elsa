@@ -35,6 +35,8 @@ def test_explicit_and_local_routing_helpers():
     read_prompt = build_router_prompt("جدیدترین فیلم‌های IMDb رو بگو")
     assert "web_search ->" in read_prompt and "app_do ->" not in read_prompt
     assert web.direct_web_link_action("Open YouTube", True) is None
+    assert web.direct_web_link_action("Open YouTube and play a video", True) is None
+    assert web.direct_web_link_action("باز کن یوتیوب و یه ویدیو پلی کن", True) is None
     assert web.direct_web_link_action("Play a video on YouTube", True) is None
     assert web.direct_web_link_action("Play the trailer on YouTube", True)["arguments"]["action"] == "play"
     assert not web.web_candidate("Open Spotify")
