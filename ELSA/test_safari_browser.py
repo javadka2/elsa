@@ -279,10 +279,13 @@ def test_page_scripts_use_semantic_dom_and_bounded_html_fallback():
         "expected_url": "https://www.google.com/search?q=latest",
     }
     script = safari._read_script(session, "https://example.com/article")
+    open_script = safari._open_script("https://example.com/article")
     assert "article,main,[role='main']" in script
     assert "_JS_PAGE_HTML" not in script
     assert 'if domText is "" then' not in script
     assert "document.documentElement.outerHTML" in script
+    assert "slice(0, 180000)" in script
+    assert "slice(0, 180000)" in open_script
     assert "set pageSource to do JavaScript" in script
     assert "source of workTab" not in script
     assert "isPromoBlock" in script
