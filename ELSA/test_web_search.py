@@ -39,6 +39,12 @@ def test_explicit_and_local_routing_helpers():
     assert video["arguments"]["action"] == "play" and video["arguments"]["kind"] == "video"
     assert web.direct_web_link_action("Open the download link", False) is None
     assert web.direct_web_link_action("Tell me more about the trailer", True) is None
+    fa_download = web.direct_web_link_action("لینک دانلود رو باز کن", True)
+    assert fa_download["arguments"]["action"] == "open" and fa_download["arguments"]["kind"] == "download"
+    fa_play = web.direct_web_link_action("تریلرش رو پلی کن", True)
+    assert fa_play["arguments"]["action"] == "play" and fa_play["arguments"]["kind"] == "video"
+    fa_list = web.direct_web_link_action("لینک دانلود رو نشون بده", True)
+    assert fa_list["arguments"]["action"] == "list" and fa_list["arguments"]["kind"] == "download"
 
 
 
