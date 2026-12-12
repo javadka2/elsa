@@ -200,6 +200,9 @@ async def test_web_link_action_uses_only_recent_extracted_links():
         listed = await web.web_link_action(action="list", kind="download", language="en")
         assert listed.ok and "Download v1.4.3" in listed.text
         assert listed.data["web_links"][0]["url"].endswith("game.rar")
+        assert context["next"]["link_options_kind"] == "download"
+        context["previous"] = context["next"]
+        context.pop("next", None)
 
         with patch("tools.mac.safari_browser.open_link", return_value={
             "url": "https://cdn.example.com/video/trailer.mp4", "title": "Trailer"
@@ -226,6 +229,19 @@ async def test_web_link_action_uses_only_recent_extracted_links():
         assert played.data["opened_url"].endswith("trailer.mp4")
         assert app_do.await_count == 1
         assert "verify" in app_do.call_args.kwargs["request"].lower()
+
+        # Ordinals after a displayed list must refer to that list, not all page assets.
+        context["previous"]["link_options"] = [
+            {"text":"Download first", "url":"https://cdn.example.com/files/first.rar", "type":"download"},
+            {"text":"Download second", "url":"https://cdn.example.com/files/second.rar", "type":"download"},
+        ]
+        context["previous"]["link_options_kind"] = "download"
+        context["request"] = "Open the second one"
+        with patch("tools.mac.safari_browser.open_link", return_value={
+            "url":"https://cdn.example.com/files/second.rar", "title":"second"
+        }) as opener:
+            second = await web.web_link_action(action="open", kind="any", ordinal=2, confirm=True, language="en")
+        assert second.ok and opener.call_args.args[0].endswith("second.rar")
     finally:
         web.web_context.reset(token)
 

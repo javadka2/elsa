@@ -372,7 +372,6 @@ SPECS.append(ToolSpec(
     "فهرست، باز کردن یا پخش لینک استخراج‌شده از صفحهٔ اخیر",
     "List, open or play a link extracted from the latest verified public page",
     '{"action":"list|open|play|download","kind":"any|source|download|video|image|document","ordinal":0,"confirm":false}',
-    confirm_when=lambda a: a.get("kind") == "download" and a.get("action") in {"open", "download"},
 ))
 
 SPEC_BY_NAME = {spec.name: spec for spec in SPECS}

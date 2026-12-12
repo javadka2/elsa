@@ -545,8 +545,21 @@ async def web_link_action(
     } or type(ordinal) is not int or not 0 <= ordinal <= 60 or type(confirm) is not bool:
         return _failure("invalid_request", language)
 
-    candidates = _web_link_candidates(previous, kind)
     request = str(context.get("request") or "")
+    saved_options = previous.get("link_options")
+    saved_kind = previous.get("link_options_kind")
+    if action != "list" and isinstance(saved_options, list) and saved_options and (kind == "any" or kind == saved_kind):
+        candidates = []
+        for item in saved_options[:12]:
+            if isinstance(item, dict) and item.get("type") == "source":
+                if _safe_source({"url": item.get("url")}):
+                    candidates.append({"text": str(item.get("text") or item["url"])[:180], "url": item["url"], "type": "source"})
+            else:
+                safe_item = _safe_page_link(item)
+                if safe_item:
+                    candidates.append(safe_item)
+    else:
+        candidates = _web_link_candidates(previous, kind)
     if not candidates:
         message = "لینکی از این نوع در صفحهٔ اخیر پیدا نکردم." if language == "fa" else "I couldn't find that type of link on the recent page."
         return ToolResult(text=message, data={"web_links": []})
@@ -555,6 +568,7 @@ async def web_link_action(
         rows = candidates[:12]
         heading = "لینک‌های استخراج‌شده:" if language == "fa" else "Extracted links:"
         lines = [f"{index}. [{row['type']}] {row['text']} — {row['url']}" for index, row in enumerate(rows, 1)]
+        context["next"] = {**previous, "link_options": rows, "link_options_kind": kind}
         return ToolResult(text=heading + "\n" + "\n".join(lines), data={"web_links": rows})
 
     selected = _choose_web_link(candidates, request, ordinal)
@@ -564,8 +578,11 @@ async def web_link_action(
         else:
             message = "چند لینک پیدا کردم؛ بگو کدوم شماره رو باز کنم:\n" if language == "fa" else "I found several links. Tell me which number to open:\n"
             message += "\n".join(f"{index}. [{row['type']}] {row['text']}" for index, row in enumerate(candidates[:12], 1))
-        return ToolResult(text=message, data={"web_links": candidates[:12]})
+        options = candidates[:12]
+        context["next"] = {**previous, "link_options": options, "link_options_kind": kind}
+        return ToolResult(text=message, data={"web_links": options})
 
+    context["next"] = {**previous, "link_options": candidates[:12], "link_options_kind": kind}
     if action == "play" and selected["type"] != "video":
         message = "برای پخش، باید یک لینک ویدئو انتخاب بشه." if language == "fa" else "Playback requires a video link."
         return ToolResult(text=message, ok=False, error="invalid_request")
