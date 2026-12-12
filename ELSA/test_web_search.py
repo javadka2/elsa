@@ -31,6 +31,10 @@ def test_explicit_and_local_routing_helpers():
     assert download["tool"] == "web_link_action"
     assert download["arguments"]["action"] == "open"
     assert download["arguments"]["kind"] == "download"
+    explicit_download = web.direct_web_link_action("Download the game", True)
+    assert explicit_download["arguments"]["action"] == "download"
+    listed_download = web.direct_web_link_action("Show me the download link", True)
+    assert listed_download["arguments"]["action"] == "list"
     video = web.direct_web_link_action("Play the trailer", True)
     assert video["arguments"]["action"] == "play" and video["arguments"]["kind"] == "video"
     assert web.direct_web_link_action("Open the download link", False) is None

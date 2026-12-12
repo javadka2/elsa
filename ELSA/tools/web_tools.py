@@ -68,7 +68,8 @@ def direct_web_link_action(text, recent_web):
         return None
     value = str(text or "").strip()
     play = bool(re.search(r"\b(?:play|watch|start playing)\b|(?:پخش|پلی)\s*(?:کن|کنش)?", value, re.I))
-    download = bool(re.search(r"\bdownload\b|دانلود\s*(?:کن|ش کن)?", value, re.I))
+    download = bool(re.search(r"^\s*(?:please\s+)?download\s+(?!links?\b|urls?\b)", value, re.I)
+                           or re.search(r"دانلود(?:ش)?\s*(?:کن|کنش|ش کن)", value, re.I))
     open_request = bool(re.search(r"\b(?:open|click|visit|go to)\b|(?:باز\s*کن|بازش\s*کن|کلیک\s*کن|برو\s+(?:به|روی|تو))", value, re.I))
     list_request = bool(re.search(r"\b(?:show|find|list|get|give me)\b|(?:نشون|نشان|پیدا|بده|بگو)", value, re.I))
     ordinal = 0
@@ -99,7 +100,7 @@ def direct_web_link_action(text, recent_web):
         action, kind = "download", "download"
     elif open_request:
         action = "open"
-    elif list_request or has_target:
+    elif list_request:
         action = "list"
     else:
         return None
@@ -482,7 +483,7 @@ def _web_link_candidates(previous, kind):
     for source in previous.get("sources", [])[:8]:
         if not isinstance(source, dict):
             continue
-        if kind in {"any", "source"}:
+        if kind == "source":
             url = source.get("url")
             if isinstance(url, str) and url not in seen:
                 candidates.append({"text": str(source.get("title") or url)[:180], "url": url, "type": "source"})
