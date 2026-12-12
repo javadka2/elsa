@@ -26,6 +26,9 @@ def test_explicit_and_local_routing_helpers():
     assert web.web_candidate("What are the latest movies on IMDb?")
     assert web.web_candidate("Open YouTube")
     assert web.web_candidate("Open par30games.net")
+    assert web.direct_web_link_action("Open YouTube", True) is None
+    assert web.direct_web_link_action("Play a video on YouTube", True) is None
+    assert web.direct_web_link_action("Play the trailer on YouTube", True)["arguments"]["action"] == "play"
     assert not web.web_candidate("Open Spotify")
     assert web.explicit_web_candidate("از سایت imdb جدیدترین فیلم‌ها رو بگو")
     assert web.web_followup_candidate("Tell me more about the second source", True)

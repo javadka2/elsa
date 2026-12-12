@@ -68,6 +68,18 @@ def direct_web_link_action(text, recent_web):
     if not recent_web or re.search(LOCAL_PATTERN, text, re.I):
         return None
     value = str(text or "").strip()
+    explicit_site = bool(re.search(
+        r"\b(?:on|in|from|to)\s+(?:the\s+)?(?:youtube|imdb|reddit|wikipedia|github|twitch|vimeo|netflix|instagram|facebook|tiktok)\b|"
+        r"(?:توی|داخل|روی)\s+(?:یوتیوب|ردیت|ویکی‌پدیا)",
+        value, re.I,
+    ))
+    page_specific_video = bool(re.search(
+        r"\b(?:the|this|that|same)\s+(?:video|trailer|clip)\b|"
+        r"(?:این|اون|همون)\s*(?:ویدیو|تریلر|کلیپ)",
+        value, re.I,
+    ))
+    if explicit_site and not page_specific_video:
+        return None
     play = bool(re.search(r"\b(?:play|watch|start playing)\b|(?:پخش|پلی)\s*(?:کن|کنش)?", value, re.I))
     download = bool(re.search(r"^\s*(?:please\s+)?download\s+(?!links?\b|urls?\b)", value, re.I)
                            or re.search(r"دانلود(?:ش)?\s*(?:کن|کنش|ش کن)", value, re.I))
@@ -89,8 +101,8 @@ def direct_web_link_action(text, recent_web):
         if numbered:
             ordinal = int(numbered.group(1))
     has_target = bool(re.search(
-        r"\b(?:link|links|url|source|sources|article|page|result|results|download|video|trailer|clip|image|photo|picture|youtube)\b|"
-        r"لینک|منبع|مقاله|صفحه|نتیجه|دانلود|ویدیو|فیلم|تریلر|عکس|تصویر|یوتیوب",
+        r"\b(?:link|links|url|source|sources|article|page|result|results|download|video|trailer|clip|image|photo|picture)\b|"
+        r"لینک|منبع|مقاله|صفحه|نتیجه|دانلود|ویدیو|فیلم|تریلر|عکس|تصویر",
         value, re.I,
     )) or ordinal > 0
     if not (has_target or download):
@@ -108,7 +120,7 @@ def direct_web_link_action(text, recent_web):
     if action != "play" and not download:
         if re.search(r"\b(?:download|direct link)\b|دانلود|لینک مستقیم", value, re.I):
             kind = "download"
-        elif re.search(r"\b(?:video|trailer|clip|youtube)\b|ویدیو|فیلم|تریلر|یوتیوب", value, re.I):
+        elif re.search(r"\b(?:video|trailer|clip)\b|ویدیو|فیلم|تریلر", value, re.I):
             kind = "video"
         elif re.search(r"\b(?:image|photo|picture)\b|عکس|تصویر", value, re.I):
             kind = "image"
