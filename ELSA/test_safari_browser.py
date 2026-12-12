@@ -237,6 +237,77 @@ def test_main_content_extractor_uses_main_and_has_plain_html_fallback():
     assert "Plain public page content" in fallback
 
 
+
+def link_page_html():
+    return """
+    <html><body>
+      <header class="site-header"><a href="/home">Home navigation</a></header>
+      <main><article>
+        <header><h1>No Heroes Here</h1></header>
+        <div itemprop="articleBody">
+          <p>No Heroes Here is a cooperative castle-defense game with several stages,
+          different enemies, and a set of tools that players use to protect the kingdom.</p>
+          <p>The game can be played alone or with friends. Players coordinate their
+          actions, prepare equipment, and defend each castle from waves of enemies.</p>
+          <div class="download-list">
+            <a href="https://cdn.example.net/files/no-heroes-part1.rar">Download part 1</a>
+            <a href="https://cdn.example.net/files/no-heroes-part2.rar">Download part 2</a>
+            <a href="https://cdn.example.net/files/no-heroes-part3.rar">Download part 3</a>
+          </div>
+          <a href="https://cdn.example.net/video/no-heroes-trailer.mp4">Game trailer</a>
+          <a href="https://cdn.example.net/images/no-heroes-cover.jpg">Cover image</a>
+          <a href="https://example.com/another-game">Another game</a>
+          <a href="#download">Jump to downloads</a>
+        </div>
+        <aside class="related">
+          <a href="https://example.com/related-story">Related story</a>
+        </aside>
+      </article></main>
+      <footer><a href="/privacy">Privacy footer</a></footer>
+    </body></html>
+    """
+
+
+def test_page_link_extractor_keeps_assets_and_filters_page_chrome():
+    links = safari._extract_page_links_from_html(
+        link_page_html(), "https://example.com/game"
+    )
+    by_text = {item["text"]: item for item in links}
+
+    assert len(links) == 6
+    assert by_text["Download part 1"]["type"] == "download"
+    assert by_text["Download part 2"]["type"] == "download"
+    assert by_text["Download part 3"]["type"] == "download"
+    assert by_text["Game trailer"]["type"] == "video"
+    assert by_text["Cover image"]["type"] == "image"
+    assert by_text["Another game"]["type"] == "internal"
+    assert all("related-story" not in item["url"] for item in links)
+    assert all("privacy" not in item["url"] for item in links)
+    assert all("Jump to downloads" != item["text"] for item in links)
+
+
+def test_collect_includes_structured_links_for_direct_page():
+    url = "https://example.com/game"
+    runner = FakeRunner([
+        page_response(
+            url, url, "No Heroes Here", "Rendered article text",
+            source=link_page_html(),
+        ),
+        '{"closed":true}',
+    ])
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        result = safari.collect(
+            "Read the No Heroes Here page", url=url, runner=runner
+        )
+
+    source = result["sources"][0]
+    assert source["read"] is True
+    assert len(source["links"]) == 6
+    assert source["links"][0]["type"] == "download"
+    assert source["links"][3]["type"] == "video"
+    assert len(runner.scripts) == 2
+
+
 def test_collect_uses_semantic_html_when_rendered_text_contains_chrome():
     article_html = """
     <html><body>
@@ -452,6 +523,8 @@ def main():
     test_main_content_extractor_removes_generic_navigation_link_lists_and_promotions()
     test_python_download_page_filters_nested_site_header_and_sponsor_promo()
     test_main_content_extractor_uses_main_and_has_plain_html_fallback()
+    test_page_link_extractor_keeps_assets_and_filters_page_chrome()
+    test_collect_includes_structured_links_for_direct_page()
     test_collect_uses_semantic_html_when_rendered_text_contains_chrome()
     test_public_url_rejects_internal_and_nonstandard_targets()
     test_collect_reuses_one_temporary_tab_and_reads_serially()
@@ -461,7 +534,7 @@ def main():
     test_never_launches_safari_when_it_is_not_running()
     test_no_window_is_reported_without_opening_a_new_window()
     test_cancelled_request_stops_before_touching_safari()
-    print("Safari browser adapter offline checks passed (17/17)")
+    print("Safari browser adapter offline checks passed (19/19)")
 
 
 if __name__ == "__main__":
