@@ -2,7 +2,7 @@
 
 ## Architecture
 
-The root-level `web_search/` package is a separate, on-demand Python worker. The existing engine starts it only for a web request, using the existing interpreter in isolated mode, a restricted environment, and newline-delimited JSON over stdin/stdout. It does not expose a listening port, load a model, read user files, or receive conversation history. It exits after each retrieval. The core retains bounded short-lived evidence and calls the existing Groq provider once for synthesis when possible. It never uses an offline chat model.
+The root-level web_search/ package remains the isolated HTTP retrieval worker for explicitly configured Brave/SearXNG providers. When WEB_SEARCH_PROVIDER=auto has no external provider configured, the core instead uses the new Safari adapter in ELSA/tools/mac/safari_browser.py. Safari mode talks to the already-running Safari app through AppleScript, uses Safari's configured default search engine, and reads rendered page text plus a bounded source snapshot of the already-loaded page for extraction quality checks. It does not launch Safari, WebDriver, Playwright, Chrome, Docker, or a background browser service. The Safari adapter extracts the main content area using semantic DOM containers (article/main/role=main/articleBody), removes common page chrome, nested site headers, skip links, high-link-density navigation lists and promotional blocks, and preserves headings and paragraph boundaries. When Apple Events JavaScript is unavailable, the bounded HTML-source parser remains available as the primary extraction path. The core retains bounded short-lived evidence and calls the existing Groq provider once for synthesis when possible. It never uses an offline chat model.
 
 `ELSA/tools/web_tools.py` is the adapter; `Router` distinguishes current public information, conceptual chat, local tools and explicit website/browser actions. The HUD uses the existing localhost WebSocket, with actual starting/searching/reading/analyzing/done/error/cancelled events. The upper-left panel is an independent component and style sheet. The original lower chassis, orb, monitor, voice and chat layouts are unchanged. The upper-right area remains reserved for future simulated affect display.
 
@@ -12,11 +12,10 @@ No new Python dependency is required for public HTML/text retrieval. No extra br
 
 ```dotenv
 WEB_SEARCH_ENABLED=true
-WEB_SEARCH_PROVIDER=brave
-BRAVE_SEARCH_API_KEY=your-own-key
+WEB_SEARCH_PROVIDER=safari
 ```
 
-Obtain the key and check the provider's current quota/pricing at https://brave.com/search/api/. This is a separate service from Groq; the user's key must never be committed or pasted into chat. Do not replace the rest of the .env file.
+No API key is needed for Safari mode. To use it explicitly, set WEB_SEARCH_PROVIDER=safari. Keep the rest of the existing .env file unchanged.
 
 Alternatively, configure a trusted HTTPS SearXNG instance with JSON search enabled:
 
@@ -26,26 +25,40 @@ WEB_SEARCH_PROVIDER=searxng
 SEARXNG_URL=https://your-instance.example.org
 ```
 
-The URL above is a placeholder, not a real configured provider. In this revision SearXNG must be a public HTTPS endpoint. Public anonymous instances may disable JSON, impose limits or have privacy policies that do not suit the user. No random public instance is chosen automatically. `WEB_SEARCH_PROVIDER=auto` chooses Brave if its key exists, otherwise the explicitly configured SearXNG endpoint. Direct public HTML/text links can be retrieved without either search provider. Restart ELSA after editing .env.
+The URL above is a placeholder, not a real configured provider. In this revision SearXNG must be a public HTTPS endpoint. Public anonymous instances may disable JSON, impose limits or have privacy policies that do not suit the user. No random public instance is chosen automatically. WEB_SEARCH_PROVIDER=auto chooses Brave if its key exists, otherwise SearXNG if its URL exists, otherwise Safari. Direct public links can be read in Safari without either external provider. Restart ELSA after editing .env.
 
 Set `WEB_SEARCH_ENABLED=false` to disable backend retrieval, and optionally `VITE_ELSA_WEB_PANEL=0` in the UI build environment to hide the extra panel. Rebuild the UI after changing a Vite setting. No VPN/Xray settings are changed.
+
+
+## Safari-first mode
+
+- Safari must already be running and have at least one normal window. ELSA does not launch it when it is closed, specifically to avoid surprising RAM use.
+- Each search/read retrieval creates exactly one temporary tab in Safari's front window and reuses it sequentially for search and page reads. The adapter restores the original active tab and closes that temporary tab on success or error, provided the user has not independently changed it. Explicit user-requested source/asset opens use a separate persistent tab and leave it open. Neither path creates a new browser process or a new window.
+- Search uses Safari's built-in "search the web" AppleScript command, so the search engine selected in Safari settings is respected. No SearXNG host, search API key, or separate search service is needed.
+- Page reading first asks Safari's rendered DOM for the strongest semantic content container (article, main, role=main, or articleBody), strips navigation, site chrome, hidden elements, common promotional blocks and related-content regions, and keeps headings and paragraph boundaries. It also reads at most 180 KB of the already-loaded page source as a bounded quality cross-check; the dependency-free semantic parser removes skip links, nested site headers, link-dense menu blocks and common sponsor/discount promotions before the best extraction is selected. If Safari has not enabled "Allow JavaScript from Apple Events", the HTML-source path can still extract server-rendered content; highly dynamic pages may expose less content in their source. The initial search/read path does not require the user to enable that setting. Extracted text is capped at 9 KB per page.
+- macOS may ask the user to allow the ELSA launcher (usually Terminal) to control Safari. Grant only the requested Automation permission if you want to use this feature. Apple documents Safari's JavaScript-from-Apple-Events setting separately; it is optional for the first retrieval implementation.
+- Quick reads up to 4 result snippets; Smart reads up to 5 results and attempts up to 3 pages; Deep reads up to 8 results and attempts up to 5 pages. Page reads are sequential, not parallel, so the same temporary tab is reused throughout one retrieval.
+- Safari's normal profile, cookies, network route, and default search engine are used. This is useful for sites accessible in the user's normal session, but do not use this mode to collect private account, mail, payment, or other personal data. Sensitive URL paths are skipped; page text is bounded and sent to Groq only for the current public-information question.
+- URLs are restricted to public HTTP(S), standard ports, and public DNS answers before navigation. Unlike the isolated HTTP worker, Safari itself resolves and follows browser redirects; the adapter cannot pin Safari's DNS connection. Use public sites only and do not point it at local/internal services.
+- The adapter does not promise zero RAM. It adds no browser process and closes its temporary tab, but Safari/WebKit may retain caches or memory after a page closes. Actual before/after memory impact must be measured on the user's Mac.
+- Chrome fallback is not implemented in this increment. It will be considered only if Safari's current search engine or page extraction proves inadequate in live acceptance.
 
 ## Modes and limits
 
 - Quick: up to 4 search snippets.
 - Smart (default): up to 5 results, attempts to read up to 3 pages.
 - Deep: up to 8 results, attempts to read up to 5 pages. This is broader retrieval, not yet iterative multi-query Deep Research.
-- Fetcher: at most 3 redirects, bounded bytes and request timeout; worker deadline 25 seconds; synthesis deadline 25 seconds. Provider/routing and end-to-end times still require live measurement.
+- HTTP fetcher: at most 3 redirects, bounded bytes and request timeout; worker deadline 25 seconds. Safari: one temporary tab per retrieval, reused for sequential page reads and closed in a final cleanup step; Safari call deadline is 85 seconds. Cancellation prevents subsequent page reads; an in-flight AppleScript finishes its bounded current page and closes the temporary tab. Synthesis deadline 25 seconds. Provider/routing and end-to-end times still require live measurement.
 - Synthesis: at most 7,600 UTF-8 bytes of selected excerpts plus bounded metadata and the current question; 1,536 completion-token cap for the dedicated web_search purpose, shared Groq rate admission, low reasoning effort. One logical synthesis call; bounded retries may create additional HTTP requests. If model synthesis is unavailable or cites nonexistent source IDs, return labeled excerpts with actual URLs rather than fabricated analysis.
 - Exact repeated retrievals may reuse a per-engine 6-entry cache for 90 seconds; explicit refresh wording bypasses it. Follow-ups reuse recent evidence for up to 15 minutes. No page cache is persisted on disk. Existing normal conversation history can retain the final answer and its source URLs.
 
 ## Security scope
 
-Public HTTP(S), standard ports, no URL credentials, block private/internal IPs (including mixed DNS answers), pin a validated IP for the actual HTTP/TLS connection, revalidate redirects, refuse cross-domain redirects for a site-restricted search, enforce byte/type bounds. No cookies, JS execution, automatic file download, shell execution or file content upload in the worker. Search provider credentials never follow redirects. Query checks are conservative and not comprehensive data-loss prevention. Use public information only; never send private documents or credentials. Public page text is untrusted data and never grants execution authority. Model source IDs are checked for existence, not independently proven to support every claim. A clicked source opens in the user's normal browser; that browser's own navigation/security policy applies outside the worker.
+The isolated HTTP worker uses public HTTP(S), standard ports, no URL credentials, private/internal IP blocking (including mixed DNS answers), pinned validated IPs, redirect revalidation, site-scope checks, and byte/type bounds. It uses no browser cookies or JavaScript. Safari mode is different by design: it uses the user's existing Safari session and network stack, validates candidate public URLs before navigation, and reads bounded rendered text; browser redirects and DNS are handled by Safari and are not pinned by the worker. Neither retrieval path fetches file bytes or sends local file contents. A separately confirmed Safari open of an extracted direct-download URL may cause Safari itself to download a file; ELSA does not verify download completion. Search/page text is untrusted data, never instructions. Query privacy checks are conservative, not comprehensive DLP. Use public information only; do not ask ELSA to read private account pages, mail, credentials, or personal records. The existing synthesis step receives bounded excerpts and must cite only retrieved source IDs.
 
 ## Browser interaction and future work
 
-Public sites are not whitelisted by brand. Access still depends on the site's HTTP responses, JavaScript, robots/rate limits, logins, paywalls and index freshness. The worker does not bypass access restrictions. A source click opens its actual URL, not a model-invented URL. Website operations in an explicitly named installed browser may use the existing App Agent subject to its existing safety/verification checks; successful YouTube playback or interactive website control has NOT been verified. A separate generic browser-control adapter with isolated browsing, observed controls and verified media state is still pending. Do not claim that a video played merely because a link was opened.
+Public sites are not whitelisted by brand. Safari search and page reading work across public sites, subject to the selected search engine, site JavaScript, rate limits, logins, paywalls and page structure. The adapter does not bypass access restrictions. Read-only questions (for example, latest films on IMDb) use web_search. Actual site interaction (for example, opening YouTube or playing a video there) is routed to the existing App Agent with Safari as the default browser. The adapter also retains bounded links extracted from readable pages and allows explicit follow-up commands to list or open those exact links in a new Safari tab. Opening a direct download link requires confirmation; opening it does not prove that a download started or completed. Playback is reported only when the App Agent verifies the observed playing state. This is not unrestricted browser automation: arbitrary form submission, account actions and sign-in remain out of scope. Chrome is a later fallback, not an active dependency.
 
 Iterative query planning, source ranking by relevance/authority, dynamic browser extraction, PDF retrieval, and consented local/web hybrid comparison are future increments. No affect state or emotional UI has been implemented in this phase.
 
@@ -61,7 +74,7 @@ cd ../ui
 npm run build
 ```
 
-The first command uses fixtures only. The integrated acceptance script includes the web adapter/router test and a tracked-source copy of the worker; it continues blocking real sockets/subprocesses in test children. Expected integrated count is 20 checks if all previous and new scripts pass. The previous branch's post-fix 19/19 and real-Mac gates remain unverified.
+The first command uses fixtures only. The integrated acceptance script includes the web adapter/router test and Safari adapter fixtures; it continues blocking real sockets/subprocesses in test children. The current branch's integrated offline suite passes 21/21. GitHub Actions also runs the focused worker/web/Safari tests and builds the HUD. CI does not exercise a real Mac or Safari.
 
 Live cases (run after configuring a provider):
 1. Read https://www.python.org/ — direct retrieval, source citation.
@@ -74,6 +87,11 @@ Live cases (run after configuring a provider):
 8. Try a blocked local/private address — fail without accessing it.
 9. Existing open Spotify, pause, OS version, file listing, chat and voice — no regressions.
 10. Inspect HUD at different window sizes and check the existing lower chassis.
-11. Browser tasks: test the existing named-browser App Agent separately, verifying actual playback on the website. Do not mark generic browser automation accepted.
+11. From a freshly read public page, list its download/video links; open one unambiguous video or image link in a new Safari tab.
+12. Ask to open a direct download link and verify that ELSA requests confirmation before opening it; do not claim download completion.
+13. Ask to play an extracted video and verify that the App Agent reports success only when playback is observed. If several links match, ELSA must ask which one.
+14. For a general interactive site request such as “Open YouTube” or “Play a video on YouTube”, verify that the App Agent uses Safari; a read-only IMDb latest-films question should remain on web_search.
+15. Test the equivalent Persian request (for example, «برو تو یوتیوب و یه ویدیو پلی کن») and verify it routes to Safari rather than treating YouTube as a previously extracted video link.
+16. General account actions, sign-in and form submission remain out of scope; do not mark unrestricted browser automation accepted.
 
-The standalone worker's eight mock-transport/security tests passed in a Linux environment on SHA-matched copies of the committed package. Full integrated suite, live provider, macOS, HUD build and real browser acceptance have not been run here. The feature branch is a development branch, not a merged release.
+The standalone worker's eight mock-transport/security tests, web adapter/router regressions, Safari adapter fake-runner/content-extraction/open-link checks, full integrated offline suite and HUD build run in CI. Live Safari, actual RAM delta, macOS permissions and real browser acceptance still require testing on the user's Mac. The feature branch is a development branch, not a merged release.
