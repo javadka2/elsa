@@ -255,6 +255,7 @@ def link_page_html():
             <a href="https://cdn.example.net/files/no-heroes-part3.rar">Download part 3</a>
           </div>
           <a href="https://cdn.example.net/video/no-heroes-trailer.mp4">Game trailer</a>
+          <a href="https://cdn.example.net/video/No.Heroes.Here.Trailer.mp4">https://cdn.example.net/video/No.Heroes.Here.Trailer.mp4</a>
           <a href="https://cdn.example.net/images/no-heroes-cover.jpg">Cover image</a>
           <a href="https://example.com/another-game">Another game</a>
           <a href="#download">Jump to downloads</a>
@@ -274,7 +275,8 @@ def test_page_link_extractor_keeps_assets_and_filters_page_chrome():
     )
     by_text = {item["text"]: item for item in links}
 
-    assert len(links) == 6
+    assert len(links) == 7
+    assert by_text["No Heroes Here Trailer"]["type"] == "video"
     assert by_text["Download part 1"]["type"] == "download"
     assert by_text["Download part 2"]["type"] == "download"
     assert by_text["Download part 3"]["type"] == "download"
@@ -302,8 +304,9 @@ def test_collect_includes_structured_links_for_direct_page():
 
     source = result["sources"][0]
     assert source["read"] is True
-    assert len(source["links"]) == 6
+    assert len(source["links"]) == 7
     assert source["links"][0]["type"] == "download"
+    assert source["links"][4]["text"] == "No Heroes Here Trailer"
     assert source["links"][3]["type"] == "video"
     assert len(runner.scripts) == 2
 

@@ -13,7 +13,7 @@ import re
 import socket
 import subprocess
 import time
-from urllib.parse import parse_qs, parse_qsl, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, parse_qsl, unquote, urljoin, urlsplit, urlunsplit
 
 from tools.mac.app_control import AutomationDenied, Runner
 
@@ -872,12 +872,22 @@ def _extract_page_links_from_node(
         if candidate in seen:
             continue
 
-        label = _clean(
-            item.get("text") or item.get("aria_label") or item.get("title"),
-            180,
-        )
+        label = ""
+        for raw_label in (item.get("text"), item.get("aria_label"), item.get("title")):
+            candidate_label = _clean(raw_label, 180)
+            if not candidate_label:
+                continue
+            if candidate_label.casefold().rstrip("/") == candidate.casefold().rstrip("/") or re.match(
+                r"^(?:https?://|www\.)", candidate_label, re.I
+            ):
+                continue
+            label = candidate_label
+            break
         if not label:
-            label = _clean(parts.path.rsplit("/", 1)[-1] or host, 180)
+            filename = unquote(parts.path.rsplit("/", 1)[-1])
+            stem = re.sub(r"\.[a-z0-9]{1,8}$", "", filename, flags=re.I)
+            stem = re.sub(r"[._-]+", " ", stem).strip()
+            label = _clean(stem or host, 180)
         if not label:
             continue
 
