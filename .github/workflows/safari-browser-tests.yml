@@ -19,12 +19,14 @@ jobs:
           python-version: "3.11"
       - name: Compile changed Python modules
         run: python -m py_compile ELSA/tools/mac/safari_browser.py ELSA/tools/web_tools.py ELSA/tools/specs.py ELSA/tools/registry.py ELSA/conversation/router.py ELSA/conversation/engine.py ELSA/test_safari_browser.py ELSA/test_web_search.py ELSA/run_app_acceptance.py
-      - name: Install lightweight test dependencies
-        run: python -m pip install httpx python-dotenv
+      - name: Install project runtime and test dependencies
+        run: python -m pip install -r ELSA/requirements.txt
       - name: Run web adapter and router regression tests
         run: python ELSA/test_web_search.py
       - name: Run Safari adapter fixture tests (no Mac/browser/network)
         run: python ELSA/test_safari_browser.py
+      - name: Run integrated offline acceptance (existing app and conversation regressions)
+        run: python ELSA/run_app_acceptance.py --timeout 120
       - uses: actions/setup-node@v4
         with:
           node-version: 22
