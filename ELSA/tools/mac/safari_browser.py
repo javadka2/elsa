@@ -102,9 +102,10 @@ _JS_CAPTURE = r'''(function(){
   });
 })()'''
 
-_JS_PAGE_HTML = r'''(function(){
-  return document.documentElement ? document.documentElement.outerHTML : "";
-})()'''
+_JS_PAGE_HTML = f'''(function(){{
+  var html = document.documentElement ? document.documentElement.outerHTML : "";
+  return html.slice(0, {MAX_PAGE_HTML});
+}})()'''
 
 
 _JS_PAGE_TEXT = r'''(function(){
