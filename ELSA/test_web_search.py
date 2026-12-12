@@ -74,7 +74,8 @@ async def test_auto_provider_uses_safari_without_external_configuration():
 def fixture():
     return {"type":"result","provider":"fixture","sources":[
         {"id":9,"url":"https://example.com/a","title":"A","snippet":"Actual snippet",
-         "read":True,"text":"Public source evidence", "date":"2026-01-01"},
+         "read":True,"text":"Public source evidence", "date":"2026-01-01",
+         "links":[{"text":"Download archive","url":"https://cdn.example.com/files/app.zip","type":"download"}]},
         {"url":"javascript:alert(1)","title":"Unsafe","snippet":"Should be ignored"},
     ]}
 
