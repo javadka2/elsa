@@ -17,8 +17,8 @@
 .web-intelligence-status.is-active{color:var(--cy)}
 .web-intelligence-status.is-active i{background:var(--cy);box-shadow:0 0 7px var(--cy)}
 .web-intelligence-icon{background:transparent;color:var(--cy);border:0;cursor:pointer;display:grid;place-items:center;padding:4px;flex-shrink:0}
-.web-intelligence-icon:disabled,.web-intelligence-source:disabled{opacity:.45;cursor:default}
-.web-intelligence-icon:focus-visible,.web-intelligence-source:focus-visible{outline:2px solid var(--cy);outline-offset:1px}
+.web-intelligence-icon:disabled,.web-intelligence-source:disabled,.web-intelligence-link:disabled{opacity:.45;cursor:default}
+.web-intelligence-icon:focus-visible,.web-intelligence-source:focus-visible,.web-intelligence-link:focus-visible{outline:2px solid var(--cy);outline-offset:1px}
 .web-intelligence-input{display:flex;align-items:center;gap:7px;border:1px solid var(--cy);border-radius:7px;background:rgba(6,23,53,.9);padding:4px 8px;box-shadow:inset 0 0 10px rgba(53,216,255,.16);color:var(--cy)}
 .web-intelligence-input input{border:0;outline:0;background:transparent;color:var(--tx);min-width:0;flex:1;font:inherit;font-size:12px}
 .web-intelligence-input input::placeholder{color:var(--dim)}
@@ -30,14 +30,22 @@
 .web-intelligence-pulse{width:8px;height:8px;background:var(--cy);border-radius:50%;box-shadow:0 0 8px var(--cy);animation:web-intelligence-pulse 1.4s ease-in-out infinite}
 @keyframes web-intelligence-pulse{50%{opacity:.3}}
 @media(prefers-reduced-motion:reduce){.web-intelligence-pulse{animation:none}}
-.web-intelligence-source{width:100%;display:flex;align-items:center;gap:9px;padding:7px 8px;text-align:left;background:transparent;border:0;border-bottom:1px solid rgba(94,162,255,.16);color:var(--tx);font:inherit;cursor:pointer}
+.web-intelligence-source-group{border-bottom:1px solid rgba(94,162,255,.16)}
+.web-intelligence-source{width:100%;display:flex;align-items:center;gap:9px;padding:7px 8px;text-align:left;background:transparent;border:0;color:var(--tx);font:inherit;cursor:pointer}
 .web-intelligence-source:hover:not(:disabled){background:rgba(53,216,255,.1)}
 .web-intelligence-source-number{color:var(--cy);background:rgba(47,125,255,.2);border:1px solid rgba(94,162,255,.4);border-radius:5px;flex:none;padding:6px;font-size:11px}
+.web-intelligence-links{display:grid;gap:3px;padding:0 9px 7px 39px}
+.web-intelligence-link{width:100%;min-width:0;display:flex;align-items:center;gap:7px;padding:4px 6px;text-align:left;background:rgba(5,22,49,.55);border:1px solid rgba(94,162,255,.16);border-radius:4px;color:var(--tx);font:inherit;font-size:10px;cursor:pointer}
+.web-intelligence-link:hover:not(:disabled){background:rgba(53,216,255,.12);border-color:rgba(53,216,255,.45)}
+.web-intelligence-link-type{flex:none;min-width:48px;color:var(--cy);font-size:8px;letter-spacing:.04em}
+.web-intelligence-link-type.is-download{color:#ffd27a}
+.web-intelligence-link-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.web-intelligence-link svg{flex:none;color:var(--dim)}
 .web-intelligence-source-text{flex:1;min-width:0;display:grid;gap:3px}
 .web-intelligence-source-text strong,.web-intelligence-source-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
 .web-intelligence-source-text small{font-size:10px;color:var(--dim)}
 .web-intelligence-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:5px;color:var(--dim);font-size:10px;border-top:1px solid rgba(94,162,255,.3);white-space:nowrap}
 .web-intelligence-footer span{display:flex;align-items:center;gap:4px}
 .web-intelligence-footer b{font-size:9px;font-weight:400;color:var(--cy)}
-@media(max-height:820px){.web-intelligence{gap:5px;padding:8px;top:10%;}.web-intelligence-footer{font-size:9px}.web-intelligence-header h2{font-size:12px}.web-intelligence-source{padding:4px 7px}}
+@media(max-height:820px){.web-intelligence{gap:5px;padding:8px;top:10%;}.web-intelligence-footer{font-size:9px}.web-intelligence-header h2{font-size:12px}.web-intelligence-source{padding:4px 7px}.web-intelligence-links{padding-left:34px}.web-intelligence-link{padding:3px 5px}}
 @media(max-height:680px){.web-intelligence{display:none}}

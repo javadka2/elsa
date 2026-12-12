@@ -148,15 +148,19 @@ class Bridge:
             for source in event.get("sources", [])[:8]:
                 if not isinstance(source, dict):
                     continue
-                url = source.get("url")
-                if not isinstance(url, str) or len(url) > 2048:
-                    continue
-                try:
-                    parsed = urlsplit(url)
-                    if parsed.scheme in {"http", "https"} and parsed.hostname and parsed.username is None and parsed.password is None:
-                        self.allowed_web_urls.add(url)
-                except ValueError:
-                    pass
+                urls = [source.get("url")]
+                links = source.get("links", [])
+                if isinstance(links, list):
+                    urls.extend(link.get("url") for link in links[:40] if isinstance(link, dict))
+                for url in urls:
+                    if not isinstance(url, str) or len(url) > 2048:
+                        continue
+                    try:
+                        parsed = urlsplit(url)
+                        if parsed.scheme in {"http", "https"} and parsed.hostname and parsed.username is None and parsed.password is None:
+                            self.allowed_web_urls.add(url)
+                    except ValueError:
+                        pass
         try:
             task = asyncio.get_running_loop().create_task(self.broadcast(event))
         except RuntimeError:
@@ -219,7 +223,11 @@ class Bridge:
             # Never launch a model-generated command or scheme.
             url = data.get("url")
             if isinstance(url, str) and url in self.allowed_web_urls:
-                await asyncio.to_thread(run_open, [url])
+                try:
+                    from tools.mac.safari_browser import open_link
+                    await asyncio.to_thread(open_link, url)
+                except Exception:
+                    pass
         elif kind == "open_settings":
             url = str(data.get("url", ""))
             if url.startswith("x-apple.systempreferences:com.apple.preference.security"):
