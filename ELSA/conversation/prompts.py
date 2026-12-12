@@ -296,7 +296,7 @@ def build_router_prompt(text: str = "", *, web_followup: bool = False) -> str:
         categories.add("apps")
     if web_followup:
         categories.add("web")
-    if "web" in categories and re.search(r"\b(?:play|watch|click|open|browse|visit)\b|پخش|کلیک|باز کن", text, re.I):
+    if "web" in categories and re.search(r"\b(?:play|watch|click|open|browse|visit|go to)\b|پخش|پلی|کلیک|باز کن|برو\s+(?:به|تو|توی)", text, re.I):
         categories.add("apps")
     if re.search(r"\b(?:macos|operating system|os version|system version|uptime)\b|سیستم.?عامل", text, re.I):
         categories.add("knowledge")

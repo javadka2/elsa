@@ -26,6 +26,14 @@ def test_explicit_and_local_routing_helpers():
     assert web.web_candidate("What are the latest movies on IMDb?")
     assert web.web_candidate("Open YouTube")
     assert web.web_candidate("Open par30games.net")
+    persian_site_task = "برو تو یوتیوب و یه ویدیو پلی کن"
+    assert web.web_candidate(persian_site_task)
+    assert web.direct_web_link_action(persian_site_task, True) is None
+    from conversation.prompts import build_router_prompt
+    site_prompt = build_router_prompt(persian_site_task)
+    assert "app_do ->" in site_prompt and 'app="Safari"' in site_prompt
+    read_prompt = build_router_prompt("جدیدترین فیلم‌های IMDb رو بگو")
+    assert "web_search ->" in read_prompt and "app_do ->" not in read_prompt
     assert web.direct_web_link_action("Open YouTube", True) is None
     assert web.direct_web_link_action("Play a video on YouTube", True) is None
     assert web.direct_web_link_action("Play the trailer on YouTube", True)["arguments"]["action"] == "play"
