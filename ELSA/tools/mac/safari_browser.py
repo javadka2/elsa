@@ -494,6 +494,27 @@ _PROMO_TEXT = re.compile(
     r"\bdiscount\b|\bpromo(?:tion| code)?\b|\ball proceeds to\b|\bbuy now\b|"
     r"\blimited[- ]time offer\b|\bsubscribe now\b|\bget\s+\d{1,2}%\s+off\b)"
 )
+_DOWNLOAD_EXTENSIONS = frozenset({
+    "7z", "apk", "bin", "cab", "deb", "dmg", "exe", "ipa", "iso",
+    "jar", "msi", "pkg", "rar", "rpm", "tar", "tgz", "gz", "bz2",
+    "xz", "torrent", "xapk", "zip",
+})
+_VIDEO_EXTENSIONS = frozenset({
+    "avi", "flv", "m4v", "mkv", "mov", "mp4", "m3u8", "mpd",
+    "ogv", "webm", "wmv",
+})
+_IMAGE_EXTENSIONS = frozenset({
+    "avif", "bmp", "gif", "ico", "jpeg", "jpg", "png", "svg",
+    "tif", "tiff", "webp",
+})
+_DOCUMENT_EXTENSIONS = frozenset({
+    "csv", "doc", "docx", "epub", "odt", "pdf", "ppt", "pptx",
+    "rtf", "txt", "xls", "xlsx",
+})
+_ASSET_EXTENSIONS = (
+    _DOWNLOAD_EXTENSIONS | _VIDEO_EXTENSIONS | _IMAGE_EXTENSIONS | _DOCUMENT_EXTENSIONS
+)
+_DOWNLOAD_LABEL = re.compile(r"(?i)(?:download|دانلود|دریافت فایل|لینک مستقیم)")
 
 
 class _ContentNode:
@@ -508,6 +529,7 @@ class _ContentNode:
         self.link_chars = 0
         self.links = 0
         self.noise = False
+        self.anchor_items = []
 
 
 def _is_noise_element(tag: str, attrs: dict) -> bool:
@@ -590,6 +612,7 @@ class _MainContentParser(HTMLParser):
         headings = 1 if node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"} else 0
         link_chars = 0
         links = 1 if node.tag == "a" else 0
+        anchor_items = []
         for part in node.parts:
             if isinstance(part, str):
                 chunks.append(part)
@@ -605,12 +628,17 @@ class _MainContentParser(HTMLParser):
                 and link_density >= 0.25
             ):
                 part.noise = True
+            has_direct_asset = any(
+                item.get("download") or _is_direct_asset_url(item.get("href", ""))
+                for item in part.anchor_items
+            )
             if (
                 part.tag in {"div", "section", "ul", "ol"}
                 and part.paragraphs <= 1
                 and part.links >= 3
                 and 24 <= len(part.text) <= 1600
                 and link_density >= 0.45
+                and not has_direct_asset
             ):
                 part.noise = True
             if (
@@ -631,13 +659,24 @@ class _MainContentParser(HTMLParser):
             headings += part.headings
             link_chars += part.link_chars
             links += part.links
+            anchor_items.extend(part.anchor_items)
         node.text = _normalise_page_text("".join(chunks))
         if node.tag == "a":
             link_chars += len(node.text)
+            href = str(node.attrs.get("href") or "").strip()
+            if href:
+                anchor_items.append({
+                    "href": href,
+                    "text": node.text,
+                    "title": str(node.attrs.get("title") or ""),
+                    "aria_label": str(node.attrs.get("aria-label") or ""),
+                    "download": "download" in node.attrs,
+                })
         node.paragraphs = paragraphs
         node.headings = headings
         node.link_chars = link_chars
         node.links = links
+        node.anchor_items = anchor_items
         return node.text
 
 
@@ -653,16 +692,7 @@ def _normalise_page_text(value: object) -> str:
     return "\n".join(lines).strip()
 
 
-def _extract_main_content_from_html(source: str) -> tuple[str, str]:
-    if not isinstance(source, str) or not source.strip():
-        return "", "none"
-    parser = _MainContentParser()
-    try:
-        parser.feed(source[:MAX_PAGE_HTML])
-        parser.close()
-    except (ValueError, AssertionError):
-        return "", "html-parse-failed"
-    parser.measure()
+def _select_main_content_node(parser: _MainContentParser) -> _ContentNode:
     candidates = []
     for node in parser.nodes:
         if node.noise:
@@ -693,11 +723,32 @@ def _extract_main_content_from_html(source: str) -> tuple[str, str]:
             - min(node.link_chars, len(text)) * 1.6
             - max(0.0, link_density - 0.12) * min(len(text), 12_000) * 2.0
         )
-        candidates.append((score, node.depth, text))
+        candidates.append((score, node.depth, node))
     if candidates:
-        _, _, selected = max(candidates, key=lambda row: (row[0], row[1]))
-        return selected[:MAX_PAGE_TEXT], "html-structured"
-    return parser.root.text[:MAX_PAGE_TEXT], "html-fallback"
+        return max(candidates, key=lambda row: (row[0], row[1]))[2]
+    return parser.root
+
+
+def _parse_main_content_html(source: str):
+    if not isinstance(source, str) or not source.strip():
+        return None, None, "none"
+    parser = _MainContentParser()
+    try:
+        parser.feed(source[:MAX_PAGE_HTML])
+        parser.close()
+    except (ValueError, AssertionError):
+        return None, None, "html-parse-failed"
+    parser.measure()
+    selected = _select_main_content_node(parser)
+    method = "html-structured" if selected is not parser.root else "html-fallback"
+    return parser, selected, method
+
+
+def _extract_main_content_from_html(source: str) -> tuple[str, str]:
+    _, selected, method = _parse_main_content_html(source)
+    if selected is None:
+        return "", method
+    return selected.text[:MAX_PAGE_TEXT], method
 
 
 def _content_quality(value: str) -> int:
@@ -709,14 +760,139 @@ def _content_quality(value: str) -> int:
     return min(len(value), MAX_PAGE_TEXT) + long_lines * 100 - short_lines * 14
 
 
-def _extract_page_content(rendered_text: str, source_html: str = "") -> tuple[str, str]:
+def _is_direct_asset_url(value: str) -> bool:
+    path = urlsplit(str(value or "")).path.lower()
+    filename = path.rsplit("/", 1)[-1]
+    extension = filename.rsplit(".", 1)[-1] if "." in filename else ""
+    return extension in _ASSET_EXTENSIONS
+
+
+def _page_link_type(text: str, url: str, base_host: str, download: bool = False) -> str:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    path = parts.path.lower()
+    filename = path.rsplit("/", 1)[-1]
+    extension = filename.rsplit(".", 1)[-1] if "." in filename else ""
+
+    if extension in _VIDEO_EXTENSIONS or (
+        host in {"youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "twitch.tv"}
+        or host.endswith((".youtube.com", ".vimeo.com", ".dailymotion.com", ".twitch.tv"))
+    ):
+        return "video"
+    if extension in _IMAGE_EXTENSIONS:
+        return "image"
+    if extension in _DOCUMENT_EXTENSIONS:
+        return "document"
+    if download or extension in _DOWNLOAD_EXTENSIONS:
+        return "download"
+    same_site = (
+        host == base_host
+        or host.endswith("." + base_host)
+        or base_host.endswith("." + host)
+    )
+    if (
+        not same_site
+        and _DOWNLOAD_LABEL.search(text)
+        and re.search(r"/(?:dl|download|files?)(?:/|[-_.]|$)", path)
+    ):
+        return "download"
+    return "internal" if same_site else "external"
+
+
+def _extract_page_links_from_node(
+    node: _ContentNode | None,
+    base_url: str,
+    limit: int = 60,
+) -> list[dict]:
+    if node is None or not base_url or limit <= 0:
+        return []
+    try:
+        base = _validate_public_url(base_url, resolve=False)
+    except SafariError:
+        return []
+    base_parts = urlsplit(base)
+    base_host = (base_parts.hostname or "").lower()
+    base_path = base_parts.path.rstrip("/") or "/"
+    rows = []
+    seen = set()
+
+    for item in node.anchor_items:
+        href = str(item.get("href") or "").strip()
+        if not href:
+            continue
+        try:
+            candidate = _validate_public_url(urljoin(base, href), resolve=False)
+        except SafariError:
+            continue
+        parts = urlsplit(candidate)
+        host = (parts.hostname or "").lower()
+        path = parts.path.rstrip("/") or "/"
+        if _sensitive_url(candidate):
+            continue
+        if (
+            parts.scheme == base_parts.scheme
+            and host == base_host
+            and path == base_path
+            and parts.query in {"", base_parts.query}
+        ):
+            continue
+        if candidate in seen:
+            continue
+
+        label = _clean(
+            item.get("text") or item.get("aria_label") or item.get("title"),
+            180,
+        )
+        if not label:
+            label = _clean(parts.path.rsplit("/", 1)[-1] or host, 180)
+        if not label:
+            continue
+
+        seen.add(candidate)
+        rows.append({
+            "text": label,
+            "url": candidate,
+            "type": _page_link_type(
+                label, candidate, base_host, bool(item.get("download"))
+            ),
+        })
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def _extract_page_links_from_html(
+    source: str,
+    base_url: str,
+    limit: int = 60,
+) -> list[dict]:
+    _, selected, _ = _parse_main_content_html(source)
+    return _extract_page_links_from_node(selected, base_url, limit)
+
+
+def _extract_page_content_and_links(
+    rendered_text: str,
+    source_html: str = "",
+    base_url: str = "",
+) -> tuple[str, str, list[dict]]:
     rendered = _normalise_page_text(rendered_text)
-    html_text, html_method = _extract_main_content_from_html(source_html)
+    _, selected, html_method = _parse_main_content_html(source_html)
+    html_text = selected.text[:MAX_PAGE_TEXT] if selected is not None else ""
     if html_method == "html-structured" and len(html_text) >= 120:
-        return html_text, html_method
-    if _content_quality(rendered) >= _content_quality(html_text):
-        return rendered[:MAX_PAGE_TEXT], "rendered-dom" if rendered else "none"
-    return html_text[:MAX_PAGE_TEXT], html_method if html_text else "none"
+        content, method = html_text, html_method
+    elif _content_quality(rendered) >= _content_quality(html_text):
+        content = rendered[:MAX_PAGE_TEXT]
+        method = "rendered-dom" if rendered else "none"
+    else:
+        content = html_text[:MAX_PAGE_TEXT]
+        method = html_method if html_text else "none"
+    links = _extract_page_links_from_node(selected, base_url)
+    return content, method, links
+
+
+def _extract_page_content(rendered_text: str, source_html: str = "") -> tuple[str, str]:
+    content, method, _ = _extract_page_content_and_links(rendered_text, source_html)
+    return content, method
 
 
 def _clean(value: object, limit: int) -> str:
@@ -1058,13 +1234,15 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
             if site and final_host != site and not final_host.endswith("." + site):
                 raise SafariError("site_redirect")
             page_title = _clean(page.get("title"), 180) or target_host
-            page_text, extraction_method = _extract_page_content(page.get("text", ""), page.get("source", ""))
+            page_text, extraction_method, page_links = _extract_page_content_and_links(
+                page.get("text", ""), page.get("source", ""), final_url
+            )
             if not page_text or len(page_text) < 120 or _page_is_blocked(page_title, page_text):
                 raise SafariError("no_sources")
             return {
                 "sources": [{"id": 1, "url": final_url, "title": page_title, "snippet": "",
                              "date": "", "text": page_text, "read": True, "provider": "safari",
-                             "extraction": extraction_method}],
+                             "extraction": extraction_method, "links": page_links}],
                 "provider": "safari", "mode": mode,
                 "elapsed_ms": round((time.monotonic() - started) * 1000),
             }
@@ -1106,7 +1284,9 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
                 final_url = row["url"]
                 page = {}
             page_title = _clean(page.get("title"), 180)
-            page_text, extraction_method = _extract_page_content(page.get("text", ""), page.get("source", ""))
+            page_text, extraction_method, page_links = _extract_page_content_and_links(
+                page.get("text", ""), page.get("source", ""), final_url
+            )
             readable = bool(page_text) and len(page_text) >= 120 and not _page_is_blocked(page_title, page_text)
             sources.append({
                 "id": len(sources) + 1,
@@ -1118,6 +1298,7 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
                 "read": readable,
                 "provider": "safari",
                 "extraction": extraction_method if readable else "none",
+                "links": page_links if readable else [],
             })
         return {
             "sources": sources,
