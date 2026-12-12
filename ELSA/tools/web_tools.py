@@ -27,6 +27,7 @@ WEB_PATTERN = (
     r"\b(?:on|in|from|at)\s+(?:the\s+)?(?:site|website)\b|"
     r"\b(?:search|look up)\s+[\w.-]+(?:\s+[\w.-]+){0,2}\s+for\b|"
     r"\b(?:play|watch|find)\b[^\n]{0,80}\b(?:video|clip)\b[^\n]{0,60}\b(?:on|in|from)\s+\S+|"
+    r"\b(?:open|visit|go to)\s+(?:the\s+)?(?:youtube|imdb|reddit|wikipedia|github|twitch|vimeo|netflix|instagram|facebook|tiktok|par30games)\b|"
     r"(?<![\w/])(?:www\.)?[a-z0-9-]+\.(?:com|org|net|edu|gov|io|de|ir|co|dev|ai)(?![\w.])|"
     r"اینترنت|وب.?سرچ|جست.?وجوی وب|آنلاین|سایت|وب.?سایت|آخرین اخبار|جدیدترین|به.?روز.?ترین|"
     r"آخرین نسخه|قیمت امروز|اخبار امروز|خبرهای امروز"
