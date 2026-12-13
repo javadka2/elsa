@@ -10,6 +10,9 @@ from database.identity_migration import preserve_legacy_database
 
 assert "تو ALEXA هستی" in ELSA_PERSONALITY_PROMPT
 assert "نام فارسی تو «الکسا» است" in ELSA_PERSONALITY_PROMPT
+assert "__ALEXA_CODE_BLOCK_N__" in ELSA_PERSONALITY_PROMPT
+engine_source = (Path(__file__).parent / "conversation" / "engine.py").read_text(encoding="utf-8")
+assert "__ALEXA_CODE_BLOCK_{index}__" in engine_source
 assert is_sleep_command("الکسا خاموش شو")
 assert is_sleep_command("السا خاموش شو")
 assert is_sleep_command("السا برو بخواب")
@@ -33,4 +36,9 @@ with tempfile.TemporaryDirectory() as temp:
         original = connection.execute("SELECT value FROM sample").fetchone()[0]
     assert copied_from == old_db and copied == original == "preserve-me"
 
-print("Alexa identity tests passed ✅")
+def main():
+    print("Alexa identity tests passed ✅")
+
+
+if __name__ == "__main__":
+    main()

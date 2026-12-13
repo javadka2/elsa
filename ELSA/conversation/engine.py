@@ -1152,7 +1152,7 @@ class ConversationEngine:
         def replace(match: re.Match) -> str:
             index = len(code_blocks)
             code_blocks.append(match.group(0))
-            return f"__Alexa_CODE_BLOCK_{index}__"
+            return f"__ALEXA_CODE_BLOCK_{index}__"
 
         protected = re.sub(
             r"```.*?```",
@@ -1169,7 +1169,7 @@ class ConversationEngine:
         count: int,
     ) -> bool:
         return all(
-            f"__Alexa_CODE_BLOCK_{index}__" in text
+            f"__ALEXA_CODE_BLOCK_{index}__" in text
             for index in range(count)
         )
 
@@ -1184,7 +1184,7 @@ class ConversationEngine:
             code_blocks
         ):
             restored = restored.replace(
-                f"__Alexa_CODE_BLOCK_{index}__",
+                f"__ALEXA_CODE_BLOCK_{index}__",
                 code_block,
             )
 
