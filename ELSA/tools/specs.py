@@ -359,12 +359,20 @@ SPECS: list[ToolSpec] = [
     ),
 ]
 
-# Public retrieval only; the worker never receives file/tool content.
+# Public retrieval only; Safari uses the user's existing browser session and never receives local file content.
 SPECS.append(ToolSpec(
     "web_search", "web", "read",
     "جست‌وجوی وب و خواندن صفحات عمومی با منابع واقعی",
-    "Search public web pages and answer with sources (configured provider)",
+    "Search and read public web pages through the existing Safari session and its default search engine",
     '{"query":"current user public question","site":"optional public domain without scheme","url":"exact public URL explicitly in user request or empty","mode":"quick|smart|deep","followup":false}',
+))
+
+
+SPECS.append(ToolSpec(
+    "web_link_action", "web", "read",
+    "فهرست، باز کردن یا پخش لینک استخراج‌شده از صفحهٔ اخیر Safari",
+    "List, open or play a link extracted from the latest verified Safari page",
+    '{"action":"list|open|play|download","kind":"any|source|download|video|image|document","ordinal":0,"confirm":false}',
 ))
 
 SPEC_BY_NAME = {spec.name: spec for spec in SPECS}
