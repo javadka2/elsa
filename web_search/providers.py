@@ -79,10 +79,10 @@ def search(query, site="", count=6, *, transport=get):
         # have poorer extraction. Prefer the actual public URL when available.
         if host == "translate.google.com" or host.endswith(".translate.goog"):
             continue
-        key = _canonical_key(url)
-        if key in seen:
+        canonical = _canonical_key(url)
+        if canonical in seen:
             continue
-        seen.add(key)
+        seen.add(canonical)
         results.append({"url": url, "title": clean(row.get("title"), 180) or host,
                         "snippet": clean(row.get("description") or row.get("content"), 450),
                         "date": clean(row.get("page_age") or row.get("publishedDate") or row.get("age"), 60),
