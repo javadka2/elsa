@@ -25,7 +25,7 @@ from config import ELSA_NETWORK_ENABLED
 UI_MODE = "--ui" in sys.argv or os.getenv("ELSA_UI", os.getenv("EDITH_UI", "")).strip() == "1"
 
 
-def _notify(message: str, title: str = "ELSA") -> None:
+def _notify(message: str, title: str = "Alexa") -> None:
     """Best-effort macOS notification. Never blocks or breaks ELSA."""
     safe_message = message.replace("\\", "\\\\").replace('"', '\\"')
     safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
@@ -43,12 +43,12 @@ def _notify(message: str, title: str = "ELSA") -> None:
 
 
 async def main() -> None:
-    """Text-only ELSA.
+    """Text-only Alexa.
 
     Voice (TTS, speech input, wake word) was removed on purpose and will be
     rebuilt from scratch. Typed chat is the only input; ``--ui`` serves the HUD.
     """
-    print("\nStarting ELSA...", flush=True)
+    print("\nStarting Alexa...", flush=True)
 
     # The launcher (and a closing Terminal window) stop ELSA with SIGTERM/SIGHUP:
     # turn that into a normal cancellation so the cleanup below still runs.
@@ -81,9 +81,9 @@ async def main() -> None:
         await elsa.initialize()
         reminder_task = asyncio.create_task(reminder_loop())
 
-        print("\nELSA is running ✅")
+        print("\nAlexa is running ✅")
         print("⌨️ Typed chat: ready (voice runs as a separate service in ./voice)")
-        _notify("السا روشنه و آماده‌ست.")
+        _notify("الکسا روشنه و آماده‌ست.")
 
         if UI_MODE:
             # The HUD talks to ELSA through the local WebSocket bridge.
@@ -107,13 +107,13 @@ async def main() -> None:
                 continue
 
             if user_input.lower() == "exit":
-                print("ELSA: See you, Javad 👋")
+                print("Alexa: See you, Javad 👋")
                 break
 
             if is_sleep_command(user_input):
                 reply = sleep_reply(elsa.last_language)
-                print(f"\nELSA: {reply}\n")
-                _notify("السا خاموش شد.")
+                print(f"\nAlexa: {reply}\n")
+                _notify("الکسا خاموش شد.")
                 full_shutdown = True
                 break
 
@@ -122,7 +122,7 @@ async def main() -> None:
             def _print_chunk(chunk: str) -> None:
                 nonlocal printed
                 if not printed:
-                    print("\nELSA: ", end="", flush=True)
+                    print("\nAlexa: ", end="", flush=True)
                     printed = True
                 print(chunk, end="", flush=True)
 
@@ -137,7 +137,7 @@ async def main() -> None:
             if turn.streamed:
                 print("\n", flush=True)
             else:
-                print(f"\nELSA: {turn.response}\n")
+                print(f"\nAlexa: {turn.response}\n")
 
     finally:
         if reminder_task is not None:
