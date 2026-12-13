@@ -147,7 +147,7 @@ def main():
     asyncio.run(test_bare_brand_site_is_not_used_as_a_domain_filter())
     asyncio.run(test_synthesis_rejects_invented_citations_and_links())
     asyncio.run(test_actual_router_dispatch_and_site_scope())
-    print("Web adapter and router regression checks passed (5/5)")
+    print("Web adapter and router regression checks passed.")
 
 
 if __name__ == "__main__":
