@@ -199,7 +199,7 @@ export default function ChatPanel({
             </article>
           );
         })}
-        {showTyping && <article className="chat-message assistant-message typing-message"><div className="message-avatar"><Bot size={16} /></div><div className="message-content-wrap"><div className="message-meta"><strong>ELSA</strong><span className="processing-label">PROCESSING</span></div><div className="typing-dots"><i /><i /><i /></div></div></article>}
+        {showTyping && <article className="chat-message assistant-message typing-message"><div className="message-avatar"><Bot size={16} /></div><div className="message-content-wrap"><div className="message-meta"><strong>ALEXA</strong><span className="processing-label">PROCESSING</span></div><div className="typing-dots"><i /><i /><i /></div></div></article>}
       </div>
 
       <div className="session-divider"><span /><b>ALEXA SESSION</b><span /></div>
