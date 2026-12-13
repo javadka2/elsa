@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from .security import WebError, get, public_url, safe_query
 
 
@@ -20,6 +20,22 @@ def domain(value):
         raise WebError("invalid_site")
     public_url("https://" + host)
     return host
+
+
+def _canonical_key(url):
+    """Collapse tracking-query and fragment variants of the same public page."""
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    path = re.sub(r"/{2,}", "/", parsed.path or "/").rstrip("/") or "/"
+    ignored = {"fbclid", "gclid", "ref", "source", "campaign"}
+    query = tuple(sorted(
+        (key.lower(), value)
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if key.lower() not in ignored and not key.lower().startswith("utm_")
+    ))
+    return host, path, query
 
 
 def search(query, site="", count=6, *, transport=get):
@@ -59,9 +75,14 @@ def search(query, site="", count=6, *, transport=get):
             continue
         if site and host != site and not host.endswith("." + site):
             continue
-        if url in seen:
+        # Google Translate proxy pages duplicate the original site and often
+        # have poorer extraction. Prefer the actual public URL when available.
+        if host == "translate.google.com" or host.endswith(".translate.goog"):
             continue
-        seen.add(url)
+        key = _canonical_key(url)
+        if key in seen:
+            continue
+        seen.add(key)
         results.append({"url": url, "title": clean(row.get("title"), 180) or host,
                         "snippet": clean(row.get("description") or row.get("content"), 450),
                         "date": clean(row.get("page_age") or row.get("publishedDate") or row.get("age"), 60),
