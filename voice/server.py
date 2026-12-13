@@ -115,8 +115,11 @@ def main(with_wake=True):
     def say(text_or_chunks):
         refresh_tts_config()                       # edits to config.yaml apply to the next sentence
         chunks = [text_or_chunks] if isinstance(text_or_chunks, str) else text_or_chunks
+        spoken_chunks = clean_stream(
+            chunks, int((cfg.get("chat") or {}).get("max_spoken_chars", 500))
+        )
         try:
-            state["last_engine"] = tts.speak(chunks)
+            state["last_engine"] = tts.speak(spoken_chunks)
         except Exception as e:
             print(f"[voice] speak failed: {e}")
 
@@ -189,7 +192,7 @@ def main(with_wake=True):
             return
         try:
             elsa.notify(events_url, "speaking_start")
-            say(clean_stream(reply.chunks(), int((cfg.get('chat') or {}).get('max_spoken_chars', 500))))
+            say(reply.chunks())
             elsa.notify(events_url, "speaking_end")
             if reply.error:
                 print(f"[voice] Alexa error: {reply.error}")
