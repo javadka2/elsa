@@ -20,6 +20,7 @@ def test_explicit_and_local_routing_helpers():
     assert web.direct_web_request("Read https://example.com/article")["arguments"]["url"] == "https://example.com/article"
     assert web.direct_web_request("Search the web: latest films on IMDb")["tool"] == "web_search"
     assert web.direct_web_request("go to par30game and search what are newest games")["tool"] == "web_search"
+    assert web.direct_web_request("what are newest games in par30game?")["tool"] == "web_search"
     assert web.direct_web_request("Open https://example.com/video") is None
     assert web.direct_web_request("Play a video on https://example.com") is None
     assert not web.web_candidate("What version of macOS is installed on my Mac?")
@@ -79,6 +80,22 @@ async def test_context_cache_privacy_and_events():
         web.web_context.reset(token)
 
 
+async def test_bare_brand_site_is_not_used_as_a_domain_filter():
+    context = {"request":"what are newest games in par30game?", "cache":{}}
+    token = web.web_context.set(context)
+    try:
+        with patch.dict(os.environ, {"WEB_SEARCH_ENABLED":"true"}, clear=True), \
+             patch.object(web, "_worker", new=AsyncMock(return_value=fixture())) as worker, \
+             patch.object(web, "_synthesize", new=AsyncMock(return_value="Observed answer [1].")):
+            result = await web.web_search("ignored", site="par30game", language="en")
+            assert result.ok
+            payload = worker.call_args.args[0]
+            assert payload["site"] == ""
+            assert "par30game" in payload["query"]
+    finally:
+        web.web_context.reset(token)
+
+
 async def test_synthesis_rejects_invented_citations_and_links():
     rows = [{"id":1,"title":"Source A","read":False,"snippet":"Observed public data","url":"https://example.com/a"}]
     class Fake:
@@ -125,9 +142,10 @@ def main():
     worker_tests()
     test_explicit_and_local_routing_helpers()
     asyncio.run(test_context_cache_privacy_and_events())
+    asyncio.run(test_bare_brand_site_is_not_used_as_a_domain_filter())
     asyncio.run(test_synthesis_rejects_invented_citations_and_links())
     asyncio.run(test_actual_router_dispatch_and_site_scope())
-    print("Web adapter and router regression checks passed (4/4)")
+    print("Web adapter and router regression checks passed (5/5)")
 
 
 if __name__ == "__main__":
