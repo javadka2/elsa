@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent
 TESTS = (
     "test_identity.py",
     "test_web_search.py",
+    "test_safari_browser.py",
     "../voice/test_clean.py",
     "test_bridge.py",
     "test_tools_v33.py",
