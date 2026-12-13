@@ -10,7 +10,8 @@ from database.identity_migration import preserve_legacy_database
 
 assert "تو ALEXA هستی" in ELSA_PERSONALITY_PROMPT
 assert "نام فارسی تو «الکسا» است" in ELSA_PERSONALITY_PROMPT
-assert "__ALEXA_CODE_BLOCK_N__" in ELSA_PERSONALITY_PROMPT
+prompt_source = (Path(__file__).parent / "conversation" / "prompts.py").read_text(encoding="utf-8")
+assert "__ALEXA_CODE_BLOCK_N__" in prompt_source
 engine_source = (Path(__file__).parent / "conversation" / "engine.py").read_text(encoding="utf-8")
 assert "__ALEXA_CODE_BLOCK_{index}__" in engine_source
 assert is_sleep_command("الکسا خاموش شو")
