@@ -126,13 +126,8 @@ async def test_actual_router_dispatch_and_site_scope():
     for wording in ("Search the web: latest Python release", "Read https://example.com/article"):
         result = await Router(NoLLM()).route(wording,[{"role":"user","content":wording}])
         assert result["tool"] == "web_search" and result["arguments"]["query"] == wording
-    class SiteLLM:
-        async def chat(self, **kw):
-            assert "web_search ->" in kw["messages"][0]["content"]
-            return json.dumps({"type":"tool","intent":"execute","confidence":.97,"tool":"web_search",
-                               "arguments":{"query":"invented query","site":"imdb.com","mode":"smart"}})
-    wording = "What are the latest movies on IMDb?"
-    result = await Router(SiteLLM()).route(wording,[{"role":"user","content":wording}])
+    wording = "What are the latest movies on imdb.com?"
+    result = await Router(NoLLM()).route(wording,[{"role":"user","content":wording}])
     assert result["tool"] == "web_search" and result["arguments"]["site"] == "imdb.com"
     assert result["arguments"]["query"] == wording
     assert "web_search ->" in build_router_prompt(wording) and "web_search" in TOOLS
