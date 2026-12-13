@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB_PATTERN = (
     r"https?://|\b(?:web search|search (?:the )?web|search online|on the internet|"
     r"look up online|website|webpage|web page|online sources?|latest|current news|"
-    r"breaking news|today(?:'s)? news|trending|newest releases|newest films|up-to-date|stock price|release date|"
+    r"breaking news|today(?:'s)? news|trending|newest releases|newest films?|newest movies?|up-to-date|stock price|release date|"
     r"current price|who is the current|recent news|research online)\b|"
     r"\b(?:on|in|from|at)\s+(?:the\s+)?(?:site|website)\b|"
     r"\b(?:search|look up)\s+[\w.-]+(?:\s+[\w.-]+){0,2}\s+for\b|"
@@ -140,8 +140,37 @@ def direct_web_link_action(text, recent_web):
     }
 
 
+_WEB_SITE_ALIASES = (
+    ("imdb", "imdb.com"),
+    ("youtube", "youtube.com"),
+    ("reddit", "reddit.com"),
+    ("wikipedia", "wikipedia.org"),
+    ("github", "github.com"),
+    ("twitch", "twitch.tv"),
+    ("vimeo", "vimeo.com"),
+    ("netflix", "netflix.com"),
+    ("instagram", "instagram.com"),
+    ("facebook", "facebook.com"),
+    ("tiktok", "tiktok.com"),
+)
+
+
+def _requested_web_site(text: str) -> str:
+    """Return a known public site restriction only when the user names it."""
+    for name, domain in _WEB_SITE_ALIASES:
+        if re.search(rf"\b(?:on|in|from|at)\s+(?:the\s+)?{re.escape(name)}\b", text, re.I):
+            return domain
+    match = re.search(
+        r"\b(?:on|in|from|at)\s+(?:the\s+)?((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+)\b",
+        text, re.I,
+    )
+    if match:
+        return match.group(1).lower().removeprefix("www.")
+    return ""
+
+
 def direct_web_request(text):
-    """Only explicit read-only dispatches, with no site identity guesses."""
+    """Deterministically dispatch clear, read-only public web requests."""
     if re.search(LOCAL_PATTERN, text, re.I):
         return None
     if re.search(r"\b(?:play|watch|click|open|download|upload|buy|purchase|sign in|log in|send|post|delete|install)\b|پخش|کلیک|باز کن|دانلود کن|خرید|ارسال|حذف", text, re.I):
@@ -153,12 +182,30 @@ def direct_web_request(text):
             return {"type":"tool","tool":"web_search","arguments":{"query":text,"url":url}}
     explicit = re.fullmatch(r"(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*(.+)", text.strip(), re.I)
     if explicit and not links:
-        query = explicit.group(1)
-        # Named destinations or constraints go through the semantic model.
-        if not re.search(r"\b(?:on|in|from|at|site|website)\b|سایت|توی|داخل", query, re.I):
-            return {"type":"tool","tool":"web_search","arguments":{"query":text}}
-    return None
+        query = explicit.group(1).strip()
+        if query:
+            return {
+                "type": "tool", "tool": "web_search",
+                "arguments": {"query": text, "site": _requested_web_site(query)},
+            }
 
+    # Common freshness questions about films are unambiguously public research.
+    # Route them straight to retrieval instead of asking the Groq router to
+    # rediscover web_search (which can intermittently emit unsupported tool calls).
+    freshness = re.search(
+        r"\b(?:latest|newest|most recent|current)\b|جدیدترین|تازه.?ترین|آخرین",
+        text, re.I,
+    )
+    media = re.search(
+        r"\b(?:movies?|films?|tv shows?|television series|series)\b|فیلم(?:ها)?|سریال(?:ها)?",
+        text, re.I,
+    )
+    if freshness and media:
+        return {
+            "type": "tool", "tool": "web_search",
+            "arguments": {"query": text, "site": _requested_web_site(text)},
+        }
+    return None
 
 def _event(**event):
     context = web_context.get()

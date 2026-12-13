@@ -18,7 +18,18 @@ from tools.result import ToolResult
 def test_explicit_and_local_routing_helpers():
     assert web.direct_web_request("Search the web: latest Python release")["tool"] == "web_search"
     assert web.direct_web_request("Read https://example.com/article")["arguments"]["url"] == "https://example.com/article"
-    assert web.direct_web_request("Search the web: latest films on IMDb") is None
+    natural_imdb = "elsa what are newest movies in IMDB?"
+    natural_route = web.direct_web_request(natural_imdb)
+    assert natural_route["tool"] == "web_search"
+    assert natural_route["arguments"]["query"] == natural_imdb
+    assert natural_route["arguments"]["site"] == "imdb.com"
+    explicit_imdb = "Search the web: elsa what are newest movies in IMDB?"
+    explicit_route = web.direct_web_request(explicit_imdb)
+    assert explicit_route["tool"] == "web_search"
+    assert explicit_route["arguments"]["query"] == explicit_imdb
+    assert explicit_route["arguments"]["site"] == "imdb.com"
+    assert web.web_candidate(natural_imdb)
+    assert web.direct_web_request("Search the web: latest films on IMDb")["arguments"]["site"] == "imdb.com"
     assert web.direct_web_request("Open https://example.com/video") is None
     assert web.direct_web_request("Play a video on https://example.com") is None
     assert not web.web_candidate("What version of macOS is installed on my Mac?")
@@ -184,9 +195,16 @@ async def test_actual_router_dispatch_and_site_scope():
                                "arguments":{"query":"invented query","site":"imdb.com","mode":"smart"}})
 
     with patch.dict(sys.modules, {"tools.registry": fake_registry}):
-        for wording in ("Search the web: latest Python release", "Read https://example.com/article"):
+        for wording in (
+            "Search the web: latest Python release",
+            "Read https://example.com/article",
+            "elsa what are newest movies in IMDB?",
+            "Search the web: elsa what are newest movies in IMDB?",
+        ):
             result = await Router(NoLLM()).route(wording,[{"role":"user","content":wording}])
             assert result["tool"] == "web_search" and result["arguments"]["query"] == wording
+            if "IMDb" in wording or "IMDB" in wording:
+                assert result["arguments"]["site"] == "imdb.com"
         recent = [{"tool":"web_search","status":"completed"}]
         direct = await Router(NoLLM()).route(
             "Open the download link", [{"role":"user","content":"Open the download link"}],
