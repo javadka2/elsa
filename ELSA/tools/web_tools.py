@@ -25,6 +25,8 @@ WEB_PATTERN = (
     r"breaking news|today(?:'s)? news|trending|newest releases|newest films?|newest movies?|up-to-date|stock price|release date|"
     r"\b(?:latest|newest|newst|nesest|recent|new)\s+(?:(?:pc|video|tv|mobile)\s+)?(?:games?|series|shows?|movies?|films?|episodes?|software|apps?|products?|releases?)\b|"
     r"\b(?:go to|visit)\s+[a-z0-9][\w.-]{1,}(?:\s+[\w.-]+){0,2}\s+and\s+(?:search|look up)\b|"
+    r"\b(?:open|visit|go to)\s+(?:the\s+)?(?:youtube|imdb|reddit|wikipedia|github|twitch|vimeo|netflix|instagram|facebook|tiktok|par30games?|steam)\b|"
+    r"یوتیوب|ردیت|ویکی.?پدیا|گیت.?هاب|توییچ|نتفلیکس|اینستاگرام|فیسبوک|تیک.?تاک|استیم|"
     r"\bresearch\s+(?:on|about|into)\b|"
     r"current price|who is the current|recent news|research online)\b|"
     r"\b(?:on|in|from|at)\s+(?:the\s+)?(?:site|website)\b|"
