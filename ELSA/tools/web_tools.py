@@ -303,12 +303,10 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
     if site:
         # A brand name (for example "par30game" or "Steam") is not a DNS
         # hostname. Keep it in the user's query and search the open web rather
-        # than turning it into an invalid site: filter.
-        from web_search.providers import domain as normalize_domain
-        from web_search.security import WebError
-        try:
-            site = normalize_domain(site)
-        except WebError:
+        # than turning it into an invalid site: filter. Full security/DNS
+        # validation still happens inside the isolated web-search worker.
+        site = site.strip().lower().rstrip(".")
+        if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", site):
             site = ""
     if url and url not in explicit_urls(query):
         return _failure("invalid_request", language)
