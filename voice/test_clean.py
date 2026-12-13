@@ -31,6 +31,16 @@ def test_sources_heading_in_persian_stops_the_stream():
     assert "https://" not in result
 
 
+def test_plain_www_link_is_removed():
+    result = spoken(["Visit www.example.com today."])
+    assert "www.example.com" not in result
+
+
+def test_source_word_in_normal_sentence_is_not_a_heading():
+    result = spoken(["Source code is easy to read."])
+    assert result.strip() == "Source code is easy to read."
+
+
 def test_code_blocks_remain_silent():
     fence = chr(96) * 3
     result = spoken(["Answer.\n" + fence + "python\nprint('secret')\n" + fence + "\nDone."])
