@@ -33,4 +33,4 @@ with tempfile.TemporaryDirectory() as temp:
         original = connection.execute("SELECT value FROM sample").fetchone()[0]
     assert copied_from == old_db and copied == original == "preserve-me"
 
-print("ELSA identity tests passed ✅")
+print("Alexa identity tests passed ✅")
