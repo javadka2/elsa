@@ -77,7 +77,7 @@ def direct_web_request(text):
     explicit = re.fullmatch(r"(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*(.+)", text.strip(), re.I)
     if explicit and not links:
         query = explicit.group(1)
-        # Named destinations or constraints go through the semantic model.
+        # Preserve named destinations in the user's query; only explicit full hosts are filters.
         if not re.search(r"\b(?:on|in|from|at|site|website)\b|سایت|توی|داخل", query, re.I):
             return {"type":"tool","tool":"web_search","arguments":{"query":text}}
     # Latest-release questions and named-site searches are public web requests
