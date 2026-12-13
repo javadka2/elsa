@@ -34,6 +34,7 @@ def test_explicit_and_local_routing_helpers():
     assert web.direct_web_request("Play a video on https://example.com") is None
     assert not web.web_candidate("What version of macOS is installed on my Mac?")
     assert not web.web_candidate("Find latest files in Downloads")
+    assert not web.web_candidate("go to Downloads and search newest games")
     assert web.web_candidate("What are the latest movies on IMDb?")
     assert web.direct_web_request("what are newest games in par30game?")["tool"] == "web_search"
     assert web.direct_web_request("what are newst games in steam?")["tool"] == "web_search"
@@ -51,6 +52,8 @@ def test_explicit_and_local_routing_helpers():
     read_prompt = build_router_prompt("جدیدترین فیلم‌های IMDb رو بگو")
     assert "web_search ->" in read_prompt and "app_do ->" not in read_prompt
     assert web.direct_web_link_action("Open YouTube", True) is None
+    assert web.direct_web_link_action("Open Steam", True) is None
+    assert web.direct_web_link_action("Open par30game", True) is None
     assert web.direct_web_link_action("Open YouTube and play a video", True) is None
     assert web.direct_web_link_action("باز کن یوتیوب و یه ویدیو پلی کن", True) is None
     assert web.direct_web_link_action("Play a video on YouTube", True) is None
