@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile changed Python modules
+      - name: Compile changed Python modules (Alexa identity, Safari and TTS)
         run: python -m py_compile ELSA/tools/mac/safari_browser.py ELSA/tools/web_tools.py ELSA/tools/specs.py ELSA/tools/registry.py ELSA/conversation/router.py ELSA/conversation/engine.py ELSA/test_safari_browser.py ELSA/test_web_search.py ELSA/test_identity.py ELSA/run_app_acceptance.py voice/tts/clean.py voice/test_tts_clean.py
       - name: Install project runtime and test dependencies
         run: python -m pip install -r ELSA/requirements.txt
