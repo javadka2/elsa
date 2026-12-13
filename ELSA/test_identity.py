@@ -1,4 +1,4 @@
-"""Identity-only regression checks for the EDITH -> ELSA rename."""
+"""Identity-only regression checks for the EDITH -> Alexa rename."""
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -8,11 +8,13 @@ from lifecycle import is_sleep_command
 from database.identity_migration import preserve_legacy_database
 
 
-assert "تو ELSA هستی" in ELSA_PERSONALITY_PROMPT
-assert "نام فارسی تو «السا» است" in ELSA_PERSONALITY_PROMPT
-assert is_sleep_command("السا خاموش شو")
+assert "تو Alexa هستی" in ELSA_PERSONALITY_PROMPT
+assert "نام فارسی تو «الکسا» است" in ELSA_PERSONALITY_PROMPT
+assert is_sleep_command("الکسا خاموش شو")
+assert is_sleep_command("السا خاموش شو")  # legacy alias
 assert is_sleep_command("السا برو بخواب")
-assert is_sleep_command("ELSA shut down")
+assert is_sleep_command("Alexa shut down")
+assert is_sleep_command("ELSA shut down")  # legacy alias
 assert is_sleep_command("ELSA go to sleep")
 
 # Verify migration copies data and leaves the old database intact.
