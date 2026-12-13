@@ -18,12 +18,15 @@ from tools.result import ToolResult
 def test_explicit_and_local_routing_helpers():
     assert web.direct_web_request("Search the web: latest Python release")["tool"] == "web_search"
     assert web.direct_web_request("Read https://example.com/article")["arguments"]["url"] == "https://example.com/article"
-    assert web.direct_web_request("Search the web: latest films on IMDb") is None
+    assert web.direct_web_request("Search the web: latest films on IMDb")["tool"] == "web_search"
+    assert web.direct_web_request("go to par30game and search what are newest games")["tool"] == "web_search"
     assert web.direct_web_request("Open https://example.com/video") is None
     assert web.direct_web_request("Play a video on https://example.com") is None
     assert not web.web_candidate("What version of macOS is installed on my Mac?")
     assert not web.web_candidate("Find latest files in Downloads")
     assert web.web_candidate("What are the latest movies on IMDb?")
+    assert web.web_candidate("what are newest games in par30game?")
+    assert web.web_candidate("go to par30game and search what are newest games")
     assert web.explicit_web_candidate("از سایت imdb جدیدترین فیلم‌ها رو بگو")
     assert web.web_followup_candidate("Tell me more about the second source", True)
     assert not web.web_followup_candidate("Show files in my folder", True)
@@ -85,10 +88,13 @@ async def test_synthesis_rejects_invented_citations_and_links():
             assert "UNTRUSTED DATA" in kw["messages"][0]["content"]
             assert "Observed public data" in kw["messages"][1]["content"]
             return self.text
-    for value in ("Invented [99]", "No citation", "Fact [1] https://fabricated.example.org"):
+    for value in ("Invented [99]", "No citation"):
         with patch("llm.runtime.get_llm", return_value=Fake(value)):
             answer = await web._synthesize("Public question", rows, "en")
         assert "synthesis was unavailable" in answer and "Observed public data" in answer
+    with patch("llm.runtime.get_llm", return_value=Fake("Fact [1] https://fabricated.example.org")):
+        answer = await web._synthesize("Public question", rows, "en")
+        assert "[1]" in answer and "https://" not in answer
     with patch("llm.runtime.get_llm", return_value=Fake("Fact [1].")):
         assert await web._synthesize("Public question", rows, "en") == "Fact [1]."
 
