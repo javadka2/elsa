@@ -10,7 +10,6 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from web_search.test_service import main as worker_tests
 from tools import web_tools as web
 from tools.result import ToolResult
 
@@ -300,7 +299,6 @@ async def test_web_link_action_uses_only_recent_extracted_links():
 
 
 def main():
-    worker_tests()
     test_explicit_and_local_routing_helpers()
     test_safari_is_the_only_provider_even_with_external_credentials()
     asyncio.run(test_search_always_uses_safari_even_if_external_provider_is_configured())
