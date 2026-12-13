@@ -729,7 +729,7 @@ class ConversationEngine:
         self._emit({"type": "tool", "name": tool_name, "status": "running"})
         tool_started = time.monotonic()
         try:
-            if tool_name == "web_search":
+            if tool_name in {"web_search", "web_link_action"}:
                 from tools.web_tools import web_context
                 context = {"request": self._last_user_message(), "previous": getattr(self, "_web_previous", None),
                            "cache": getattr(self, "_web_cache", None), "emit": self._emit}
@@ -751,7 +751,7 @@ class ConversationEngine:
                 )
             print(f"[latency] tool={tool_name} execution_ms={(time.monotonic()-tool_started)*1000:.0f}", flush=True)
         except asyncio.CancelledError:
-            if tool_name == "web_search":
+            if tool_name in {"web_search", "web_link_action"}:
                 self._emit({"type":"web","stage":"cancelled"})
             self._record_tool_activity(tool_name, arguments, "cancelled")
             self._emit({"type": "tool", "name": tool_name, "status": "cancelled"})
@@ -781,7 +781,7 @@ class ConversationEngine:
                 self._emit({"type":"tool","name":tool_name,"status":"done" if result.ok else "error"})
                 return result.text
             if not result.ok:
-                if tool_name == "web_search":
+                if tool_name in {"web_search", "web_link_action"}:
                     self._emit({"type":"web","stage":"error","code":result.error or "failed"})
                 self._record_tool_activity(tool_name, arguments, "failed")
                 self._emit({"type": "tool", "name": tool_name, "status": "error"})

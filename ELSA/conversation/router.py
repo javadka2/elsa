@@ -158,12 +158,15 @@ class Router:
         active_directory: str | None = None,
     ) -> dict:
         normalized = routing_text(text).strip().casefold()
-        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate, direct_web_request
-        recent_web = bool(tool_activity and tool_activity[-1].get("tool") == "web_search"
+        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate, direct_web_request, direct_web_link_action
+        recent_web = bool(tool_activity and tool_activity[-1].get("tool") in {"web_search", "web_link_action"}
                           and tool_activity[-1].get("status") == "completed")
         # A clearly explicit public web request must not be interpreted as a
         # filesystem query or an installed-app launch. Semantic routing still
         # distinguishes questions, site search and browser interaction.
+        direct_link_action = direct_web_link_action(text, recent_web)
+        if direct_link_action is not None:
+            return direct_link_action
         direct_web = direct_web_request(text)
         if direct_web is not None:
             return direct_web
@@ -1022,9 +1025,9 @@ class Router:
         active_directory: str | None = None,
     ) -> dict:
         now = datetime.now().astimezone()
-        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate, explicit_urls
+        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate, explicit_urls, direct_web_link_action
         current = next((str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"), "")
-        recent_web = bool(tool_activity and tool_activity[-1].get("tool") == "web_search"
+        recent_web = bool(tool_activity and tool_activity[-1].get("tool") in {"web_search", "web_link_action"}
                           and tool_activity[-1].get("status") == "completed")
         is_web_followup = web_followup_candidate(current, recent_web)
 
@@ -1287,6 +1290,13 @@ class Router:
         arguments = action.get("arguments")
         if not isinstance(tool_name, str) or not isinstance(arguments, dict):
             return {"type": "message"}
+
+        if tool_name == "web_link_action":
+            # Link targets must come from the latest verified page, never from model-generated URLs.
+            direct_link_action = direct_web_link_action(current, recent_web)
+            if direct_link_action is None:
+                return {"type": "message"}
+            return direct_link_action
 
         if tool_name == "web_search":
             # Never accept a model-invented query or URL from prior history.

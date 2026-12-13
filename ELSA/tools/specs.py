@@ -363,8 +363,15 @@ SPECS: list[ToolSpec] = [
 SPECS.append(ToolSpec(
     "web_search", "web", "read",
     "جست‌وجوی وب و خواندن صفحات عمومی با منابع واقعی",
-    "Search public web pages and answer with sources (configured provider)",
+    "Search and read public web pages with sources (existing Safari session by default; optional Brave/SearXNG)",
     '{"query":"current user public question","site":"optional public domain without scheme","url":"exact public URL explicitly in user request or empty","mode":"quick|smart|deep","followup":false}',
+))
+
+SPECS.append(ToolSpec(
+    "web_link_action", "web", "read",
+    "فهرست، باز کردن یا پخش لینک استخراج‌شده از صفحهٔ اخیر",
+    "List, open or play a link extracted from the latest verified public page",
+    '{"action":"list|open|play|download","kind":"any|source|download|video|image|document","ordinal":0,"confirm":false}',
 ))
 
 SPEC_BY_NAME = {spec.name: spec for spec in SPECS}
@@ -377,7 +384,7 @@ CATEGORY_HEADINGS = {
     "mac_apps": "برنامه‌های مک و هوا:",
     "apps": "کنترل داخل برنامه‌ها:",
     "time": "زمان و خودکارسازی:",
-    "web": "Web Intelligence (public read-only):",
+    "web": "Web Intelligence (public search, reading and verified links):",
 }
 
 # Which request words make a category relevant (matched against the normalised text).
