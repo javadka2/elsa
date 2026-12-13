@@ -56,6 +56,8 @@ def test_provider_filters_site_deduplicates_and_keeps_real_source_urls():
         return url, json.dumps({"web":{"results":[
             {"url":"https://example.com/a","title":"A","description":"source A"},
             {"url":"https://example.com/a#other","title":"Duplicate"},
+            {"url":"https://example.com/a?utm_source=newsletter","title":"Tracking duplicate"},
+            {"url":"https://example-com.translate.goog/a?_x_tr_sl=en&_x_tr_tl=fa","title":"Translated proxy"},
             {"url":"https://blog.example.com/b","title":"B","description":"source B"},
             {"url":"https://example.com.evil.org/a","title":"Wrong site"},
             {"url":"http://127.0.0.1","title":"Private network"},
