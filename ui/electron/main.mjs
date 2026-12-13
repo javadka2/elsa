@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const isDev = !app.isPackaged;
-app.setName('ELSA');
+app.setName('Alexa');
 
 /* Native blur behind the dock (macOS only).
    A transparent window cannot blur the desktop behind it with CSS, so a second,
@@ -40,7 +40,7 @@ function createBlurWindow() {
     backgroundColor: '#00000000',
     vibrancy: BLUR_MATERIAL,
     visualEffectState: 'active',
-    title: 'ELSA blur',
+    title: 'Alexa blur',
     webPreferences: { sandbox: true },
   });
   win.setIgnoreMouseEvents(true);
@@ -81,7 +81,7 @@ function createWindow() {
     movable: true,
     fullscreenable: true,
     backgroundColor: '#00000000',
-    title: 'ELSA — Optical HUD',
+    title: 'Alexa — Optical HUD',
     webPreferences: {
       preload: path.join(__dirname, 'preload.mjs'),
       contextIsolation: true,
