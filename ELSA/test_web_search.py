@@ -103,7 +103,7 @@ async def test_search_always_uses_safari_even_if_external_provider_is_configured
              patch.object(web, "_synthesize", new=AsyncMock(return_value="Observed answer [1].")):
             result = await web.web_search("ignored", language="en")
         assert result.ok
-        assert safari_safari_worker.await_count == 1
+        assert safari_worker.await_count == 1
         assert safari_worker.call_args.args[0]["query"] == context["request"]
         assert events[-1]["provider"] == "fixture"
     finally:
