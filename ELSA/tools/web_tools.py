@@ -84,7 +84,8 @@ def direct_web_request(text):
     # even without the literal phrase "search the web". The local-path guard
     # above keeps genuine folder searches on the filesystem route.
     if web_candidate(text):
-        arguments = {"query":text, "mode":"smart"}
+        mode = "deep" if re.search(r"\bresearch\b|\binvestigate\b|تحقیق|بررسی عمیق", text, re.I) else "smart"
+        arguments = {"query":text, "mode":mode}
         # Restrict to a host only when the user supplied a real hostname.
         # Bare brands such as "par30game" stay in the search query.
         site_match = re.search(
