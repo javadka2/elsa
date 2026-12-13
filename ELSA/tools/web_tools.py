@@ -39,7 +39,7 @@ FOLLOWUP_PATTERN = (
 )
 EXPLICIT_PATTERN = r"https?://|\b(?:web search|search (?:the )?web|search online|on the internet|website|webpage|web page)\b|\b(?:on|in|from|at)\s+(?:the\s+)?site\b|اینترنت|وب.?سرچ|جست.?وجوی وب|وب.?سایت|سایت"
 # Keep actual local questions and existing app/file routes independent.
-LOCAL_PATTERN = r"\b(?:my|this) (?:mac|computer|laptop|folder|file|project|desktop|downloads)\b|\b(?:in|on|from|inside) (?:my |the )?(?:desktop|downloads|documents)\b|\blocal (?:files?|folders?|project)\b|/Users/|/home/|~/|پروژه.?م|فایل.?های من|کامپیوترم|مک من|مک خودم|دسکتاپ"
+LOCAL_PATTERN = r"\b(?:my|this) (?:mac|computer|laptop|folder|file|project|desktop|downloads)\b|\b(?:in|on|from|inside) (?:my |the )?(?:desktop|downloads|documents)\b|\b(?:go to|enter|navigate to)\s+(?:my\s+)?(?:folder|directory|desktop|downloads|documents|home)\b|\blocal (?:files?|folders?|project)\b|/Users/|/home/|~/|پروژه.?م|فایل.?های من|کامپیوترم|مک من|مک خودم|دسکتاپ
 PRIVATE_PATTERN = r"(?i)(?:/Users/|/home/|/Volumes/|file://|~/|[a-z]:\\|-----BEGIN .*PRIVATE KEY|(?:api[_ -]?key|password|secret|token)\s*[:=]\s*\S+|(?:gsk_|sk-|ghp_)[A-Za-z0-9_-]{12,}|[\w.+-]+@[\w.-]+\.[a-z]{2,})"
 
 # Context is supplied by the engine for this one turn; no global conversation
