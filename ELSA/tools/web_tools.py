@@ -64,7 +64,7 @@ def explicit_urls(text):
 
 
 def direct_web_request(text):
-    """Only explicit read-only dispatches, with no site identity guesses."""
+    """Conservative read-only dispatch for public web questions."""
     if re.search(LOCAL_PATTERN, text, re.I):
         return None
     if re.search(r"\b(?:play|watch|click|open|download|upload|buy|purchase|sign in|log in|send|post|delete|install)\b|پخش|کلیک|باز کن|دانلود کن|خرید|ارسال|حذف", text, re.I):
@@ -84,7 +84,17 @@ def direct_web_request(text):
     # even without the literal phrase "search the web". The local-path guard
     # above keeps genuine folder searches on the filesystem route.
     if web_candidate(text):
-        return {"type":"tool","tool":"web_search","arguments":{"query":text,"mode":"smart"}}
+        arguments = {"query":text, "mode":"smart"}
+        # Restrict to a host only when the user supplied a real hostname.
+        # Bare brands such as "par30game" stay in the search query.
+        site_match = re.search(
+            r"\bsite:\s*((?:[a-z0-9-]+\.)+[a-z]{2,})\b"
+            r"|\b(?:on|in|from|at)\s+(?:the\s+)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b",
+            text, re.I,
+        )
+        if site_match:
+            arguments["site"] = next(group for group in site_match.groups() if group)
+        return {"type":"tool","tool":"web_search","arguments":arguments}
     return None
 
 
