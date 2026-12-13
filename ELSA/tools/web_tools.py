@@ -272,7 +272,10 @@ async def _synthesize(query, sources, language, previous=None):
         # A model occasionally repeats a URL despite the instruction. Strip
         # model-authored links; the real, retrieved URLs are attached below.
         answer = re.sub(r"\[([^\]]+)\]\(\s*https?://[^)]+\)", r"\1", answer)
-        answer = re.sub(r"https?://[^\s<>()]+", "", answer)
+        answer = re.sub(r"[【〔]\s*(\d+)\s*[】〕]", r"[\1]", answer)
+        answer = re.sub(r"\[(?:source|ref(?:erence)?)\s*(\d+)\]", r"[\1]", answer, flags=re.I)
+        answer = re.split(r"(?im)^\s*(?:sources?|references?|منابع|مراجع)\s*:.*$", answer, maxsplit=1)[0]
+        answer = re.sub(r"(?:https?://|www\.)[^\s<>()]+", "", answer)
         answer = re.sub(r"[ \t]+([,.;:!?؟])", r"\1", answer)
         answer = re.sub(r"[ \t]{2,}", " ", answer).strip()
         refs = set(re.findall(r"\[(\d+)\]", answer))
