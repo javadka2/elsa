@@ -35,8 +35,12 @@ def test_explicit_and_local_routing_helpers():
     assert not web.web_candidate("Find latest files in Downloads")
     assert not web.web_candidate("go to Downloads and search newest games")
     assert web.web_candidate("What are the latest movies on IMDb?")
-    assert web.direct_web_request("what are newest games in par30game?")["tool"] == "web_search"
-    assert web.direct_web_request("what are newst games in steam?")["tool"] == "web_search"
+    par30 = web.direct_web_request("what are newest games in par30game?")
+    assert par30["tool"] == "web_search" and par30["arguments"]["site"] == "par30games.net"
+    steam = web.direct_web_request("what are newst games in steam?")
+    assert steam["tool"] == "web_search" and steam["arguments"]["site"] == "steampowered.com"
+    imdb_series = web.direct_web_request("what are newest series in IMDb?")
+    assert imdb_series["tool"] == "web_search" and imdb_series["arguments"]["site"] == "imdb.com"
     assert web.direct_web_request("research about Avengers Doomsday")["arguments"]["mode"] == "deep"
     named = web.direct_web_request("go to par30game and search what are newest games")
     assert named["tool"] == "web_search" and named["arguments"]["site"] == "par30games.net"
