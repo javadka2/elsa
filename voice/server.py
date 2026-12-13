@@ -1,4 +1,4 @@
-"""ELSA voice service. Run:  python -m voice.server   (from the project root)
+"""Alexa voice service. Run:  python -m voice.server   (from the project root)
 
 Flow: wake word -> (start ELSA/ui if needed) -> "Yes?" -> listen -> STT -> ELSA -> speak
 
@@ -146,7 +146,7 @@ def main(with_wake=True):
         # 1) make sure ELSA + ui are running (works even if nothing is open)
         if not elsa.is_up(ecfg.get("health_url", "")):
             say("One moment, I'm waking up.")
-            print(f"[voice] ELSA is not running: launching {ecfg.get('launch_command') or '(no launch command!)'}", flush=True)
+            print(f"[voice] Alexa is not running: launching {ecfg.get('launch_command') or '(no launch command!)'}", flush=True)
             elsa.launch(ecfg.get("launch_command", ""))
             if not elsa.wait_until_up(ecfg.get("health_url", ""), ecfg.get("startup_timeout", 120)):
                 say("I could not start up.")
@@ -184,7 +184,7 @@ def main(with_wake=True):
         try:
             reply = sock.ask(text)
         except Exception as e:
-            print(f"[voice] could not reach ELSA: {e}")
+            print(f"[voice] could not reach Alexa: {e}")
             say("I cannot reach my core.")
             return
         try:
