@@ -27,6 +27,7 @@ def test_explicit_and_local_routing_helpers():
     assert web.direct_web_request("Play a video on https://example.com") is None
     assert not web.web_candidate("What version of macOS is installed on my Mac?")
     assert not web.web_candidate("Find latest files in Downloads")
+    assert not web.web_candidate("go to Downloads and search newest games")
     assert web.web_candidate("What are the latest movies on IMDb?")
     assert web.web_candidate("what are newest games in par30game?")
     assert web.web_candidate("go to par30game and search what are newest games")
