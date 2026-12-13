@@ -1,4 +1,4 @@
-# ELSA Voice (separate from ELSA/ and ui/)
+# Alexa Voice (separate from ELSA/ and ui/)
 
 Setup:   bash voice/setup.sh   then put FISH_API_KEY in voice/.env
 Test:    voice/venv/bin/python3 -m voice.cli say "Hello"      (from the ELSA-full folder)
@@ -13,5 +13,5 @@ Flow: wake word -> start ELSA + HUD if needed -> "Yes?" -> listen -> STT (faster
 Voice HTTP API (localhost, port 8766):
   POST /speak {"text": "..."} | POST /stop | GET /status
 
-Custom wake word "Elsa": train an openWakeWord model, set wake.model to its .onnx path.
+Custom wake word "Alexa": train an openWakeWord model, set wake.model to its .onnx path.
 Offline Persian TTS: add a Piper engine in tts/ (next step).
