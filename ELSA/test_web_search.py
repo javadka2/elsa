@@ -23,6 +23,12 @@ def test_explicit_and_local_routing_helpers():
     assert natural_route["tool"] == "web_search"
     assert natural_route["arguments"]["query"] == natural_imdb
     assert natural_route["arguments"]["site"] == "imdb.com"
+    for query in ("What are newest games in Steam?", "What are newest games in Par30Game?", "what are newst games in steam?"):
+        assert web.direct_web_request(query)["tool"] == "web_search"
+        assert web.web_candidate(query)
+    go_to_search = "go to par30game and search what are newest games"
+    assert web.direct_web_request(go_to_search)["tool"] == "web_search"
+    assert web.web_candidate(go_to_search)
     explicit_imdb = "Search the web: elsa what are newest movies in IMDB?"
     explicit_route = web.direct_web_request(explicit_imdb)
     assert explicit_route["tool"] == "web_search"
@@ -79,8 +85,10 @@ def test_provider_selection_prefers_configured_api_then_safari():
     with patch.dict(os.environ, {}, clear=True):
         assert web._selected_provider() == "safari"
     with patch.dict(os.environ, {"WEB_SEARCH_PROVIDER": "auto", "SEARXNG_URL": "https://searx.example"}, clear=True):
-        assert web._selected_provider() == "searxng"
+        assert web._selected_provider() == "safari"
     with patch.dict(os.environ, {"WEB_SEARCH_PROVIDER": "auto", "BRAVE_SEARCH_API_KEY": "fixture"}, clear=True):
+        assert web._selected_provider() == "safari"
+    with patch.dict(os.environ, {"WEB_SEARCH_PROVIDER": "brave", "BRAVE_SEARCH_API_KEY": "fixture"}, clear=True):
         assert web._selected_provider() == "brave"
     with patch.dict(os.environ, {"WEB_SEARCH_PROVIDER": "safari", "BRAVE_SEARCH_API_KEY": "fixture"}, clear=True):
         assert web._selected_provider() == "safari"
@@ -164,10 +172,14 @@ async def test_synthesis_rejects_invented_citations_and_links():
             assert "UNTRUSTED DATA" in kw["messages"][0]["content"]
             assert "Observed public data" in kw["messages"][1]["content"]
             return self.text
-    for value in ("Invented [99]", "No citation", "Fact [1] https://fabricated.example.org"):
+    for value in ("Invented [99]", "No citation"):
         with patch("llm.runtime.get_llm", return_value=Fake(value)):
             answer = await web._synthesize("Public question", rows, "en")
-        assert "synthesis was unavailable" in answer and "Observed public data" in answer
+        assert "couldn't produce a reliable summary" in answer and "Observed public data" not in answer
+    with patch("llm.runtime.get_llm", return_value=Fake("Fact [1] https://fabricated.example.org")):
+        assert await web._synthesize("Public question", rows, "en") == "Fact [1]"
+    with patch("llm.runtime.get_llm", return_value=Fake("Fact [1].\n\nSources:\n[1] Source A — https://example.com/a")):
+        assert await web._synthesize("Public question", rows, "en") == "Fact [1]."
     with patch("llm.runtime.get_llm", return_value=Fake("Fact [1].")):
         assert await web._synthesize("Public question", rows, "en") == "Fact [1]."
 

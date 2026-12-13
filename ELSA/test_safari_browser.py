@@ -78,6 +78,39 @@ def test_search_parser_filters_engine_and_private_urls():
     assert all(row["provider"] == "safari" for row in rows)
 
 
+def test_search_parser_deduplicates_tracking_variants_and_skips_google_translate():
+    data = {
+        "url": "https://www.google.com/search?q=example",
+        "title": "Google Search",
+        "text": "",
+        "dom": json.dumps({"links": [
+            {"href": "https://example.com/story?utm_source=google", "text": "Example story", "snippet": "First copy"},
+            {"href": "https://www.example.com/story/", "text": "Example story", "snippet": "Duplicate copy"},
+            {"href": "https://example-com.translate.goog/story?_x_tr_sl=en&_x_tr_tl=fa", "text": "Example story", "snippet": "Translated mirror"},
+            {"href": "https://example.com/another", "text": "Another story", "snippet": "Different page"},
+        ]}),
+    }
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        rows = safari._search_links(data, "", 8)
+    assert len(rows) == 2
+    assert rows[0]["url"].startswith("https://example.com/story")
+    assert rows[1]["url"] == "https://example.com/another"
+
+
+def test_google_translate_redirect_is_unwrapped():
+    value = "https://translate.google.com/translate?u=https%3A%2F%2Fexample.com%2Fstory&sl=en&tl=fa"
+    assert safari._unwrap_search_redirect(value) == "https://example.com/story"
+
+
+def test_navigation_search_query_is_normalized_without_a_site_whitelist():
+    query, site = safari._normalise_search_query("go to Par30Game and search what are newest games")
+    assert query == "what are newest games on Par30Game"
+    assert site == ""
+    query, site = safari._normalise_search_query("visit par30games.net and search latest PC games")
+    assert query == "latest PC games on par30games.net"
+    assert site == "par30games.net"
+
+
 def test_search_provider_owned_service_hosts_are_filtered():
     assert safari._is_search_engine_owned_host("support.google.com", "www.google.com")
     assert safari._is_search_engine_owned_host("accounts.google.com", "www.google.com")

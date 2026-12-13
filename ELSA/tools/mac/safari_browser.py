@@ -1006,6 +1006,11 @@ def _unwrap_search_redirect(value: str) -> str:
                 candidate = params.get(key, [""])[0]
                 if candidate.startswith(("http://", "https://")):
                     return candidate
+        if host in {"translate.google.com", "translate.googleusercontent.com"} and parts.path.startswith("/translate"):
+            for key in ("u", "url"):
+                candidate = params.get(key, [""])[0]
+                if candidate.startswith(("http://", "https://")):
+                    return candidate
         if host.endswith("duckduckgo.com") and parts.path.startswith("/l/"):
             candidate = params.get("uddg", [""])[0]
             if candidate.startswith(("http://", "https://")):
@@ -1017,6 +1022,41 @@ def _unwrap_search_redirect(value: str) -> str:
     except ValueError:
         pass
     return value
+
+
+def _canonical_search_url(value: str) -> str:
+    """Normalize tracking variants so one page is not cited several times."""
+    try:
+        parts = urlsplit(value)
+        host = (parts.hostname or "").lower().removeprefix("www.")
+        path = re.sub(r"/{2,}", "/", parts.path or "/").rstrip("/") or "/"
+        tracking = {"fbclid", "gclid", "dclid", "mc_cid", "mc_eid", "ref_src"}
+        query = sorted(
+            (key, item) for key, item in parse_qsl(parts.query, keep_blank_values=False, max_num_fields=100)
+            if not key.lower().startswith("utm_") and key.lower() not in tracking
+        )
+        from urllib.parse import urlencode
+        return urlunsplit((parts.scheme.lower(), host, path, urlencode(query), ""))
+    except (TypeError, ValueError):
+        return value
+
+
+def _normalise_search_query(query: str, site: str = "") -> tuple[str, str]:
+    """Turn navigation-plus-search wording into a clean query for Safari."""
+    value = re.sub(
+        r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*",
+        "", query, flags=re.I,
+    )
+    match = re.match(
+        r"^(?:please\s+)?(?:go to|visit|open)\s+(?:the\s+)?([\w.-]+)\s+(?:and|then)\s+(?:search|look up|find)\s*:?\s*(.+)$",
+        value, re.I,
+    )
+    if match:
+        target, question = match.group(1).strip(), match.group(2).strip()
+        value = f"{question} on {target}"
+        if not site and re.fullmatch(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+", target, re.I):
+            site = target.lower().removeprefix("www.")
+    return value, site
 
 
 def _snippet_for_title(text: str, title: str) -> str:
@@ -1082,6 +1122,7 @@ def _search_links(search_data: dict, site: str, limit: int) -> list[dict]:
 
     rows = []
     seen = set()
+    seen_titles = set()
     for item in raw_links:
         href = item.get("href", "")
         if not isinstance(href, str) or not href:
@@ -1098,12 +1139,22 @@ def _search_links(search_data: dict, site: str, limit: int) -> list[dict]:
         # but do not blanket-block its unrelated content products (for example docs).
         if _is_search_engine_owned_host(host, search_host) or _sensitive_url(candidate):
             continue
+        # Google Translate mirrors are not original sources; prefer the public
+        # page itself when the search engine exposes both versions.
+        if host.endswith(".translate.goog"):
+            continue
         if site and host != site and not host.endswith("." + site):
             continue
         title = _clean(item.get("text") or item.get("title") or item.get("label"), 180)
-        if len(title) < 4 or title.casefold() in NAV_LABELS or candidate in seen:
+        canonical = _canonical_search_url(candidate)
+        canonical_host = (urlsplit(canonical).hostname or "").lower()
+        title_key = re.sub(r"[^\w\u0600-\u06FF]+", " ", title.casefold()).strip()
+        title_identity = (canonical_host, re.sub(r"\s+", " ", title_key))
+        if len(title) < 4 or title.casefold() in NAV_LABELS or canonical in seen or (title_key and title_identity in seen_titles):
             continue
-        seen.add(candidate)
+        seen.add(canonical)
+        if title_key:
+            seen_titles.add(title_identity)
         rows.append({
             "url": candidate,
             "title": title or host,
@@ -1298,6 +1349,7 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
     if mode not in MODES:
         raise SafariError("invalid_mode")
     query = " ".join(query.split())
+    search_query, site = _normalise_search_query(query, site)
     site = _domain(site) if site else ""
     started = time.monotonic()
     count, page_count = MODES[mode]
@@ -1333,10 +1385,6 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
         finally:
             browser.close_session(session)
 
-    search_query = re.sub(
-        r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*",
-        "", query, flags=re.I,
-    )
     if site:
         search_query += " site:" + site
 
