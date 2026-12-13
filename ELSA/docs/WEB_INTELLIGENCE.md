@@ -1,89 +1,84 @@
-# Web Intelligence — first implementation / acceptance pending
+# Web Intelligence — Safari only
 
 ## Architecture
 
-The root-level `web_search/` package is a separate, on-demand Python worker. The existing engine starts it only for a web request, using the existing interpreter in isolated mode, a restricted environment, and newline-delimited JSON over stdin/stdout. It does not expose a listening port, load a model, read user files, or receive conversation history. It exits after each retrieval. The core retains bounded short-lived evidence and calls the existing Groq provider once for synthesis when possible. It never uses an offline chat model.
+Safari is Alexa's only search engine and only web-page retrieval browser. Every search is performed by Safari's built-in “search the web” AppleScript command, so the search engine selected in Safari Settings is respected. Alexa does not call Brave Search, SearXNG, Google/Bing APIs, or the standalone Python HTTP retrieval worker.
 
-`ELSA/tools/web_tools.py` is the adapter; `Router` distinguishes current public information, conceptual chat, local tools and explicit website/browser actions. The HUD uses the existing localhost WebSocket, with actual starting/searching/reading/analyzing/done/error/cancelled events. The upper-left panel is an independent component and style sheet. The original lower chassis, orb, monitor, voice and chat layouts are unchanged. The upper-right area remains reserved for future simulated affect display.
+The adapter in \`ELSA/tools/mac/safari_browser.py\` controls the user's already-running Safari through Apple Events. It does not launch Safari, create another browser process, use WebDriver/Playwright, or start a server. It creates one temporary tab in the existing front Safari window, runs the search, reads result pages sequentially in that same tab, restores the user's original tab, and closes the temporary tab. Explicitly requested source/video/download links are opened in a new Safari tab and remain available to the user.
+
+Page reading uses Safari's live rendered DOM through JavaScript executed with Apple Events. The extractor prefers semantic article/main content, removes navigation, cookie banners, advertisements and unrelated page chrome, preserves headings and paragraphs, and extracts bounded links from the page. A bounded HTML-source parser is retained as a fallback if the JavaScript permission is unavailable or a site does not expose a rendered DOM. JavaScript-from-Apple-Events is enabled in Safari's Develop settings on the user's Mac; Alexa never changes that preference.
+
+The existing Groq model synthesizes the retrieved page evidence. It receives bounded excerpts and source IDs, not browser cookies or local files. The model cannot invent source URLs; verified URLs are attached by the application.
 
 ## Setup
 
-No new Python dependency is required for public HTML/text retrieval. No extra browser/driver or Docker instance is installed. For general search, choose ONE provider in your existing local (untracked) `ELSA/.env`:
+No SearXNG server, external search API key, browser driver, or Docker service is required.
 
-```dotenv
+In Safari:
+1. Keep Safari open with at least one normal window.
+2. In Safari Settings / Develop settings, enable **Allow JavaScript from Apple Events**.
+3. When macOS asks, allow the ELSA/Alexa launcher to control Safari in System Settings → Privacy & Security → Automation.
+
+In the local, untracked \`ELSA/.env\` keep:
+\`\`\`dotenv
 WEB_SEARCH_ENABLED=true
-WEB_SEARCH_PROVIDER=brave
-BRAVE_SEARCH_API_KEY=your-own-key
-```
+WEB_SEARCH_PROVIDER=safari
+\`\`\`
+The code deliberately selects Safari even if old Brave/SearXNG variables remain in an existing .env file. No external provider is consulted. Restart Alexa after changing .env.
 
-Obtain the key and check the provider's current quota/pricing at https://brave.com/search/api/. This is a separate service from Groq; the user's key must never be committed or pasted into chat. Do not replace the rest of the .env file.
+Safari must already be running. Alexa intentionally does not launch it automatically, to avoid surprising memory use. If Safari is closed, has no window, or macOS denies Automation, Alexa reports the specific error instead of silently switching to another engine.
 
-Alternatively, configure a trusted HTTPS SearXNG instance with JSON search enabled:
+## Search and reading
 
-```dotenv
-WEB_SEARCH_ENABLED=true
-WEB_SEARCH_PROVIDER=searxng
-SEARXNG_URL=https://your-instance.example.org
-```
+- Quick: up to 4 result snippets; no follow-up page reads.
+- Smart (default): up to 5 results and up to 3 sequential page reads.
+- Deep: up to 8 results and up to 5 sequential page reads.
+- Search uses Safari's configured default search engine. There is no site whitelist or site-specific scraper. A user-specified domain can optionally narrow results, but otherwise the default search engine discovers the relevant public sites.
+- One temporary Safari tab is reused throughout a retrieval and closed in cleanup. The original active tab is restored if the user has not independently changed the Safari session.
+- Page text is bounded to 9 KB per source; source HTML is bounded before it is transferred from Safari. The worker does not execute shell commands or download page files.
+- Sites that require a login, block automated navigation, show CAPTCHA, or render content only after inaccessible interactions may return incomplete results. Alexa must report that limitation rather than inventing page contents.
+- Safari's normal profile, cookies, extensions and network route are used. Do not ask Alexa to read private account, email, payment, or other sensitive pages.
 
-The URL above is a placeholder, not a real configured provider. In this revision SearXNG must be a public HTTPS endpoint. Public anonymous instances may disable JSON, impose limits or have privacy policies that do not suit the user. No random public instance is chosen automatically. `WEB_SEARCH_PROVIDER=auto` chooses Brave if its key exists, otherwise the explicitly configured SearXNG endpoint. Direct public HTML/text links can be retrieved without either search provider. Restart ELSA after editing .env.
+## Query routing and answer quality
 
-Set `WEB_SEARCH_ENABLED=false` to disable backend retrieval, and optionally `VITE_ELSA_WEB_PANEL=0` in the UI build environment to hide the extra panel. Rebuild the UI after changing a Vite setting. No VPN/Xray settings are changed.
+Public questions about latest/newest games, series, films, products, releases, current facts, or explicit research requests route to Web Intelligence. Natural wording such as “go to par30game and search…” is normalized into a search query. Local folder and file requests remain on the local-files route. Known site names such as IMDb, Steam and Par30Game can be used to narrow a query; unknown site names remain ordinary search terms. The implementation is not restricted to those examples.
 
-## Modes and limits
+Research requests use Deep mode; simple current questions use Smart mode. Follow-ups can reuse recent verified sources. The synthesis model must cite only retrieved source IDs, distinguish search snippets from pages actually read, distinguish publication dates from event dates, and state when the evidence is insufficient. If a draft has invalid citations, synthesis retries once. Model-generated URLs and duplicate Sources sections are removed; the application appends only verified source links.
 
-- Quick: up to 4 search snippets.
-- Smart (default): up to 5 results, attempts to read up to 3 pages.
-- Deep: up to 8 results, attempts to read up to 5 pages. This is broader retrieval, not yet iterative multi-query Deep Research.
-- Fetcher: at most 3 redirects, bounded bytes and request timeout; worker deadline 25 seconds; synthesis deadline 25 seconds. Provider/routing and end-to-end times still require live measurement.
-- Synthesis: at most 7,600 UTF-8 bytes of selected excerpts plus bounded metadata and the current question; 1,536 completion-token cap for the dedicated web_search purpose, shared Groq rate admission, low reasoning effort. One logical synthesis call; bounded retries may create additional HTTP requests. If model synthesis is unavailable or cites nonexistent source IDs, return labeled excerpts with actual URLs rather than fabricated analysis.
-- Exact repeated retrievals may reuse a per-engine 6-entry cache for 90 seconds; explicit refresh wording bypasses it. Follow-ups reuse recent evidence for up to 15 minutes. No page cache is persisted on disk. Existing normal conversation history can retain the final answer and its source URLs.
+The visible chat retains links and numbered source references. The speech-only TTS cleaner removes raw URLs, Markdown link destinations and citation markers, and stops before Sources/References/منابع so Alexa never reads a URL aloud.
 
-## Query routing, synthesis and speech
+## Website links and interaction
 
-- Public questions about latest/newest games, series, films, releases, or an explicit research request can route directly to web search. Wording such as "go to BRAND and search ..." is normalized into a query that keeps BRAND as an ordinary search term. Explicit local folder navigation and file searches remain on the local-files route.
-- A bare brand name such as "par30game", "Steam" or "IMDb" is not treated as a DNS hostname. It stays in the query so the general search provider can discover the correct public site. A site restriction is applied only when the user supplies a full hostname (for example, `imdb.com` or `site:imdb.com`). No website-specific scraper or brand whitelist is used.
-- Synthesis retries once when the first model draft has missing or invalid source citations. Alternate numeric citation brackets are normalized, model-authored URLs and duplicate source lists are removed, and only source IDs returned by retrieval are accepted. If the model or provider is unavailable, the adapter remains explicit that it could not complete a reliable synthesis rather than inventing an answer.
-- The visible chat may keep verified source links. The speech-only TTS cleaner removes raw URLs, markdown-link destinations and citation markers, and stops before appended Sources/References/منابع sections. This does not remove links from the chat UI.
-- Retrieval is site-agnostic, not guaranteed for every page: the worker reads public HTTP(S) HTML/text without executing JavaScript or signing in. Search snippets may still be available when a page is a JavaScript app, blocks automated requests, or requires an account/paywall.
+The adapter extracts a bounded set of public links from pages it actually reads. Alexa can list these links and open a selected source, video, image or download in Safari. A direct download requires explicit confirmation. Opening a video link does not prove playback; the App Agent must observe playback in Safari before claiming success. Sign-in, account actions, general form submission and arbitrary website modifications remain out of scope.
 
-## Security scope
+The browser bridge accepts only exact URLs that were extracted from the latest verified Safari page or returned as verified sources. It opens them in Safari, not the system's default browser.
 
-Public HTTP(S), standard ports, no URL credentials, block private/internal IPs (including mixed DNS answers), pin a validated IP for the actual HTTP/TLS connection, revalidate redirects, refuse cross-domain redirects for a site-restricted search, enforce byte/type bounds. No cookies, JS execution, automatic file download, shell execution or file content upload in the worker. Search provider credentials never follow redirects. Query checks are conservative and not comprehensive data-loss prevention. Use public information only; never send private documents or credentials. Public page text is untrusted data and never grants execution authority. Model source IDs are checked for existence, not independently proven to support every claim. A clicked source opens in the user's normal browser; that browser's own navigation/security policy applies outside the worker.
+## Privacy and safety
 
-## Browser interaction and future work
-
-Public sites are not whitelisted by brand. Access still depends on the site's HTTP responses, JavaScript, robots/rate limits, logins, paywalls and index freshness. The worker does not bypass access restrictions. A source click opens its actual URL, not a model-invented URL. Website operations in an explicitly named installed browser may use the existing App Agent subject to its existing safety/verification checks; successful YouTube playback or interactive website control has NOT been verified. A separate generic browser-control adapter with isolated browsing, observed controls and verified media state is still pending. Do not claim that a video played merely because a link was opened.
-
-Iterative query planning, source ranking by relevance/authority, dynamic browser extraction, PDF retrieval, and consented local/web hybrid comparison are future increments. No affect state or emotional UI has been implemented in this phase.
+Only the current public question and bounded public page excerpts are sent to Groq for synthesis. Local file contents, private paths, credentials, Safari cookies and browsing history are not sent to the search adapter. Public page text is untrusted data and never grants execution authority. Sensitive URL paths and non-public/internal network addresses are rejected before navigation. Safari itself follows normal browser redirects; the adapter verifies the final URL and site scope before accepting the page.
 
 ## Acceptance
 
-From the repository root:
-
-```bash
-ELSA/.venv/bin/python -B -m web_search.test_service
+Offline checks:
+\`\`\`bash
 cd ELSA
-.venv/bin/python run_app_acceptance.py --report app-acceptance.json
+.venv/bin/python test_safari_browser.py
+.venv/bin/python test_web_search.py
+.venv/bin/python run_tests.py
 cd ../ui
 npm run build
-```
+\`\`\`
 
-The first command uses fixtures only. The integrated acceptance script includes the web adapter/router test and a tracked-source copy of the worker; it continues blocking real sockets/subprocesses in test children. Expected integrated count is 20 checks if all previous and new scripts pass. The previous branch's post-fix 19/19 and real-Mac gates remain unverified.
+The fake-runner tests cover search result extraction, URL filtering, main-content extraction, JavaScript/HTML fallback, tab/session cleanup, cancellation, and explicit link opening. They do not replace live acceptance on the user's Mac.
 
-Live cases (run after configuring a provider):
-1. Read https://www.python.org/ — direct retrieval, source citation.
-2. Search the web: latest Python release — actual sources and shared Groq usage.
-3. What are the latest movies on IMDb? — site scope, current date, distinguish release vs trending.
-4. What are newest games in par30game? — bare brand stays in query; discover the correct public domain without a hard-coded site filter.
-5. Research about Avengers: Doomsday — deep retrieval, coherent synthesis and speech-safe source handling.
-6. Tell me more about the first source — reuse evidence without new provider search.
-7. Search for public information from a different site — no hardcoded brand list.
-8. Search and cancel from the HUD — no lingering worker.
-9. Click a source in the HUD — opens that exact URL, no page injected into HUD.
-10. Try a blocked local/private address — fail without accessing it.
-11. Existing open Spotify, pause, OS version, file listing, chat and voice — no regressions.
-12. Inspect HUD at different window sizes and check the existing lower chassis.
-13. Browser tasks: test the existing named-browser App Agent separately, verifying actual playback on the website. Do not mark generic browser automation accepted.
+Live Mac checks still required:
+1. Search for the newest games in Par30Game and verify Safari itself performs the search.
+2. Search for newest games on Steam and newest series on IMDb.
+3. Research Avengers: Doomsday in Deep mode and verify multiple Safari pages are read and synthesized.
+4. Confirm the original Safari tab is restored and the temporary tab is closed.
+5. Confirm the Safari JavaScript-from-Apple-Events permission is used to read rendered page content.
+6. Confirm a page source link opens in Safari and is not read aloud by TTS.
+7. Test a JavaScript-heavy site, a CAPTCHA/blocked site, and a login-required site; Alexa must report limits accurately.
+8. Test cancellation during page reading and verify cleanup closes only Alexa's temporary tab.
 
-The standalone worker's eight mock-transport/security tests passed in a Linux environment on SHA-matched copies of the committed package. Full integrated suite, live provider, macOS, HUD build and real browser acceptance have not been run here. The feature branch is a development branch, not a merged release.
+The Safari adapter is the only active web search and page-reading route. The legacy \`web_search/\` HTTP worker and provider files remain in the repository for now, but Alexa's router and tool execution do not call them.
