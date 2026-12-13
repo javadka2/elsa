@@ -9,16 +9,13 @@ import asyncio
 from contextvars import ContextVar
 import json
 import os
-from pathlib import Path
 import re
-import sys
 import threading
 import time
 from urllib.parse import urlsplit
 
 from tools.result import ToolResult
 
-ROOT = Path(__file__).resolve().parents[2]
 WEB_PATTERN = (
     r"https?://|\b(?:web search|search (?:the )?web|search online|on the internet|"
     r"look up online|website|webpage|web page|online sources?|latest|current news|"
@@ -333,51 +330,8 @@ def _source_cards(sources):
 
 
 async def _worker(payload):
-    if not (ROOT / "web_search" / "worker.py").is_file():
-        return {"type": "error", "code": "worker_missing"}
-    # Do not inherit Groq credentials or private ELSA configuration into worker.
-    allowed = {"PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR",
-               "WEB_SEARCH_PROVIDER", "BRAVE_SEARCH_API_KEY", "SEARXNG_URL"}
-    env = {k: v for k, v in os.environ.items() if k in allowed}
-    env["PYTHONUTF8"] = "1"
-    proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-I", "-B", "-X", "utf8", str(ROOT / "web_search" / "worker.py"),
-        cwd=str(ROOT), env=env, stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        limit=512_000,
-    )
-
-    async def exchange():
-        proc.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode())
-        await proc.stdin.drain()
-        proc.stdin.close()
-        final = None
-        for _ in range(12):
-            line = await proc.stdout.readline()
-            if not line:
-                break
-            if len(line) > 400_000:
-                raise ValueError("Oversized worker message")
-            event = json.loads(line)
-            if event.get("type") == "progress":
-                _event(**{k: event[k] for k in ("stage", "mode", "provider", "total") if k in event})
-            elif event.get("type") in {"result", "error"}:
-                final = event
-                break
-        await proc.wait()
-        return final or {"type": "error", "code": "network_or_provider_error"}
-
-    try:
-        return await asyncio.wait_for(exchange(), timeout=25)
-    except asyncio.TimeoutError:
-        return {"type": "error", "code": "timeout"}
-    finally:
-        if proc.returncode is None:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-            await proc.wait()
+    """Legacy compatibility stub: external HTTP search is disabled in Alexa."""
+    return {"type":"error","code":"external_provider_disabled"}
 
 
 
