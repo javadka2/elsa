@@ -18,7 +18,7 @@ const INITIAL_STATS = {
 };
 
 export default function ElsaHUD({
-  assistantName = 'ELSA',
+  assistantName = 'ALEXA',
   messages,
   onSendMessage,
   onToggleMic,
@@ -83,7 +83,7 @@ export default function ElsaHUD({
   const activeMode = useMemo(() => (isSpeaking ? 'speaking' : isProcessing ? 'thinking' : mode), [isSpeaking, isProcessing, mode]);
   const stats = systemStats ?? demoStats;
   // The Mac exposes no CPU temperature without root, so with the real engine the
-  // left readout shows how fast ELSA answered; demo mode keeps CORE TEMP.
+  // left readout shows how fast ALEXA answered; demo mode keeps CORE TEMP.
   const hasTemperature = typeof stats.temperature === 'number';
   const leftValue = hasTemperature
     ? `${stats.temperature.toFixed(1)}°`

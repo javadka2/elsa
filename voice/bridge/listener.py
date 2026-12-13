@@ -1,6 +1,6 @@
-"""Stays connected to ELSA's WebSocket and speaks what ELSA says in the HUD chat.
+"""Stays connected to Alexa's WebSocket and speaks what Alexa says in the HUD chat.
 
-Replies to messages typed in the HUD, and ELSA's own announcements (notice),
+Replies to messages typed in the HUD, and Alexa's own announcements (notice),
 are read aloud. Replies to messages that came from voice itself (id starts
 with "voice-") are skipped here: the wake-word pipeline already speaks those.
 """
@@ -35,7 +35,7 @@ class _Stream:
             try:
                 item = self.q.get(timeout=STREAM_IDLE_SECONDS)
             except queue.Empty:
-                return                      # ELSA stopped mid-reply: end the speech instead of waiting forever
+                return                      # Alexa stopped mid-reply: end the speech instead of waiting forever
             if item is _END:
                 return
             yield item
@@ -96,7 +96,7 @@ class ChatSpeaker:
                 self.stop()
 
     def _close_all(self):
-        """The connection to ELSA dropped: no open reply can ever complete."""
+        """The connection to Alexa dropped: no open reply can ever complete."""
         for stream in list(self._sessions.values()):
             stream.close()
         self._sessions.clear()
@@ -133,7 +133,7 @@ class ChatSpeaker:
                 ws = websocket.create_connection(self.ws_url, timeout=10, suppress_origin=True)
                 ws.settimeout(30)
                 delay = 2
-                print("[voice] connected to ELSA chat")
+                print("[voice] connected to Alexa chat")
                 while self._run.is_set():
                     try:
                         raw = ws.recv()
@@ -146,7 +146,7 @@ class ChatSpeaker:
                     except ValueError:
                         pass
             except Exception:
-                pass                            # ELSA not running yet: just retry quietly
+                pass                            # Alexa not running yet: just retry quietly
             finally:
                 self._close_all()
                 try:

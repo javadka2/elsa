@@ -1,6 +1,6 @@
-"""ELSA voice service. Run:  python -m voice.server   (from the project root)
+"""Alexa voice service. Run:  python -m voice.server   (from the project root)
 
-Flow: wake word -> (start ELSA/ui if needed) -> "Yes?" -> listen -> STT -> ELSA -> speak
+Flow: wake word -> (start Alexa/ui if needed) -> "Yes?" -> listen -> STT -> Alexa -> speak
 
 HTTP API (localhost only):
   POST /speak   {"text": "..."}  or {"chunks": ["...", "..."]}   -> speaks
@@ -93,11 +93,11 @@ def main(with_wake=True):
     if not ecfg.get("launch_command"):
         guess = HERE.parent / "Start ELSA.command"
         ecfg["launch_command"] = str(guess) if guess.exists() else ""
-    # ELSA's bridge owns port 8765; the voice HTTP API must not collide with it.
+    # Alexa's bridge owns port 8765; the voice HTTP API must not collide with it.
     elsa_port = int(ecfg["ws_url"].rsplit(":", 1)[-1].split("/")[0])
     if int(cfg["server"]["port"]) == elsa_port:
         raise SystemExit(
-            f"[voice] server.port {elsa_port} is ELSA's own port. "
+            f"[voice] server.port {elsa_port} is Alexa's own port. "
             "Set server.port to 8766 in voice/config.yaml."
         )
     scfg = cfg.get("stt", {}) or {}
@@ -143,10 +143,10 @@ def main(with_wake=True):
             chat_speaker["obj"].cancel_current()
         tts.stop()
 
-        # 1) make sure ELSA + ui are running (works even if nothing is open)
+        # 1) make sure Alexa + ui are running (works even if nothing is open)
         if not elsa.is_up(ecfg.get("health_url", "")):
             say("One moment, I'm waking up.")
-            print(f"[voice] ELSA is not running: launching {ecfg.get('launch_command') or '(no launch command!)'}", flush=True)
+            print(f"[voice] Alexa is not running: launching {ecfg.get('launch_command') or '(no launch command!)'}", flush=True)
             elsa.launch(ecfg.get("launch_command", ""))
             if not elsa.wait_until_up(ecfg.get("health_url", ""), ecfg.get("startup_timeout", 120)):
                 say("I could not start up.")
@@ -179,12 +179,12 @@ def main(with_wake=True):
         state["last_heard"] = text
         elsa.notify(events_url, "heard", {"text": text})
 
-        # 4) text -> ELSA (same WebSocket the HUD uses) -> speak the answer as it streams
+        # 4) text -> Alexa (same WebSocket the HUD uses) -> speak the answer as it streams
         sock = elsa.ElsaSocket(ecfg["ws_url"])
         try:
             reply = sock.ask(text)
         except Exception as e:
-            print(f"[voice] could not reach ELSA: {e}")
+            print(f"[voice] could not reach Alexa: {e}")
             say("I cannot reach my core.")
             return
         try:
@@ -192,7 +192,7 @@ def main(with_wake=True):
             say(clean_stream(reply.chunks(), int((cfg.get('chat') or {}).get('max_spoken_chars', 500))))
             elsa.notify(events_url, "speaking_end")
             if reply.error:
-                print(f"[voice] ELSA error: {reply.error}")
+                print(f"[voice] Alexa error: {reply.error}")
                 say("Sorry, something went wrong.")
             elif reply.confirm:
                 # Risky actions (delete files, shut down the Mac) are never

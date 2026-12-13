@@ -1,7 +1,7 @@
 """Offline wake word with openWakeWord (light, CPU only).
 
 model: a built-in name (e.g. 'hey_jarvis') OR a path to a custom .onnx/.tflite
-trained for 'Elsa' / 'السا'. See README for how to train a custom one."""
+trained for 'Alexa' / 'الکسا'. See README for how to train a custom one."""
 import os
 import numpy as np
 

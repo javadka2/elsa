@@ -2,7 +2,7 @@
 
 ## Architecture
 
-The root-level web_search/ package remains the isolated HTTP retrieval worker for explicitly configured Brave/SearXNG providers. When WEB_SEARCH_PROVIDER=auto has no external provider configured, the core instead uses the new Safari adapter in ELSA/tools/mac/safari_browser.py. Safari mode talks to the already-running Safari app through AppleScript, uses Safari's configured default search engine, and reads rendered page text plus a bounded source snapshot of the already-loaded page for extraction quality checks. It does not launch Safari, WebDriver, Playwright, Chrome, Docker, or a background browser service. The Safari adapter extracts the main content area using semantic DOM containers (article/main/role=main/articleBody), removes common page chrome, nested site headers, skip links, high-link-density navigation lists and promotional blocks, and preserves headings and paragraph boundaries. When Apple Events JavaScript is unavailable, the bounded HTML-source parser remains available as the primary extraction path. The core retains bounded short-lived evidence and calls the existing Groq provider once for synthesis when possible. It never uses an offline chat model.
+The root-level web_search/ package remains the isolated HTTP retrieval worker for explicitly configured Brave/SearXNG providers. The normal Alexa configuration uses the Safari adapter in ELSA/tools/mac/safari_browser.py. WEB_SEARCH_PROVIDER=safari (and auto) use the already-running Safari app and its configured default search engine; no separate search service is selected automatically. Safari mode talks to the already-running Safari app through AppleScript, uses Safari's configured default search engine, and reads rendered page text plus a bounded source snapshot of the already-loaded page for extraction quality checks. It does not launch Safari, WebDriver, Playwright, Chrome, Docker, or a background browser service. The Safari adapter extracts the main content area using semantic DOM containers (article/main/role=main/articleBody), removes common page chrome, nested site headers, skip links, high-link-density navigation lists and promotional blocks, and preserves headings and paragraph boundaries. When Apple Events JavaScript is unavailable, the bounded HTML-source parser remains available as the primary extraction path. The core retains bounded short-lived evidence and calls the existing Groq provider once for synthesis when possible. It never uses an offline chat model.
 
 `ELSA/tools/web_tools.py` is the adapter; `Router` distinguishes current public information, conceptual chat, local tools and explicit website/browser actions. The HUD uses the existing localhost WebSocket, with actual starting/searching/reading/analyzing/done/error/cancelled events. The upper-left panel is an independent component and style sheet. The original lower chassis, orb, monitor, voice and chat layouts are unchanged. The upper-right area remains reserved for future simulated affect display.
 
@@ -15,28 +15,20 @@ WEB_SEARCH_ENABLED=true
 WEB_SEARCH_PROVIDER=safari
 ```
 
-No API key is needed for Safari mode. To use it explicitly, set WEB_SEARCH_PROVIDER=safari. Keep the rest of the existing .env file unchanged.
+No API key is needed for Safari mode. Keep WEB_SEARCH_PROVIDER=safari. The auto setting also resolves to Safari and will not silently select Brave or SearXNG. Keep the rest of the existing .env file unchanged.
 
-Alternatively, configure a trusted HTTPS SearXNG instance with JSON search enabled:
-
-```dotenv
-WEB_SEARCH_ENABLED=true
-WEB_SEARCH_PROVIDER=searxng
-SEARXNG_URL=https://your-instance.example.org
-```
-
-The URL above is a placeholder, not a real configured provider. In this revision SearXNG must be a public HTTPS endpoint. Public anonymous instances may disable JSON, impose limits or have privacy policies that do not suit the user. No random public instance is chosen automatically. WEB_SEARCH_PROVIDER=auto chooses Brave if its key exists, otherwise SearXNG if its URL exists, otherwise Safari. Direct public links can be read in Safari without either external provider. Restart ELSA after editing .env.
+The legacy HTTP worker remains available only for explicit development overrides; it is not selected by auto. Direct public links are also read in Safari. Restart Alexa after editing .env.
 
 Set `WEB_SEARCH_ENABLED=false` to disable backend retrieval, and optionally `VITE_ELSA_WEB_PANEL=0` in the UI build environment to hide the extra panel. Rebuild the UI after changing a Vite setting. No VPN/Xray settings are changed.
 
 
 ## Safari-first mode
 
-- Safari must already be running and have at least one normal window. ELSA does not launch it when it is closed, specifically to avoid surprising RAM use.
+- Safari must already be running and have at least one normal window. Alexa does not launch it when it is closed, specifically to avoid surprising RAM use.
 - Each search/read retrieval creates exactly one temporary tab in Safari's front window and reuses it sequentially for search and page reads. The adapter restores the original active tab and closes that temporary tab on success or error, provided the user has not independently changed it. Explicit user-requested source/asset opens use a separate persistent tab and leave it open. Neither path creates a new browser process or a new window.
 - Search uses Safari's built-in "search the web" AppleScript command, so the search engine selected in Safari settings is respected. No SearXNG host, search API key, or separate search service is needed.
 - Page reading first asks Safari's rendered DOM for the strongest semantic content container (article, main, role=main, or articleBody), strips navigation, site chrome, hidden elements, common promotional blocks and related-content regions, and keeps headings and paragraph boundaries. It also reads at most 180 KB of the already-loaded page source as a bounded quality cross-check; the dependency-free semantic parser removes skip links, nested site headers, link-dense menu blocks and common sponsor/discount promotions before the best extraction is selected. If Safari has not enabled "Allow JavaScript from Apple Events", the HTML-source path can still extract server-rendered content; highly dynamic pages may expose less content in their source. The initial search/read path does not require the user to enable that setting. Extracted text is capped at 9 KB per page.
-- macOS may ask the user to allow the ELSA launcher (usually Terminal) to control Safari. Grant only the requested Automation permission if you want to use this feature. Apple documents Safari's JavaScript-from-Apple-Events setting separately; it is optional for the first retrieval implementation.
+- macOS may ask the user to allow the Alexa launcher (usually Terminal) to control Safari. Grant only the requested Automation permission if you want to use this feature. Apple documents Safari's JavaScript-from-Apple-Events setting separately; it is optional for the first retrieval implementation.
 - Quick reads up to 4 result snippets; Smart reads up to 5 results and attempts up to 3 pages; Deep reads up to 8 results and attempts up to 5 pages. Page reads are sequential, not parallel, so the same temporary tab is reused throughout one retrieval.
 - Safari's normal profile, cookies, network route, and default search engine are used. This is useful for sites accessible in the user's normal session, but do not use this mode to collect private account, mail, payment, or other personal data. Sensitive URL paths are skipped; page text is bounded and sent to Groq only for the current public-information question.
 - URLs are restricted to public HTTP(S), standard ports, and public DNS answers before navigation. Unlike the isolated HTTP worker, Safari itself resolves and follows browser redirects; the adapter cannot pin Safari's DNS connection. Use public sites only and do not point it at local/internal services.
@@ -74,7 +66,7 @@ cd ../ui
 npm run build
 ```
 
-The first command uses fixtures only. The integrated acceptance script includes the web adapter/router test and Safari adapter fixtures; it continues blocking real sockets/subprocesses in test children. The current branch's integrated offline suite passes 21/21. GitHub Actions also runs the focused worker/web/Safari tests and builds the HUD. CI does not exercise a real Mac or Safari.
+The first command uses fixtures only. The integrated acceptance script includes the web adapter/router test and Safari adapter fixtures; it continues blocking real sockets/subprocesses in test children. The integrated offline suite now includes the Alexa identity regression; voice TTS cleanup checks run separately in CI. GitHub Actions also runs the focused worker/web/Safari tests and builds the HUD. CI does not exercise a real Mac or Safari.
 
 Live cases (run after configuring a provider):
 1. Read https://www.python.org/ — direct retrieval, source citation.

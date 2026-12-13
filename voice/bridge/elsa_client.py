@@ -1,8 +1,8 @@
-"""The ONLY place voice knows about ELSA. Talks to ELSA's own WebSocket bridge
+"""The ONLY place voice knows about Alexa. Talks to Alexa's own WebSocket bridge
 (ws://127.0.0.1:8765/ws) exactly like the HUD does:
 
-  voice -> ELSA  {"type":"chat","id":...,"text":...}
-  ELSA -> voice  {"type":"chunk"|"done"|"error"|"cancelled"|"confirm"|"shutdown", ...}
+  voice -> Alexa  {"type":"chat","id":...,"text":...}
+  Alexa -> voice  {"type":"chunk"|"done"|"error"|"cancelled"|"confirm"|"shutdown", ...}
 """
 import json
 import subprocess
@@ -12,7 +12,7 @@ import urllib.request
 import uuid
 
 
-# ---- starting ELSA -----------------------------------------------------------
+# ---- starting Alexa -----------------------------------------------------------
 def is_up(health_url: str, timeout=1.0) -> bool:
     if not health_url:
         return True
@@ -26,7 +26,7 @@ def is_up(health_url: str, timeout=1.0) -> bool:
 
 
 def launch(command: str):
-    """Start ELSA + HUD. A .command file is opened like a double-click."""
+    """Start Alexa + HUD. A .command file is opened like a double-click."""
     if not command:
         return
     if command.endswith(".command") or command.endswith(".app"):
@@ -44,7 +44,7 @@ def wait_until_up(health_url: str, timeout=150, poll=1.5) -> bool:
     return False
 
 
-# ---- optional events to ELSA/HUD (kept for later; off by default) ------------
+# ---- optional events to Alexa/HUD (kept for later; off by default) ------------
 def notify(url: str, event: str, data: dict | None = None):
     if not url:
         return
@@ -58,12 +58,12 @@ def notify(url: str, event: str, data: dict | None = None):
 
 # ---- chatting ----------------------------------------------------------------
 class Reply:
-    """One ELSA answer. Iterate .chunks() to get text as it streams in."""
+    """One Alexa answer. Iterate .chunks() to get text as it streams in."""
 
     def __init__(self, ws, msg_id: str, timeout: float = 180.0):
         self.ws, self.id, self.deadline = ws, msg_id, time.time() + timeout
-        self.confirm = False      # ELSA wants a yes/no for a risky action
-        self.shutdown = False     # user told ELSA to shut down
+        self.confirm = False      # Alexa wants a yes/no for a risky action
+        self.shutdown = False     # user told Alexa to shut down
         self.error = None
         self.done_text = ""
 
@@ -76,7 +76,7 @@ class Reply:
                 continue
             except ValueError:
                 continue
-        raise TimeoutError("ELSA did not answer in time")
+        raise TimeoutError("Alexa did not answer in time")
 
     def chunks(self):
         got_stream = False
@@ -128,7 +128,7 @@ class ElsaSocket:
 
     def ask(self, text: str, timeout: float = 180.0) -> Reply:
         import websocket
-        # suppress_origin: ELSA's bridge accepts clients that send no Origin
+        # suppress_origin: Alexa's bridge accepts clients that send no Origin
         # header (non-browser) and rejects unknown browser origins.
         self.ws = websocket.create_connection(self.ws_url, timeout=10, suppress_origin=True)
         self.ws.settimeout(5)
