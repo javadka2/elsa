@@ -1,6 +1,6 @@
 #!/bin/bash
-# Start ELSA: double-click this file in Finder (or run:  ./"Start ELSA.command").
-# It checks Groq credentials, optionally starts Ollama for local embeddings, then starts ELSA and the HUD:
+# Start Alexa:  double-click this file in Finder (or run:  ./"Start ELSA.command").
+# It checks Groq credentials, optionally starts Ollama for local embeddings, then starts Alexa and the HUD:
 # close the HUD window, press Ctrl+C here, or say «خاموش شو» / "shut down".
 
 cd "$(dirname "$0")" || exit 1
@@ -149,15 +149,15 @@ cleanup() {
     for _ in $(seq 1 10); do kill -0 "$ENGINE_PID" 2>/dev/null || break; sleep 1; done
     kill -TERM "$ENGINE_PID" 2>/dev/null
   fi
-  say "ELSA stopped. Bye."
+  say "Alexa stopped. Bye."
 }
 trap cleanup EXIT
 trap 'exit 0' INT TERM HUP
 
 if bridge_up; then
-  ok "The ELSA engine is already running; attaching the HUD to it"
+  ok "The Alexa engine is already running; attaching the HUD to it"
 else
-  say "Starting the ELSA engine ..."
+  say "Starting the Alexa engine ..."
   (cd "$ENGINE_DIR" && exec "$PY" main.py --ui) &
   ENGINE_PID=$!
   for _ in $(seq 1 120); do
