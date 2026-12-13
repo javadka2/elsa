@@ -22,15 +22,15 @@ WEB_PATTERN = (
     r"https?://|\b(?:web search|search (?:the )?web|search online|on the internet|"
     r"look up online|website|webpage|web page|online sources?|latest|current news|"
     r"breaking news|today(?:'s)? news|trending|newest releases|newest films|up-to-date|stock price|release date|"
-    r"\b(?:latest|newest|recent|new)\s+(?:(?:pc|video|tv|mobile)\s+)?(?:games?|series|shows?|movies?|films?|episodes?|software|apps?|products?|releases?)\b|"
+    r"\b(?:latest|newest|newst|nesest|recent|new)\s+(?:(?:pc|video|tv|mobile)\s+)?(?:games?|series|shows?|movies?|films?|episodes?|software|apps?|products?|releases?)\b|"
     r"\b(?:go to|visit)\s+[a-z0-9][\w.-]{1,}(?:\s+[\w.-]+){0,2}\s+and\s+(?:search|look up)\b|"
-    r"current price|who is the current|recent news|research online)\b|"
+    r"current price|who is the current|recent news|research online|research\s+(?:on|about|into))\b|"
     r"\b(?:on|in|from|at)\s+(?:the\s+)?(?:site|website)\b|"
     r"\b(?:search|look up)\s+[\w.-]+(?:\s+[\w.-]+){0,2}\s+for\b|"
     r"\b(?:play|watch|find)\b[^\n]{0,80}\b(?:video|clip)\b[^\n]{0,60}\b(?:on|in|from)\s+\S+|"
     r"(?<![\w/])(?:www\.)?[a-z0-9-]+\.(?:com|org|net|edu|gov|io|de|ir|co|dev|ai)(?![\w.])|"
     r"اینترنت|وب.?سرچ|جست.?وجوی وب|آنلاین|سایت|وب.?سایت|آخرین اخبار|جدیدترین|به.?روز.?ترین|"
-    r"آخرین نسخه|قیمت امروز|اخبار امروز|خبرهای امروز"
+    r"آخرین نسخه|قیمت امروز|اخبار امروز|خبرهای امروز|تحقیق"
 )
 FOLLOWUP_PATTERN = (
     r"\b(?:source|sources|article|articles|page|pages|result|results|"
