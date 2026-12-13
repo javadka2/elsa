@@ -1,4 +1,4 @@
-# ELSA voice settings (this folder is separate from ELSA/ and ui/)
+# Alexa voice settings (this folder is separate from ELSA/ and ui/)
 
 server:
   host: 127.0.0.1
@@ -7,7 +7,7 @@ server:
 tts:
   engine_order: [fish, local]     # Fish Audio when online, local fallback otherwise
   fish:
-    voice_id: ca3cbbf1948741f5a5b1eccf6acc28ce   # ELSA's voice model
+    voice_id: ca3cbbf1948741f5a5b1eccf6acc28ce   # Alexa's voice model
     sample_rate: 44100
     latency: balanced
   local:
