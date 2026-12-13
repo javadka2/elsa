@@ -25,6 +25,8 @@ jobs:
         run: python ELSA/test_web_search.py
       - name: Run Safari adapter fixture tests (no Mac/browser/network)
         run: python ELSA/test_safari_browser.py
+      - name: Verify spoken replies omit links and source lists
+        run: python voice/test_clean.py
       - name: Run integrated offline acceptance
         run: python ELSA/run_app_acceptance.py --timeout 120
       - uses: actions/setup-node@v4
