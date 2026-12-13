@@ -14,6 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 TESTS = (
     "test_identity.py",
+    "test_web_search.py",
+    "../voice/test_clean.py",
     "test_bridge.py",
     "test_tools_v33.py",
     "test_engine_v33.py",
@@ -61,7 +63,7 @@ TESTS = (
 
 def main() -> int:
     environment = os.environ.copy()
-    environment["PYTHONPATH"] = str(ROOT)
+    environment["PYTHONPATH"] = os.pathsep.join((str(ROOT), str(ROOT.parent)))
     failures = []
     for test in TESTS:
         print(f"\n===== {test} =====", flush=True)
