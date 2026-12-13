@@ -95,6 +95,12 @@ def collect(query, *, url="", site="", mode="smart", search_fn=search, reader=re
         # Drop only an explicit dispatch prefix, never edit proper names or
         # constraints. Synthesis still sees the complete original request.
         search_query = re.sub(r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*", "", query, flags=re.I)
+        # Convert natural "go to BRAND and search ..." wording into a search
+        # query while preserving the brand as an ordinary keyword.
+        search_query = re.sub(
+            r"^(?:please\s+)?(?:go to|visit)\s+([a-z0-9][\w.-]*)\s+and\s+(?:search|look up)\s+",
+            r"\1 ", search_query, flags=re.I,
+        )
         rows, provider = search_fn(search_query, site, count)
     progress(stage="reading", mode=mode, provider=provider, total=min(len(rows), pages))
     if pages:
