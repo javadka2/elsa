@@ -1,5 +1,5 @@
 """Quick tests, run from the project root:
-  python -m voice.cli say "Hello, I am Elsa."     # test TTS (Fish -> local fallback)
+  python -m voice.cli say "Hello, I am Alexa."     # test TTS (Fish -> local fallback)
   python -m voice.cli say-offline "Hello"          # force the local engine
   python -m voice.cli wake                         # test wake word only
   python -m voice.cli voice VOICE_ID "Text to say"  # hear a Fish voice id before putting it in config.yaml
@@ -21,7 +21,7 @@ def main():
     load_env()
     cfg = yaml.safe_load((HERE / "config.yaml").read_text())
     cmd = sys.argv[1] if len(sys.argv) > 1 else "say"
-    text = " ".join(sys.argv[2:]) or "Hello, I am Elsa. Voice test."
+    text = " ".join(sys.argv[2:]) or "Hello, I am Alexa. Voice test."
 
     if cmd == "voice":
         voice_id = sys.argv[2] if len(sys.argv) > 2 else ""
