@@ -1,7 +1,8 @@
-"""Core adapter for the independent, on-demand web worker.
+"""Core adapter for Safari-backed public web retrieval.
 
-Only the current user request (not chat history or local file results) is
-sent to the worker. Model synthesis shares the existing Groq budget.
+Only the current public question is searched in the user's existing Safari
+session. No chat history or local file results are sent to the browser. Model
+synthesis shares the existing Groq budget.
 """
 from __future__ import annotations
 
@@ -290,7 +291,7 @@ def _failure(code, language):
 
 
 def _safe_source(row):
-    # Worker protocol is local and bounded, but never trust a malformed source.
+    # Safari adapter output is still untrusted; validate every returned source.
     if not isinstance(row, dict):
         return False
     try:
