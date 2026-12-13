@@ -117,6 +117,10 @@ def test_retrieval_modes_direct_and_progress():
     result = service.collect("latest", mode="quick", search_fn=search, reader=reader)
     assert len(result["sources"]) == 4 and len(called) == 1
     called.clear()
+    service.collect("go to par30game and search what are newest games", mode="quick",
+                    search_fn=search, reader=reader)
+    assert called[0] == ("search", "par30game what are newest games", "", 4)
+    called.clear()
     result = service.collect("read this page", url="https://example.com/a", search_fn=search, reader=reader)
     assert result["provider"] == "direct" and called == [("read","https://example.com/a")]
     rejects(lambda: service.collect("test", mode="unbounded"), "invalid_mode")
