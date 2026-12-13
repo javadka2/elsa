@@ -117,6 +117,9 @@ async def test_synthesis_rejects_invented_citations_and_links():
         assert "[1]" in answer and "https://" not in answer
     with patch("llm.runtime.get_llm", return_value=Fake("Fact [1].")):
         assert await web._synthesize("Public question", rows, "en") == "Fact [1]."
+    with patch("llm.runtime.get_llm", return_value=Fake("Fact 【1】.\n\nSources:\n[1] Source — https://example.com")):
+        answer = await web._synthesize("Public question", rows, "en")
+        assert answer == "Fact [1]."
 
 
 async def test_actual_router_dispatch_and_site_scope():
