@@ -21,6 +21,8 @@ def test_explicit_and_local_routing_helpers():
     assert web.direct_web_request("Search the web: latest films on IMDb")["tool"] == "web_search"
     assert web.direct_web_request("go to par30game and search what are newest games")["tool"] == "web_search"
     assert web.direct_web_request("what are newest games in par30game?")["tool"] == "web_search"
+    assert web.direct_web_request("what are newst games in steam?")["tool"] == "web_search"
+    assert web.direct_web_request("research about Avengers Doomsday")["tool"] == "web_search"
     assert web.direct_web_request("Open https://example.com/video") is None
     assert web.direct_web_request("Play a video on https://example.com") is None
     assert not web.web_candidate("What version of macOS is installed on my Mac?")
