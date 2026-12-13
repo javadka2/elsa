@@ -70,8 +70,8 @@ def direct_web_link_action(text, recent_web):
         return None
     value = str(text or "").strip()
     explicit_site = bool(re.search(
-        r"\b(?:on|in|from|to)\s+(?:the\s+)?(?:youtube|imdb|reddit|wikipedia|github|twitch|vimeo|netflix|instagram|facebook|tiktok)\b|"
-        r"\b(?:open|visit|go to)\s+(?:the\s+)?(?:youtube|imdb|reddit|wikipedia|github|twitch|vimeo|netflix|instagram|facebook|tiktok|par30games)\b|"
+        r"\b(?:on|in|from|to)\s+(?:the\s+)?(?:youtube|imdb|reddit|wikipedia|github|twitch|vimeo|netflix|instagram|facebook|tiktok|steam|par30game|par30games)\b|"
+        r"\b(?:open|visit|go to)\s+(?:the\s+)?(?:youtube|imdb|reddit|wikipedia|github|twitch|vimeo|netflix|instagram|facebook|tiktok|steam|par30game|par30games)\b|"
         r"(?:باز\s*کن|برو|وارد\s+شو)\s+(?:(?:تو|توی|به|داخل)\s+)?(?:یوتیوب|ردیت|ویکی‌پدیا|گیت‌هاب)|"
         r"(?:تو|توی|داخل|روی)\s+(?:یوتیوب|ردیت|ویکی‌پدیا)",
         value, re.I,
