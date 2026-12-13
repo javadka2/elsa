@@ -10,7 +10,7 @@ _EMOJI = re.compile(
 )
 _MD = re.compile(r"[*_#>~]+")
 _MD_LINK = re.compile(r"\[([^\]]+)\]\(\s*https?://[^)]+\)", re.I)
-_URL = re.compile(r"https?://[^\s<>()]+", re.I)
+_URL = re.compile(r"(?:https?://|www\.)[^\s<>()]+", re.I)
 _CITATION = re.compile(r"(?<!\w)\[\d+\]")
 _SOURCE_HEADING = re.compile(r"^\s*(?:#{1,6}\s*)?(?:sources?|references?|citations?|منابع|مراجع)(?:\s*:?\s*$|\s*:)", re.I)
 _SOURCE_ROW = re.compile(r"^\s*\[\d+\].*https?://", re.I)
