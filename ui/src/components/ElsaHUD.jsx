@@ -18,7 +18,7 @@ const INITIAL_STATS = {
 };
 
 export default function ElsaHUD({
-  assistantName = 'ELSA',
+  assistantName = 'ALEXA',
   messages,
   onSendMessage,
   onToggleMic,
