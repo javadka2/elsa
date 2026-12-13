@@ -191,7 +191,7 @@ export default function ChatPanel({
             <article className={`chat-message ${isUser ? 'user-message' : 'assistant-message'}`} key={message.id ?? `${message.role}-${index}`}>
               <div className="message-avatar">{isUser ? <UserRound size={16} /> : <Bot size={16} />}</div>
               <div className="message-content-wrap">
-                <div className="message-meta"><strong>{isUser ? 'YOU' : 'ELSA'}</strong><time>{formatTime(message.timestamp)}</time></div>
+                <div className="message-meta"><strong>{isUser ? 'YOU' : 'ALEXA'}</strong><time>{formatTime(message.timestamp)}</time></div>
                 <MessageBody content={message.content} />
                 <FileCards files={message.files} onFileAction={onFileAction} />
                 {!message.streaming && message.content && <MessageCopy content={message.content} />}
@@ -202,7 +202,7 @@ export default function ChatPanel({
         {showTyping && <article className="chat-message assistant-message typing-message"><div className="message-avatar"><Bot size={16} /></div><div className="message-content-wrap"><div className="message-meta"><strong>ELSA</strong><span className="processing-label">PROCESSING</span></div><div className="typing-dots"><i /><i /><i /></div></div></article>}
       </div>
 
-      <div className="session-divider"><span /><b>ELSA SESSION</b><span /></div>
+      <div className="session-divider"><span /><b>ALEXA SESSION</b><span /></div>
       {notice && <div className="chat-notice" role="status">{notice}</div>}
       {permissionNotice && (
         <div className="permission-notice" role="alert">
@@ -231,7 +231,7 @@ export default function ChatPanel({
               send(event);
             }
           }}
-          placeholder="Type a message to ELSA..."
+          placeholder="Type a message to Alexa..."
           lang="fa"
           dir="auto"
           rows={1}
