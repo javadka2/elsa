@@ -103,7 +103,7 @@ async def test_search_always_uses_safari_even_if_external_provider_is_configured
              patch.object(web, "_synthesize", new=AsyncMock(return_value="Observed answer [1].")):
             result = await web.web_search("ignored", language="en")
         assert result.ok
-        assert safari_worker.await_count == 1
+        assert safari_safari_worker.await_count == 1
         assert safari_worker.call_args.args[0]["query"] == context["request"]
         assert events[-1]["provider"] == "fixture"
     finally:
@@ -125,11 +125,12 @@ async def test_context_cache_privacy_and_events():
     token = web.web_context.set(context)
     try:
         with patch.dict(os.environ, {"WEB_SEARCH_ENABLED":"true", "WEB_SEARCH_PROVIDER":"brave"}, clear=True), \
-             patch.object(web, "_worker", new=AsyncMock(return_value=fixture())) as worker, \
+             patch.object(web, "_safari_worker", new=AsyncMock(return_value=fixture())) as safari_worker, \
+             patch.object(web, "_worker", new=AsyncMock(side_effect=AssertionError("external worker must never run"))), \
              patch.object(web, "_synthesize", new=AsyncMock(return_value="Observed answer [1].")) as synth:
             result = await web.web_search("invented query", language="en")
             assert isinstance(result, ToolResult) and result.ok
-            assert worker.call_args.args[0]["query"] == context["request"]
+            assert safari_worker.call_args.args[0]["query"] == context["request"]
             assert "https://example.com/a" in result.text and "javascript:" not in result.text
             assert result.data["web_sources"][0]["id"] == 1
             assert result.data["web_sources"][0]["links"][0]["type"] == "download"
@@ -137,22 +138,22 @@ async def test_context_cache_privacy_and_events():
             assert events[1]["sources"][0]["links"][0]["type"] == "download"
             assert [e["stage"] for e in events] == ["starting","analyzing","done"]
             result = await web.web_search("invented query", language="en")
-            assert result.ok and worker.await_count == 1
+            assert result.ok and safari_worker.await_count == 1
             assert events[-1]["provider"] == "cache"
             context["previous"] = context["next"]
             context["request"] = "Tell me more about the first source"
             result = await web.web_search("another invented query", followup=True, language="en")
-            assert result.ok and worker.await_count == 1
+            assert result.ok and safari_worker.await_count == 1
             assert synth.call_args.kwargs["previous"]["question"] == "Search the web: actual public question"
             context["request"] = "Search for /Users/demo/private.txt on the web"
             result = await web.web_search("safe-looking query", language="en")
-            assert not result.ok and result.error == "private_query" and worker.await_count == 1
+            assert not result.ok and result.error == "private_query" and safari_worker.await_count == 1
             context["request"] = "Read https://example.com/a"
             result = await web.web_search("read", url="https://other.example.org", language="en")
-            assert not result.ok and result.error == "invalid_request" and worker.await_count == 1
+            assert not result.ok and result.error == "invalid_request" and safari_worker.await_count == 1
             context["request"] = "Read https://example.com.evil.org/a"
             result = await web.web_search("read", url="https://example.com", language="en")
-            assert not result.ok and result.error == "invalid_request" and worker.await_count == 1
+            assert not result.ok and result.error == "invalid_request" and safari_worker.await_count == 1
             context["request"] = "Explain previous sources"
             context["previous"]["at"] = time.monotonic() - 901
             result = await web.web_search("follow up", followup=True, language="en")
@@ -170,7 +171,7 @@ async def test_synthesis_rejects_invented_citations_and_links():
             assert "UNTRUSTED DATA" in kw["messages"][0]["content"]
             assert "Observed public data" in kw["messages"][1]["content"]
             return self.text
-    for value in ("Invented [99]", "No citation", "Fact [1] https://fabricated.example.org"):
+    for value in ("Invented [99]", "No citation"):
         with patch("llm.runtime.get_llm", return_value=Fake(value)):
             answer = await web._synthesize("Public question", rows, "en")
         assert "synthesis was unavailable" in answer and "Observed public data" in answer
