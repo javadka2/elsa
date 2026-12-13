@@ -101,6 +101,7 @@ def collect(query, *, url="", site="", mode="smart", search_fn=search, reader=re
             r"^(?:please\s+)?(?:go to|visit)\s+([a-z0-9][\w.-]*)\s+and\s+(?:search|look up)\s+",
             r"\1 ", search_query, flags=re.I,
         )
+        search_query = re.sub(r"\b(?:newst|nesest)\b", "newest", search_query, flags=re.I)
         rows, provider = search_fn(search_query, site, count)
     progress(stage="reading", mode=mode, provider=provider, total=min(len(rows), pages))
     if pages:
