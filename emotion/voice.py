@@ -232,6 +232,10 @@ def derive_voice_expression(snapshot: Any) -> VoiceExpressionProfile:
 
     if mode == "sulking":
         direction = "slightly hurt and reserved, with restrained warmth and a subtle dry edge; never hostile"
+    elif mode == "guarded":
+        direction = "measured, cautious and reserved, with restrained warmth; remain clear and helpful"
+    elif mode == "firm":
+        direction = "firm, controlled and direct, with restrained intensity; do not shout"
     elif mode == "angry" or anger >= 78.0 or irritation >= 82.0:
         direction = "firm, controlled and direct, with restrained intensity; do not shout"
     elif mode == "anxious" or anxiety >= 65.0 or stress >= 70.0 or fear >= 68.0:
@@ -269,7 +273,7 @@ def derive_voice_expression(snapshot: Any) -> VoiceExpressionProfile:
     else:
         direction = "natural, balanced and conversational"
 
-    if mode not in {"sulking", "angry", "anxious"}:
+    if mode not in {"sulking", "guarded", "firm", "angry", "anxious"}:
         if playfulness >= 72.0 and tone in {"upbeat", "warm", "curious"}:
             direction += ", lightly playful"
         elif directness >= 72.0:
@@ -289,9 +293,9 @@ def derive_voice_expression(snapshot: Any) -> VoiceExpressionProfile:
         + loneliness * 0.04 + disappointment * 0.03
     )
     speed = 1.0 + (activation - settling) * 0.00055
-    if mode == "sulking" or tone == "gentle":
+    if mode in {"sulking", "guarded"} or tone in {"gentle", "reserved", "cautious"}:
         speed = min(speed, 0.985)
-    elif mode == "angry":
+    elif mode in {"angry", "firm"}:
         speed = min(speed, 1.015)
     elif mode == "anxious":
         speed = min(speed, 1.0)

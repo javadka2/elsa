@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .engine import EmotionEngine
-from .models import Emotion, EmotionAssessment, EmotionMemoryDraft, EmotionSnapshot, EmotionalMemoryEntry, PersonalityProfile
+from .models import Emotion, EmotionAssessment, EmotionMemoryDraft, EmotionMemoryResolution, EmotionSnapshot, EmotionalMemoryEntry, PersonalityProfile
 from .prompting import APPRAISAL_SYSTEM_PROMPT, build_appraisal_context, build_response_context
 
 
@@ -138,19 +138,35 @@ class LLMEmotionAppraiser:
                         importance=importance,
                         tags=tags,
                         event_type=str(raw_memory.get("event_type", "interaction"))[:80],
+                        behavioral_stance=str(raw_memory.get("behavioral_stance", "open"))[:24],
+                        release_condition=str(raw_memory.get("release_condition", "acknowledgement_or_apology"))[:40],
                     )
             except (TypeError, ValueError):
                 memory = None
 
-        raw_resolutions = payload.get("resolve_memory_ids", ())
-        resolutions = tuple(str(item) for item in raw_resolutions[:20] if str(item).strip()) if isinstance(raw_resolutions, list) else ()
+        raw_resolutions = payload.get("resolutions", ())
+        resolutions: list[EmotionMemoryResolution] = []
+        if isinstance(raw_resolutions, list):
+            for raw in raw_resolutions[:20]:
+                if not isinstance(raw, Mapping):
+                    continue
+                try:
+                    resolutions.append(EmotionMemoryResolution(
+                        memory_id=str(raw.get("memory_id", "")),
+                        repair_type=str(raw.get("repair_type", "")),
+                        evidence=str(raw.get("evidence", ""))[:500],
+                        confidence=float(raw.get("confidence", 0.0)),
+                    ))
+                except (TypeError, ValueError):
+                    continue
         return EmotionAssessment(
             changes=changes,
             confidence=confidence,
             cause=str(payload.get("cause", ""))[:500],
             memory=memory,
-            resolve_memory_ids=resolutions,
             interaction_id=uuid.uuid4().hex if memory is not None else None,
+            resolutions=tuple(resolutions),
+            source_message=message,
         )
 
 

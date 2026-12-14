@@ -181,6 +181,11 @@ class PersonalityProfile:
         }
 
 
+BEHAVIORAL_STANCES = frozenset({"open", "reserved", "guarded", "firm"})
+MEMORY_RELEASE_CONDITIONS = frozenset({"acknowledgement_or_apology", "clarification", "concrete_follow_through", "mutual_closure"})
+MEMORY_REPAIR_TYPES = frozenset({"acknowledgement", "apology", "concrete_follow_through", "clarification", "mutual_closure"})
+
+
 @dataclass(frozen=True)
 class EmotionMemoryDraft:
     """A model-proposed memory; the engine decides whether it is worth keeping."""
@@ -189,6 +194,8 @@ class EmotionMemoryDraft:
     importance: float
     tags: tuple[str, ...] = ()
     event_type: str = "interaction"
+    behavioral_stance: str = "open"
+    release_condition: str = "acknowledgement_or_apology"
 
     def __post_init__(self) -> None:
         importance = float(self.importance)
@@ -198,6 +205,14 @@ class EmotionMemoryDraft:
         object.__setattr__(self, "importance", importance)
         object.__setattr__(self, "tags", tuple(str(tag).strip() for tag in self.tags if str(tag).strip()))
         object.__setattr__(self, "event_type", str(self.event_type).strip() or "interaction")
+        stance = str(self.behavioral_stance).strip().lower() or "open"
+        release = str(self.release_condition).strip().lower() or "acknowledgement_or_apology"
+        if stance not in BEHAVIORAL_STANCES:
+            raise ValueError(f"Unknown behavioral stance: {stance}")
+        if release not in MEMORY_RELEASE_CONDITIONS:
+            raise ValueError(f"Unknown memory release condition: {release}")
+        object.__setattr__(self, "behavioral_stance", stance)
+        object.__setattr__(self, "release_condition", release)
 
 
 @dataclass(frozen=True)
@@ -212,6 +227,8 @@ class EmotionalMemoryEntry:
     event_type: str = "interaction"
     emotion_context: Mapping[Emotion | str, float] = field(default_factory=dict)
     resolved: bool = False
+    behavioral_stance: str = "open"
+    release_condition: str = "acknowledgement_or_apology"
 
     def __post_init__(self) -> None:
         importance = float(self.importance)
@@ -226,6 +243,14 @@ class EmotionalMemoryEntry:
         object.__setattr__(self, "event_type", str(self.event_type))
         object.__setattr__(self, "emotion_context", MappingProxyType(context))
         object.__setattr__(self, "resolved", bool(self.resolved))
+        stance = str(self.behavioral_stance).strip().lower() or "open"
+        release = str(self.release_condition).strip().lower() or "acknowledgement_or_apology"
+        if stance not in BEHAVIORAL_STANCES:
+            raise ValueError(f"Unknown behavioral stance: {stance}")
+        if release not in MEMORY_RELEASE_CONDITIONS:
+            raise ValueError(f"Unknown memory release condition: {release}")
+        object.__setattr__(self, "behavioral_stance", stance)
+        object.__setattr__(self, "release_condition", release)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -237,7 +262,37 @@ class EmotionalMemoryEntry:
             "event_type": self.event_type,
             "emotion_context": {k.value: v for k, v in self.emotion_context.items()},
             "resolved": self.resolved,
+            "behavioral_stance": self.behavioral_stance,
+            "release_condition": self.release_condition,
         }
+
+
+@dataclass(frozen=True)
+class EmotionMemoryResolution:
+    """A model-proposed repair, accepted only when its evidence is in the current message."""
+
+    memory_id: str
+    repair_type: str
+    evidence: str
+    confidence: float = 0.0
+
+    def __post_init__(self) -> None:
+        memory_id = str(self.memory_id).strip()
+        repair_type = str(self.repair_type).strip().lower()
+        evidence = str(self.evidence).strip()
+        confidence = float(self.confidence)
+        if not memory_id:
+            raise ValueError("A memory resolution needs a memory_id")
+        if repair_type not in MEMORY_REPAIR_TYPES:
+            raise ValueError(f"Unknown memory repair type: {repair_type}")
+        if not evidence:
+            raise ValueError("A memory resolution needs quoted evidence")
+        if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
+            raise ValueError("Resolution confidence must be between 0 and 1")
+        object.__setattr__(self, "memory_id", memory_id)
+        object.__setattr__(self, "repair_type", repair_type)
+        object.__setattr__(self, "evidence", evidence)
+        object.__setattr__(self, "confidence", confidence)
 
 
 @dataclass(frozen=True)
@@ -255,6 +310,8 @@ class EmotionAssessment:
     memory: EmotionMemoryDraft | None = None
     resolve_memory_ids: tuple[str, ...] = ()
     interaction_id: str | None = None
+    resolutions: tuple[EmotionMemoryResolution, ...] = ()
+    source_message: str = ""
 
     def __post_init__(self) -> None:
         normalised: dict[Emotion, float] = {}
@@ -270,6 +327,11 @@ class EmotionAssessment:
             raise ValueError("confidence must be between 0 and 1")
         if self.memory is not None and not isinstance(self.memory, EmotionMemoryDraft):
             raise TypeError("memory must be an EmotionMemoryDraft or None")
+        resolutions = tuple(self.resolutions)
+        if any(not isinstance(item, EmotionMemoryResolution) for item in resolutions):
+            raise TypeError("resolutions must contain EmotionMemoryResolution values")
+        object.__setattr__(self, "resolutions", resolutions)
+        object.__setattr__(self, "source_message", str(self.source_message))
         object.__setattr__(self, "changes", MappingProxyType(normalised))
         object.__setattr__(self, "confidence", confidence)
         object.__setattr__(self, "cause", str(self.cause).strip())
@@ -296,6 +358,8 @@ class ResponseProfile:
         "Never withhold important, safety-related or requested assistance.",
         "In serious or vulnerable situations, prioritize care and clarity over persona style.",
     )
+    behavioral_stance: str = "open"
+    behavioral_commitment: str = ""
 
 
 @dataclass(frozen=True)
@@ -310,6 +374,7 @@ class EmotionSnapshot:
     response_profile: ResponseProfile
     last_cause: str = ""
     recent_memories: tuple[EmotionalMemoryEntry, ...] = ()
+    active_behavioral_memory: EmotionalMemoryEntry | None = None
 
     def __post_init__(self) -> None:
         normalised = {_emotion_key(k): clamp(v) for k, v in self.values.items()}
@@ -319,6 +384,10 @@ class EmotionSnapshot:
         object.__setattr__(self, "updated_at", _normalise_time(self.updated_at, "updated_at"))
         object.__setattr__(self, "active_emotions", tuple(self.active_emotions))
         object.__setattr__(self, "recent_memories", tuple(self.recent_memories))
+        if self.active_behavioral_memory is not None and not isinstance(
+            self.active_behavioral_memory, EmotionalMemoryEntry
+        ):
+            raise TypeError("active_behavioral_memory must be an EmotionalMemoryEntry or None")
 
     @property
     def dominant_emotion(self) -> str:
@@ -337,6 +406,10 @@ class EmotionSnapshot:
             "relational_mode": self.relational_mode,
             "last_cause": self.last_cause,
             "recent_memories": [memory.to_dict() for memory in self.recent_memories],
+            "active_behavioral_memory": (
+                self.active_behavioral_memory.to_dict()
+                if self.active_behavioral_memory is not None else None
+            ),
             "response_profile": {
                 "tone": self.response_profile.tone,
                 "warmth": self.response_profile.warmth,
@@ -349,5 +422,7 @@ class EmotionSnapshot:
                 "relational_mode": self.response_profile.relational_mode,
                 "style_markers": list(self.response_profile.style_markers),
                 "guardrails": list(self.response_profile.guardrails),
+                "behavioral_stance": self.response_profile.behavioral_stance,
+                "behavioral_commitment": self.response_profile.behavioral_commitment,
             },
         }

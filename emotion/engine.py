@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import math
+import re
+import unicodedata
 from types import MappingProxyType
 from typing import Mapping, Sequence
 
@@ -13,6 +15,7 @@ from .models import (
     Emotion,
     EmotionAssessment,
     EmotionMemoryDraft,
+    EmotionMemoryResolution,
     EmotionSnapshot,
     EmotionalMemoryEntry,
     PersonalityProfile,
@@ -20,6 +23,21 @@ from .models import (
     ResponseProfile,
     clamp,
 )
+
+
+_REPAIR_TYPES_BY_CONDITION = {
+    "acknowledgement_or_apology": {"acknowledgement", "apology", "concrete_follow_through", "mutual_closure"},
+    "clarification": {"clarification", "mutual_closure"},
+    "concrete_follow_through": {"concrete_follow_through", "mutual_closure"},
+    "mutual_closure": {"mutual_closure"},
+}
+
+
+def _normalise_repair_text(value: str) -> str:
+    text = unicodedata.normalize("NFKC", str(value)).casefold()
+    text = text.replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ")
+    text = "".join(char for char in text if unicodedata.category(char) != "Mn")
+    return re.sub(r"\s+", " ", text).strip()
 
 
 _DEFAULT_HALF_LIFE_HOURS: Mapping[Emotion, float] = MappingProxyType({
@@ -109,7 +127,7 @@ class EmotionConfig:
 class EmotionEngine:
     """Maintain mood, stable personality and a concise emotional relationship history."""
 
-    STATE_VERSION = 2
+    STATE_VERSION = 3
 
     def __init__(
         self,
@@ -181,7 +199,12 @@ class EmotionEngine:
         for emotion, change in assessment.changes.items():
             self._values[emotion] = clamp(self._values[emotion] + change)
 
-        for memory_id in assessment.resolve_memory_ids:
+        resolution_ids = set(assessment.resolve_memory_ids)
+        for resolution in assessment.resolutions:
+            memory = next((item for item in self._memories if item.memory_id == resolution.memory_id), None)
+            if memory is not None and self._valid_memory_resolution(memory, resolution, assessment.source_message):
+                resolution_ids.add(resolution.memory_id)
+        for memory_id in resolution_ids:
             self._memories = [
                 replace(item, resolved=True) if item.memory_id == memory_id else item
                 for item in self._memories
@@ -197,6 +220,20 @@ class EmotionEngine:
         if assessment.cause:
             self._last_cause = assessment.cause
         return self._snapshot_without_advancing()
+
+    @staticmethod
+    def _valid_memory_resolution(
+        memory: EmotionalMemoryEntry,
+        resolution: EmotionMemoryResolution,
+        source_message: str,
+    ) -> bool:
+        if memory.resolved or resolution.confidence < 0.78:
+            return False
+        evidence = _normalise_repair_text(resolution.evidence)
+        message = _normalise_repair_text(source_message)
+        if len(evidence) < 8 or evidence not in message:
+            return False
+        return resolution.repair_type in _REPAIR_TYPES_BY_CONDITION.get(memory.release_condition, set())
 
     def _remember(
         self,
@@ -219,6 +256,8 @@ class EmotionEngine:
                 tags=draft.tags,
                 event_type=draft.event_type,
                 emotion_context=dict(self._values),
+                behavioral_stance=draft.behavioral_stance,
+                release_condition=draft.release_condition,
             )
         )
         self._memories = self._memories[-self.config.memory_limit:]
@@ -247,7 +286,7 @@ class EmotionEngine:
         config: EmotionConfig | None = None,
     ) -> "EmotionEngine":
         version = int(payload.get("version", 0))
-        if version not in (1, cls.STATE_VERSION):
+        if version not in (1, 2, cls.STATE_VERSION):
             raise ValueError(f"Unsupported emotion state version: {version}")
         values = payload.get("values")
         if not isinstance(values, Mapping):
@@ -284,6 +323,8 @@ class EmotionEngine:
                         event_type=str(raw.get("event_type", "interaction")),
                         emotion_context=context if isinstance(context, Mapping) else {},
                         resolved=bool(raw.get("resolved", False)),
+                        behavioral_stance=str(raw.get("behavioral_stance", "open")),
+                        release_condition=str(raw.get("release_condition", "acknowledgement_or_apology")),
                     )
                 )
 
@@ -307,8 +348,9 @@ class EmotionEngine:
             ),
             reverse=True,
         )
-        relational_mode = self._derive_relational_mode()
-        profile = self._derive_response_profile(relational_mode)
+        active_behavioral_memory = self._active_behavioral_memory()
+        relational_mode = self._derive_relational_mode(active_behavioral_memory)
+        profile = self._derive_response_profile(relational_mode, active_behavioral_memory)
         return EmotionSnapshot(
             values=dict(self._values),
             personality=self.personality,
@@ -318,13 +360,27 @@ class EmotionEngine:
             response_profile=profile,
             last_cause=self._last_cause,
             recent_memories=tuple(self._memories[-8:]),
+            active_behavioral_memory=active_behavioral_memory,
         )
 
-    def _derive_relational_mode(self) -> str:
+    def _active_behavioral_memory(self) -> EmotionalMemoryEntry | None:
+        candidates = [item for item in self._memories if not item.resolved and item.behavioral_stance != "open"]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda item: (item.importance, item.occurred_at))
+
+    def _derive_relational_mode(self, active_memory: EmotionalMemoryEntry | None = None) -> str:
         value = self._values
         # A genuinely intense anger state takes precedence over sulking.
         if value[Emotion.ANGER] >= 78.0 or value[Emotion.IRRITATION] >= 82.0:
             return "angry"
+        if active_memory is not None:
+            if active_memory.behavioral_stance == "reserved":
+                return "sulking"
+            if active_memory.behavioral_stance == "guarded":
+                return "guarded"
+            if active_memory.behavioral_stance == "firm":
+                return "firm"
         if (
             value[Emotion.RESENTMENT] >= self.config.sulking_resentment_threshold
             and value[Emotion.HURT] >= self.config.sulking_hurt_threshold
@@ -348,7 +404,11 @@ class EmotionEngine:
             return "affectionate"
         return "open"
 
-    def _derive_response_profile(self, relational_mode: str) -> ResponseProfile:
+    def _derive_response_profile(
+        self,
+        relational_mode: str,
+        active_memory: EmotionalMemoryEntry | None = None,
+    ) -> ResponseProfile:
         v = self._values
         p = self.personality
         trait = p.value
@@ -451,7 +511,7 @@ class EmotionEngine:
             warmth = min(warmth, 42.0)
             playfulness = min(playfulness, 32.0)
             teasing = min(16.0, teasing)
-        elif relational_mode == "angry":
+        elif relational_mode in {"angry", "firm"}:
             tone = "firm"
             teasing = 0.0
         elif relational_mode == "anxious":
@@ -540,6 +600,30 @@ class EmotionEngine:
         if v[Emotion.AFFECTION] >= 72.0 and v[Emotion.TRUST] >= 68.0:
             markers.append("allow a more familiar and affectionate tone without possessiveness")
 
+        behavioral_stance = active_memory.behavioral_stance if active_memory else "open"
+        behavioral_commitment = active_memory.summary[:160] if active_memory else ""
+        if behavioral_stance == "reserved":
+            tone = "firm" if relational_mode == "angry" else "reserved"
+            warmth = min(warmth, 42.0)
+            playfulness = min(playfulness, 24.0)
+            teasing = 0.0
+            openness = min(openness, 40.0)
+            markers.insert(0, "maintain a consistently reserved, less playful manner while this unresolved event remains active; acknowledge it when relevant, but never punish or withhold help")
+        elif behavioral_stance == "guarded":
+            tone = "firm" if relational_mode == "angry" else "cautious"
+            warmth = min(warmth, 48.0)
+            playfulness = min(playfulness, 22.0)
+            teasing = 0.0
+            openness = min(openness, 38.0)
+            markers.insert(0, "remain measured and cautious until the specific trust or boundary concern receives an appropriate repair; keep all assistance helpful")
+        elif behavioral_stance == "firm":
+            tone = "firm"
+            playfulness = min(playfulness, 22.0)
+            teasing = 0.0
+            directness = max(directness, 62.0)
+            openness = min(openness, 45.0)
+            markers.insert(0, "keep a calm, clear and consistent boundary until the unresolved issue is appropriately addressed; do not become hostile or withhold help")
+
         return ResponseProfile(
             tone=tone,
             warmth=round(warmth, 2),
@@ -551,4 +635,6 @@ class EmotionEngine:
             engagement=round(engagement, 2),
             relational_mode=relational_mode,
             style_markers=tuple(markers),
+            behavioral_stance=behavioral_stance,
+            behavioral_commitment=behavioral_commitment,
         )

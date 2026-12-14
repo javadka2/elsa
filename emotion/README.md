@@ -80,6 +80,26 @@ as resolved when a meaningful repair has occurred.
 The engine keeps a bounded number of memories. The host owns the persistence
 location and privacy policy.
 
+## Emotion persistence and behavioral consistency
+
+Important unresolved relationship events can now carry a durable behavioral stance:
+`reserved`, `guarded` or `firm`. This is separate from the 0..100 mood vector.
+Transient emotions continue to decay naturally, but an unresolved behavioral
+commitment remains active across later turns and process restarts. The response
+profile, text prompt and voice direction all continue to reflect that stance.
+
+A commitment is released only by a repair proposal that:
+- targets the exact unresolved memory;
+- names an allowed repair type compatible with that memory's release condition;
+- includes an exact phrase from the current user message as evidence; and
+- meets the minimum confidence threshold.
+
+A generic apology, topic change, neutral message or passage of time cannot clear
+the commitment. Trust concerns may require concrete completed follow-through,
+not a promise. This is a simulated style-continuity mechanism, never a reason to
+punish the user, manipulate them or withhold assistance. State format version 3
+retains compatibility with version 1 and 2 state files.
+
 ## Natural time dynamics
 
 Each emotion has its own exponential half-life. Short-lived states such as
@@ -115,8 +135,9 @@ Emotion appraisal is a low-priority Groq request:
   then at most 300 seconds. Deferred events remain queued.
 - Appraisal context uses compact JSON for the 33 emotion dimensions and 15
   personality traits, up to 4 short memories and the 2 latest conversation turns.
-- The ordinary response prompt receives only the derived style profile, up to
-  2 short unresolved memories and safety guidance—not the full emotion vector.
+- The ordinary response prompt receives only the derived style profile, active
+  behavioral commitment, up to 2 short unresolved memories and safety guidance—not
+  the full emotion vector.
 
 The request budget and interval can be tuned through the EmotionRuntime
 constructor. The original user message remains intact in the main conversation;

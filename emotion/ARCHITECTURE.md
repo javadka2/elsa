@@ -89,15 +89,30 @@ vector of changes, including interactions between related emotions.
 ## Emotional memory lifecycle
 
 A memory is model-proposed, not automatically created for every message.
-EmotionMemoryDraft contains a summary, importance, tags and event type. The engine
-stores it only if it passes memory_min_importance and has a non-empty summary.
-The appraiser can resolve earlier memory IDs when a relationship event has been
-meaningfully repaired.
+EmotionMemoryDraft contains a summary, importance, tags, event type, behavioral
+stance and release condition. The engine stores it only if it passes
+memory_min_importance and has a non-empty summary. The appraiser can propose a
+repair only with a memory ID, a compatible repair type and an exact quote from
+the current user message; the engine validates that evidence and the stored
+release condition before resolving it.
 
 EmotionalMemoryEntry stores a compact event summary, timestamp, importance, tags,
-event type, emotional context and resolution status. The engine bounds the number
+event type, emotional context, resolution status and durable behavioral stance. The engine bounds the number
 of stored entries. Persistence and user identity association remain the host's
 responsibility.
+
+## Persistent behavioral commitments
+
+A meaningful unresolved relationship memory may carry a durable `reserved`,
+`guarded` or `firm` stance and a memory-specific release condition. The stance
+is stored with the memory, survives natural mood decay and process restarts, and
+is injected into every ordinary response context plus voice expression. The
+appraiser cannot clear it with a bare memory ID: a repair must target the memory,
+use an allowed repair type, quote exact evidence from the current user message,
+meet the confidence threshold and satisfy the stored release condition. A
+trust-repair commitment can require completed follow-through rather than a promise.
+This continuity affects expression only; it never changes facts, permissions,
+safety decisions or the level of assistance.
 
 ## Time dynamics
 
@@ -128,9 +143,9 @@ takes precedence over playful style.
 ## State persistence and compatibility
 
 EmotionEngine.export_state() stores values, personality, memories, timestamp and
-last cause. from_state() reads the current version and remains compatible with
-version 1 state created by the initial isolated prototype; missing personality
-and memory fields receive defaults.
+last cause. State version 3 persists each memory's behavioral stance and release
+condition. from_state() remains compatible with version 1 and 2 state files;
+older memories default to an open stance and acknowledgement-or-apology release.
 
 ## Current host integration
 

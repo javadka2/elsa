@@ -42,6 +42,17 @@ class VoiceExpressionTests(unittest.TestCase):
         self.assertIn("never hostile", profile.direction)
         self.assertLessEqual(profile.speed, 0.985)
 
+    def test_guarded_behavior_stays_cautious_in_voice(self):
+        profile = derive_voice_expression(make_snapshot(mode="guarded", tone="cautious", distrust=70, hurt=55))
+        self.assertIn("measured, cautious and reserved", profile.direction)
+        self.assertLessEqual(profile.speed, 0.985)
+
+    def test_firm_behavior_is_clear_without_shouting(self):
+        profile = derive_voice_expression(make_snapshot(mode="firm", tone="firm", anger=20, irritation=10))
+        self.assertIn("firm, controlled and direct", profile.direction)
+        self.assertIn("do not shout", profile.direction)
+        self.assertLessEqual(profile.speed, 1.015)
+
     def test_joy_and_excitement_make_delivery_livelier(self):
         profile = derive_voice_expression(make_snapshot(
             mode="open", tone="upbeat", joy=92, excitement=96,
