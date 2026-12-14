@@ -841,6 +841,7 @@ def _apply_semantic_verification(answer, evidence, sources, language, payload):
             }
             for row in sources if isinstance(row.get("id"), int)
         ],
+        "source_independence": source_independence_profiles(sources),
     }
     return result, audit
 

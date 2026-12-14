@@ -76,7 +76,7 @@ def _source_text_variants(row: dict) -> list[str]:
     variants = []
     for field in ("text", "snippet"):
         value = re.sub(r"\s+", " ", str(row.get(field) or "")).strip()
-        if len(value) >= 120:
+        if len(value) >= 80:
             variants.append(value[:12000])
     return list(dict.fromkeys(variants))
 
