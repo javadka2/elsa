@@ -370,6 +370,36 @@ def test_source_titles_do_not_leak_search_engine_page_titles():
     }) == "BBC Sport Football"
 
 
+async def test_web_adapter_deduplicates_syndicated_content_after_page_reads():
+    shared = (
+        "The football federation confirmed that the national cup final will be played in Berlin "
+        "after stadium officials approved the revised schedule. Organizers said ticket holders "
+        "can use their existing passes and that the broadcast plan will be announced next week."
+    )
+    result_payload = {
+        "type":"result",
+        "provider":"fixture",
+        "sources":[
+            {"id":1,"url":"https://alpha.example/football-final","title":"Cup final schedule",
+             "snippet":shared,"text":shared,"read":True},
+            {"id":2,"url":"https://beta.example/football-final","title":"Cup final schedule republished",
+             "snippet":"Republished: " + shared,"text":"Republished: " + shared,"read":True},
+        ],
+    }
+    context = {"request":"Search the web: latest football news","cache":{},"emit":lambda event: None}
+    token = web.web_context.set(context)
+    try:
+        with patch.dict(os.environ, {"WEB_SEARCH_ENABLED":"true","WEB_SEARCH_PROVIDER":"brave"}, clear=True), \
+             patch.object(web, "_worker", new=AsyncMock(return_value=result_payload)), \
+             patch.object(web, "_synthesize", new=AsyncMock(return_value="The federation confirmed the schedule.")):
+            result = await web.web_search("ignored", language="en")
+        assert result.ok
+        assert len(result.data["web_sources"]) == 1
+        assert result.data["web_sources"][0]["url"] == "https://alpha.example/football-final"
+    finally:
+        web.web_context.reset(token)
+
+
 def test_fallback_uses_relevant_unique_evidence_not_search_page_chrome():
     repeated_fact = (
         "The football federation confirmed that the national cup final will be played in Berlin "
@@ -992,6 +1022,7 @@ def main():
     asyncio.run(test_auto_provider_uses_safari_without_external_configuration())
     asyncio.run(test_context_cache_privacy_and_events())
     test_source_titles_do_not_leak_search_engine_page_titles()
+    asyncio.run(test_web_adapter_deduplicates_syndicated_content_after_page_reads())
     test_fallback_uses_relevant_unique_evidence_not_search_page_chrome()
     asyncio.run(test_semantic_synthesis_removes_repeated_supported_claims())
     asyncio.run(test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources())
