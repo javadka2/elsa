@@ -12,7 +12,8 @@ history and response-style guidance. A narrow, dependency-injected adapter conne
 - Emotion models, appraisal, runtime, persistence, tests and documentation live under **emotion/**.
 - A minimal host seam in **ELSA/conversation/engine.py** calls the runtime and adds its response context.
 - **ELSA/bridge.py** publishes snapshots to the existing HUD event channel.
-- **web_search/**, **voice/**, launchers and primary settings remain untouched.
+- **web_search/**, launchers and primary settings remain untouched.
+- **voice/** has narrow per-turn expression adapter changes; voice identity and provider configuration remain unchanged.
 - The Emotion HUD is a separate UI component; it displays initial state and receives live snapshots.
 
 ## Two connected layers
@@ -86,6 +87,31 @@ surprise, curiosity, irritation and stress generally fade faster. Relationship
 signals such as affection, trust, hurt, resentment and admiration fade much more
 slowly. Half-lives and baselines are configurable; these affect time dynamics,
 not the model's chosen per-message change.
+
+## Groq request budget
+
+Tone changes derived from the current emotional state are computed locally; they
+do not trigger a separate appraisal request by themselves. A local, conservative
+signal gate skips Groq appraisal for neutral and ordinary utility messages. It
+only decides whether an appraisal is worth requesting; the model still determines
+the actual emotional changes.
+
+Default request controls:
+
+- At most **3 appraisals in a rolling 60-second window**.
+- At least **8 seconds** between appraisal requests.
+- Meaningful events deferred by the budget are coalesced (up to 4 messages) into
+  the next eligible appraisal.
+- A Groq 429 response triggers exponential backoff: 30, 60, 120, 240 and then
+  at most 300 seconds. Deferred events remain queued.
+- Appraisal context uses compact JSON for the 33 emotion dimensions and 15
+  personality traits, up to 4 short memories and the 2 latest conversation turns.
+- The ordinary response prompt receives only the derived style profile, up to
+  2 short unresolved memories and safety guidance—not the full emotion vector.
+
+The budget and interval can be tuned through the EmotionRuntime constructor.
+The original user message remains intact in the main conversation; only the
+separate emotional analysis payload is bounded.
 
 ## Public API
 
