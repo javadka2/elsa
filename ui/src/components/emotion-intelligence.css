@@ -1,11 +1,12 @@
 /* Top-right companion panel: deliberately mirrors WebIntelligence geometry and chassis. */
 .emotion-intelligence{
-  position:absolute;z-index:2;right:2.8%;top:9.1%;width:min(39.5%,640px);
-  bottom:calc(8.6% + max(47%,380px) + 19px);min-height:0;
+  position:absolute;z-index:2;right:2.8%;top:9.1%;width:min(40.2%,650px);
+  bottom:calc(8.6% + max(47%,380px) + 17px);min-height:0;
   display:flex;flex-direction:column;gap:8px;padding:12px;
   color:var(--tx);border:1.5px solid var(--blue-hi);border-radius:20px 10px 20px 10px;
-  background:linear-gradient(150deg,rgba(18,47,94,.88),rgba(4,15,37,.84) 64%,rgba(14,32,70,.9));
-  box-shadow:0 0 6px var(--cy),0 0 18px rgba(42,123,255,.55),inset 0 0 18px rgba(42,123,255,.24);
+  background:linear-gradient(160deg,rgba(70,140,255,.20),rgba(6,20,56,.26) 45%,rgba(3,10,30,.34));
+  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(160%);backdrop-filter:blur(var(--glass-blur)) saturate(160%);
+  box-shadow:0 0 6px #8cc0ff,0 0 18px var(--glow),0 0 48px rgba(42,123,255,.35),inset 0 0 8px rgba(120,190,255,.55),inset 0 0 30px rgba(42,123,255,.4);
   box-sizing:border-box;font-family:var(--mono);pointer-events:auto;
 }
 .emotion-intelligence--collapsed{bottom:auto}
