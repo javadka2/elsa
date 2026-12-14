@@ -111,6 +111,9 @@ class LiveVoiceExpression:
         )
         with self._condition:
             if profile == self._profile:
+                if self._pending:
+                    self._pending = False
+                    self._condition.notify_all()
                 return False
             self._profile = profile
             self._revision += 1
