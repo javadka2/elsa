@@ -126,7 +126,7 @@ class ChatSpeaker:
                 s = self._sessions[mid] = _Stream(profile, message_id=mid)
                 self._new_job(s)
             elif isinstance(d.get("voice_expression"), dict):
-                s.voice_expression.update(d["voice_expression"])
+                s.voice_expression.update(d["voice_expression"], clear_pending=False)
             s.put(d.get("text", ""))
         elif kind == "done":
             profile = d.get("voice_expression") or self._expressions.pop(mid, None) or self._default_expression
@@ -139,7 +139,7 @@ class ChatSpeaker:
                     self._new_job(s)
             else:
                 if isinstance(profile, dict):
-                    s.voice_expression.update(profile)
+                    s.voice_expression.update(profile, clear_pending=False)
                 s.close()
             self._expressions.pop(mid, None)
         else:                                   # error / cancelled
