@@ -109,7 +109,7 @@ _PRIVATE_SUBJECT = re.compile(
     re.I,
 )
 _PERSONAL_QUERY = re.compile(
-    r"\b(?:my|me|mine|your|you|yours|our|ours|his|her|hers|their|theirs|"
+    r"\b(?:my|mine|your|yours|our|ours|his|her|hers|their|theirs|"
     r"myself|yourself)\b|"
     r"دوستم|رفیقم|برادرم|خواهرم|پدرم|مادرم|همسرم|مدیرم|دکترم|"
     r"معلمم|همکارم|خودم|خودت|خودتون",

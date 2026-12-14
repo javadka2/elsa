@@ -25,6 +25,8 @@ def test_persian_person_question_and_honorific_are_understood():
 def test_about_and_definition_questions_are_general_not_site_specific():
     about = understand_web_query("Tell me about quantum computing")
     assert about.should_search and about.intent == "about"
+    polite = understand_web_query("Can you tell me about quantum computing?")
+    assert polite.should_search and polite.intent == "about"
     assert about.search_query == "quantum computing overview background facts"
     definition = understand_web_query("What is photosynthesis?")
     assert definition.should_search and definition.intent == "definition"
