@@ -54,7 +54,7 @@ export default function WebIntelligence({ state, connection, isProcessing, onSen
         <form className="web-intelligence-input" onSubmit={submit}>
           <Search size={16} aria-hidden="true"/>
           <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={970}
-            placeholder="Search any public website..." aria-label="Web search query" disabled={!online || isProcessing || !onSend} dir="auto"/>
+            placeholder="Search any public website..." aria-label="Web search query" disabled={!online || isProcessing || !onSend} lang="fa" dir="auto"/>
           <button type="submit" className="web-intelligence-icon" aria-label="Submit web search"
             disabled={!online || isProcessing || !onSend || !query.trim()}><Send size={17}/></button>
         </form>
