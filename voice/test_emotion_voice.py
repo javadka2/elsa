@@ -162,7 +162,7 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         self.assertEqual(engine.text, "Hello, world.")
         self.assertEqual(engine.expression, profile)
 
-    def test_fish_audio_selects_s3_pro_and_persian_language_for_persian_text(self):
+    def test_fish_audio_selects_free_s3_pro_and_persian_language_for_persian_text(self):
         fake_sdk = types.ModuleType("fishaudio")
         fake_sdk.FishAudio = FakeFishAudio
         fake_player_module = types.ModuleType("voice.audio.player")
@@ -176,7 +176,7 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
                     {
                         "voice_id": "shared-voice-id",
                         "model": "s2.1-pro",
-                        "model_fa": "s3-pro",
+                        "model_fa": "s3-pro-free",
                         "language_fa": "fa",
                     },
                     {"output_device": None},
@@ -185,8 +185,9 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
 
         client = FakeFishAudio.instances[-1]
         self.assertEqual(client.tts.kwargs["reference_id"], "shared-voice-id")
-        self.assertEqual(client.tts.kwargs["model"], "s3-pro")
+        self.assertEqual(client.tts.kwargs["model"], "s3-pro-free")
         self.assertEqual(client.tts.kwargs["language"], "fa")
+        self.assertNotIn("latency", client.tts.kwargs)
         self.assertIn("سلام", client.tts.text[0])
 
     def test_fish_audio_keeps_existing_english_model_and_auto_language(self):
@@ -203,7 +204,7 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
                     {
                         "voice_id": "shared-voice-id",
                         "model": "s2.1-pro",
-                        "model_fa": "s3-pro",
+                        "model_fa": "s3-pro-free",
                         "language_fa": "fa",
                     },
                     {"output_device": None},
