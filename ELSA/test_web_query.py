@@ -68,6 +68,7 @@ def test_current_topics_and_explicit_arbitrary_site_restrictions():
 def test_query_planner_does_not_route_personal_or_weather_questions():
     for value in (
         "Who is my manager?",
+        "Who is my current manager?",
         "Who is your creator?",
         "Tell me about my doctor",
         "What is this error?",

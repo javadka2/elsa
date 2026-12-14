@@ -108,6 +108,13 @@ _PRIVATE_SUBJECT = re.compile(
     r"معلمم|همکارم|خودم|خودت|خودتون|من|تو|شما",
     re.I,
 )
+_PERSONAL_QUERY = re.compile(
+    r"\b(?:my|me|mine|your|you|yours|our|ours|his|her|hers|their|theirs|"
+    r"myself|yourself)\b|"
+    r"دوستم|رفیقم|برادرم|خواهرم|پدرم|مادرم|همسرم|مدیرم|دکترم|"
+    r"معلمم|همکارم|خودم|خودت|خودتون",
+    re.I,
+)
 _GENERIC_PERSON_SUBJECT = re.compile(
     r"^(?:the\s+)?(?:best|top|greatest|most popular|current|latest)\b",
     re.I,
@@ -236,6 +243,7 @@ def _clean_search_query(value: str) -> str:
     )
     value = re.sub(r"^(?:لطفا\s*)?(?:درباره|راجع به|راجب|در مورد|پیرامون)\s+", "", value, flags=re.I)
     value = re.sub(r"(?i)^(?:what is|what are|what was|what were|which is|which are)\s+", "", value)
+    value = re.sub(r"(?i)^(?:the|a|an)\s+", "", value)
     value = re.sub(r"[:;!?؟،,]+", " ", value)
     value = re.sub(r"\s+", " ", value).strip(" .")
     return value[:700]
@@ -284,13 +292,19 @@ def understand_web_query(text: str) -> WebQueryPlan:
         re.search(r"\b(?:news|research|study|report|industry|market)\b|خبر|تحقیق|گزارش", raw, re.I)
     )
     private = bool(subject and _private_subject(subject))
+    personal_query = bool(_PERSONAL_QUERY.search(raw))
     should_search = bool(
         explicit
-        or ranking
-        or (current and not weather_only)
-        or (subject_kind and not private and not weather_only)
-        or (site and not weather_only)
-        or (comparison and not weather_only)
+        or (
+            not personal_query
+            and (
+                ranking
+                or (current and not weather_only)
+                or (subject_kind and not private and not weather_only)
+                or (site and not weather_only)
+                or (comparison and not weather_only)
+            )
+        )
     )
 
     if subject_kind:
