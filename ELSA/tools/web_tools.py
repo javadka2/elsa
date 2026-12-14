@@ -232,7 +232,12 @@ def explicit_web_candidate(text):
 
 
 def web_followup_candidate(text, previous):
-    return bool(previous and re.search(FOLLOWUP_PATTERN, text, re.I) and not re.search(LOCAL_PATTERN, text, re.I))
+    return bool(
+        previous
+        and not re.search(HYBRID_COMPARE_NEGATION_PATTERN, str(text or ""), re.I)
+        and re.search(FOLLOWUP_PATTERN, text, re.I)
+        and not re.search(LOCAL_PATTERN, text, re.I)
+    )
 
 
 def explicit_urls(text):
