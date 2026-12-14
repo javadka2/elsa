@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/emotion-engine
+      - main
     paths:
       - "emotion/**"
       - "ELSA/conversation/engine.py"
