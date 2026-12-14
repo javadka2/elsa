@@ -772,6 +772,7 @@ async def test_hybrid_comparison_requires_separate_one_time_consent():
     prepared = {
         "documents": [{
             "id": 1, "name": "private-plan.txt", "path": "/tmp/private-plan.txt",
+            "size": 128, "mtime_ns": 456789, "inode": 12345,
             "excerpt": "Project Atlas is scheduled to launch in 2027.",
         }],
         "sources": [{
