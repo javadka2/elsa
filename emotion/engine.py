@@ -28,7 +28,7 @@ from .models import (
 _REPAIR_TYPES_BY_CONDITION = {
     "acknowledgement_or_apology": {"acknowledgement", "apology", "concrete_follow_through", "mutual_closure"},
     "clarification": {"clarification", "mutual_closure"},
-    "concrete_follow_through": {"concrete_follow_through", "mutual_closure"},
+    "concrete_follow_through": {"concrete_follow_through"},
     "mutual_closure": {"mutual_closure"},
 }
 
@@ -146,7 +146,8 @@ class EmotionEngine:
             for raw_key, value in initial_values.items():
                 key = raw_key if isinstance(raw_key, Emotion) else Emotion(str(raw_key))
                 self._values[key] = clamp(float(value))
-        self._memories = list(memories)[-self.config.memory_limit:]
+        self._memories = list(memories)
+        self._trim_memories()
         self._updated_at = self._normalise_time(updated_at or self._utc_now())
         self._last_cause = str(last_cause).strip()
 
@@ -163,6 +164,25 @@ class EmotionEngine:
     @property
     def memories(self) -> tuple[EmotionalMemoryEntry, ...]:
         return tuple(self._memories)
+
+    def _trim_memories(self) -> None:
+        """Keep unresolved behavioral commitments ahead of ordinary history."""
+        limit = self.config.memory_limit
+        protected = [
+            item for item in self._memories
+            if not item.resolved and item.behavioral_stance != "open"
+        ]
+        if len(protected) > limit:
+            protected = sorted(
+                protected,
+                key=lambda item: (item.importance, item.occurred_at),
+                reverse=True,
+            )[:limit]
+        protected_ids = {item.memory_id for item in protected}
+        ordinary = [item for item in self._memories if item.memory_id not in protected_ids]
+        remaining = max(0, limit - len(protected))
+        retained = protected + (ordinary[-remaining:] if remaining else [])
+        self._memories = sorted(retained, key=lambda item: item.occurred_at)
 
     def advance(self, *, now: datetime | None = None) -> EmotionSnapshot:
         """Let transient moods fade naturally while persistent bonds fade slowly."""
@@ -260,7 +280,7 @@ class EmotionEngine:
                 release_condition=draft.release_condition,
             )
         )
-        self._memories = self._memories[-self.config.memory_limit:]
+        self._trim_memories()
 
     def snapshot(self, *, now: datetime | None = None) -> EmotionSnapshot:
         self.advance(now=now)

@@ -5,6 +5,7 @@ import unittest
 from emotion import (
     Emotion,
     EmotionAssessment,
+    EmotionConfig,
     EmotionEngine,
     EmotionMemoryDraft,
     EmotionMemoryResolution,
@@ -188,6 +189,39 @@ class BehavioralConsistencyTests(unittest.TestCase):
         self.assertIn("A meaningful unresolved dismissal", context)
         self.assertIn('"stance":"reserved"', context)
         self.assertIn('"release":"acknowledgement_or_apology"', context)
+
+    def test_memory_limit_does_not_evict_an_unresolved_behavioral_commitment(self):
+        engine = EmotionEngine(
+            config=EmotionConfig(memory_limit=3),
+            initial_values={Emotion.HURT: 70.0, Emotion.RESENTMENT: 65.0},
+            updated_at=BASE,
+        )
+        engine.observe(
+            EmotionAssessment(
+                memory=EmotionMemoryDraft(
+                    summary="A durable unresolved boundary concern.",
+                    importance=0.95,
+                    behavioral_stance="guarded",
+                    release_condition="concrete_follow_through",
+                ),
+                interaction_id="protected-boundary",
+            ),
+            now=BASE,
+        )
+        for index in range(6):
+            engine.observe(
+                EmotionAssessment(
+                    memory=EmotionMemoryDraft(
+                        summary=f"Routine memory {index}.",
+                        importance=0.65,
+                    ),
+                ),
+                now=BASE + timedelta(minutes=index + 1),
+            )
+        snapshot = engine.snapshot(now=BASE + timedelta(minutes=10))
+        self.assertEqual(len(engine.memories), 3)
+        self.assertEqual(snapshot.active_behavioral_memory.memory_id, "protected-boundary")
+        self.assertEqual(snapshot.response_profile.behavioral_stance, "guarded")
 
     def test_state_v2_remains_loadable_with_default_open_behavior(self):
         engine = self.make_engine()
