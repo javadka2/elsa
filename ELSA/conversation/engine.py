@@ -169,6 +169,12 @@ class ConversationEngine:
                 user_text,
                 conversation_context=recent,
             )
+        except asyncio.CancelledError:
+            pending_event = {"type": "emotion_pending", "pending": False}
+            if turn_id:
+                pending_event["id"] = turn_id
+            self._emit(pending_event)
+            raise
         except Exception as error:
             print(f"[emotion] background appraisal deferred ({type(error).__name__}); keeping pending state", flush=True)
             pending_event = {"type": "emotion_pending", "pending": False}
