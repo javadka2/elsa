@@ -355,6 +355,72 @@ async def test_context_cache_privacy_and_events():
         web.web_context.reset(token)
 
 
+def test_fallback_uses_relevant_unique_evidence_not_search_page_chrome():
+    repeated_fact = (
+        "The football federation confirmed that the national cup final will be played in Berlin "
+        "after stadium officials approved the revised schedule."
+    )
+    sources = [
+        {
+            "id":1,"title":"latest football news - Google Search","read":True,
+            "text":"Web results Football - latest news today, results and video highlights. "
+                  "Missing: announc Feedback Refresh Sign in Home Hot Topics",
+            "url":"https://search.example/results",
+        },
+        {
+            "id":2,"title":"National cup final schedule","read":True,
+            "text":repeated_fact + " " + repeated_fact,
+            "url":"https://alpha.example/football",
+        },
+        {
+            "id":3,"title":"National cup final update","read":False,
+            "snippet":repeated_fact,
+            "url":"https://beta.example/football",
+        },
+    ]
+    answer = web._fallback(
+        sources,
+        "en",
+        query="Search the web: what are latest news about football",
+    )
+    assert "Google Search" not in answer
+    assert "Web results" not in answer
+    assert "Feedback" not in answer
+    assert answer.count("football federation confirmed") == 1
+    assert repeated_fact in answer
+
+
+async def test_semantic_synthesis_removes_repeated_supported_claims():
+    excerpt = (
+        "The football federation confirmed a new coach for the national team after the board meeting."
+    )
+    answer = (
+        "The football federation confirmed a new coach for the national team. "
+        "A new coach was confirmed for the national team by the football federation."
+    )
+    source = {
+        "id":1,
+        "title":"Football federation confirms coaching appointment",
+        "url":"https://sports.example/news",
+        "read":False,
+        "snippet":excerpt,
+    }
+    evidence = [{"id":1,"title":source["title"],"excerpt":excerpt}]
+    payload = {
+        "claims":[
+            {"index":0,"verdict":"supported","evidence":[{"source_id":1,"quote":excerpt}]},
+            {"index":1,"verdict":"supported","evidence":[{"source_id":1,"quote":excerpt}]},
+        ],
+        "conflicts":[],
+    }
+    cleaned, audit = web._apply_semantic_verification(
+        answer, evidence, [source], "en", payload, query="football latest news"
+    )
+    assert cleaned == "The football federation confirmed a new coach for the national team."
+    assert audit["supported_sentences"] == 1
+    assert audit["duplicate_sentences_omitted"] == 1
+
+
 async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources():
     rows = [{"id":1,"title":"Source A","read":False,
              "snippet":"Observed public data. Avengers Doomsday is an upcoming film and is expected to bring several Marvel characters together. This is a supported factual statement based on the observed public data.",
@@ -387,6 +453,7 @@ async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sourc
     assert "search_result_snippet_only" in fake.prompts[0]
     assert "Observed public data" in fake.prompts[0]
     assert "Return only JSON" in fake.prompts[0]
+    assert "Do not repeat the same event or fact" in fake.prompts[0]
 
     cleaned_response = response(
         "This is a supported factual statement [99] https://fabricated.example.org",
@@ -909,6 +976,8 @@ def main():
     test_provider_selection_prefers_configured_api_then_safari()
     asyncio.run(test_auto_provider_uses_safari_without_external_configuration())
     asyncio.run(test_context_cache_privacy_and_events())
+    test_fallback_uses_relevant_unique_evidence_not_search_page_chrome()
+    asyncio.run(test_semantic_synthesis_removes_repeated_supported_claims())
     asyncio.run(test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources())
     asyncio.run(test_synthesis_semantically_verifies_claims_with_verbatim_quotes())
     asyncio.run(test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claims())
