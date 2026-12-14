@@ -65,6 +65,91 @@ def domain_key(value: str) -> str:
     return suffix2
 
 
+_SYNDICATION_SIMILARITY_THRESHOLD = 0.90
+_SYNDICATION_SHINGLE_WIDTH = 5
+_SYNDICATION_MIN_SHINGLES = 8
+
+
+def _source_text_variants(row: dict) -> list[str]:
+    if not isinstance(row, dict):
+        return []
+    variants = []
+    for field in ("text", "snippet"):
+        value = re.sub(r"\s+", " ", str(row.get(field) or "")).strip()
+        if len(value) >= 120:
+            variants.append(value[:12000])
+    return list(dict.fromkeys(variants))
+
+
+def _word_shingles(value: str) -> set[tuple[str, ...]]:
+    tokens = re.findall(r"[a-z0-9\u0600-\u06ff]{2,}", str(value or "").casefold())
+    width = _SYNDICATION_SHINGLE_WIDTH
+    if len(tokens) < width + _SYNDICATION_MIN_SHINGLES - 1:
+        return set()
+    return {tuple(tokens[index:index + width]) for index in range(len(tokens) - width + 1)}
+
+
+def source_content_similarity(left: dict, right: dict) -> float:
+    """Measure near-verbatim text overlap; this is a syndication signal, not authorship proof."""
+    left_variants = [_word_shingles(value) for value in _source_text_variants(left)]
+    right_variants = [_word_shingles(value) for value in _source_text_variants(right)]
+    left_variants = [value for value in left_variants if len(value) >= _SYNDICATION_MIN_SHINGLES]
+    right_variants = [value for value in right_variants if len(value) >= _SYNDICATION_MIN_SHINGLES]
+    best = 0.0
+    for left_set in left_variants:
+        for right_set in right_variants:
+            smaller, larger = (left_set, right_set) if len(left_set) <= len(right_set) else (right_set, left_set)
+            overlap = len(smaller & larger) / len(smaller)
+            best = max(best, overlap)
+    return round(best, 3)
+
+
+def source_relationship(left: dict, right: dict) -> dict:
+    """Describe publisher/content overlap without claiming that unflagged sources are independent."""
+    left_domain = domain_key(left.get("url", ""))
+    right_domain = domain_key(right.get("url", ""))
+    if left_domain and right_domain and left_domain == right_domain:
+        return {"status": "same_publisher", "similarity": 0.0}
+    if not left_domain or not right_domain:
+        return {"status": "unknown_domain", "similarity": 0.0}
+    similarity = source_content_similarity(left, right)
+    status = "likely_syndicated" if similarity >= _SYNDICATION_SIMILARITY_THRESHOLD else "not_flagged"
+    return {"status": status, "similarity": similarity}
+
+
+def source_independence_profiles(sources: list[dict]) -> list[dict]:
+    """Report same-publisher and near-duplicate relationships; never certify independence."""
+    rows = [row for row in sources if isinstance(row, dict) and type(row.get("id")) is int]
+    profiles = {
+        row["id"]: {
+            "source_id": row["id"],
+            "status": "no_near_duplicate_detected",
+            "related_source_ids": [],
+            "max_content_similarity": 0.0,
+        }
+        for row in rows
+    }
+    for index, left in enumerate(rows):
+        for right in rows[index + 1:]:
+            relationship = source_relationship(left, right)
+            if relationship["status"] not in {"same_publisher", "likely_syndicated"}:
+                continue
+            for source_id, other_id in ((left["id"], right["id"]), (right["id"], left["id"])):
+                profile = profiles[source_id]
+                profile["related_source_ids"].append(other_id)
+                profile["max_content_similarity"] = max(
+                    profile["max_content_similarity"], relationship["similarity"]
+                )
+                if relationship["status"] == "likely_syndicated":
+                    profile["status"] = "likely_syndicated"
+                elif profile["status"] == "no_near_duplicate_detected":
+                    profile["status"] = "same_publisher"
+    return [
+        {**profile, "related_source_ids": sorted(set(profile["related_source_ids"]))}
+        for _, profile in sorted(profiles.items())
+    ]
+
+
 _AUTHORITY_DOMAIN_GROUPS = (
     ("government_domain", (".gov", ".gov.uk", ".gov.au", ".govt.nz", ".gc.ca", ".gouv.fr")),
     ("academic_domain", (".edu", ".edu.au", ".ac.uk", ".ac.nz", ".ac.jp", ".edu.cn", ".edu.in")),
@@ -192,6 +277,11 @@ def rank_and_diversify(rows: list[dict], query: str, *, limit: int = 8, site_res
         for item in ranked:
             domain = domain_key(item[1].get("url", ""))
             if not domain or counts.get(domain, 0) >= per_domain_cap:
+                continue
+            if any(
+                source_relationship(item[1], chosen[1])["status"] == "likely_syndicated"
+                for chosen in selected
+            ):
                 continue
             selected.append(item)
             counts[domain] = counts.get(domain, 0) + 1

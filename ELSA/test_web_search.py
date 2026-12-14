@@ -12,7 +12,10 @@ from unittest.mock import AsyncMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from web_search.test_service import main as worker_tests
 from tools import web_tools as web
-from search.web_sources import authority_profile, rank_and_diversify
+from search.web_sources import (
+    authority_profile, rank_and_diversify, source_content_similarity,
+    source_independence_profiles, source_relationship,
+)
 from tools.result import ToolResult
 
 
@@ -121,6 +124,31 @@ async def test_auto_provider_uses_safari_without_external_configuration():
         web.web_context.reset(token)
 
 
+def test_source_independence_profiles_and_content_similarity():
+    article = (
+        "The space agency confirmed that the new telescope will begin science operations after calibration. "
+        "Engineers will test its infrared instruments, align the primary mirrors, and publish the first public images "
+        "once the commissioning phase is complete. International research teams will use the observatory for a "
+        "multi-year schedule of observations covering distant galaxies, star formation, and planetary atmospheres."
+    )
+    syndicated = "Republished report: " + article
+    unrelated = (
+        "The city transport authority approved a new railway extension after a public consultation. "
+        "Construction teams will replace several bridges, upgrade station platforms, and introduce a revised "
+        "timetable. The project budget includes accessibility improvements and new passenger information systems."
+    )
+    left = {"id":1,"url":"https://alpha.example.com/story","snippet":article}
+    copy = {"id":2,"url":"https://beta.example.org/story","snippet":syndicated}
+    other = {"id":3,"url":"https://gamma.example.net/story","snippet":unrelated}
+    assert source_content_similarity(left, copy) >= 0.90
+    assert source_content_similarity(left, other) < 0.90
+    assert source_relationship(left, copy)["status"] == "likely_syndicated"
+    profiles = {row["source_id"]:row for row in source_independence_profiles([left, copy, other])}
+    assert profiles[1]["status"] == "likely_syndicated"
+    assert profiles[1]["related_source_ids"] == [2]
+    assert profiles[3]["status"] == "no_near_duplicate_detected"
+
+
 def test_source_authority_profiles_are_explicit_heuristic_signals():
     assert authority_profile({"url":"https://www.gov.uk/guidance"})["tier"] == "government_domain"
     assert authority_profile({"url":"https://university.edu/research"})["tier"] == "academic_domain"
@@ -219,13 +247,13 @@ async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sourc
 
 
 async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
-    rows = [{
-        "id":1,
-        "title":"Avengers Doomsday information",
-        "read":False,
-        "snippet":"Avengers Doomsday is an upcoming Marvel film. The film is scheduled for release in 2026.",
-        "url":"https://example.com/avengers",
-    }]
+    shared_excerpt = "Avengers Doomsday is an upcoming Marvel film. The film is scheduled for release in 2026."
+    rows = [
+        {"id":1,"title":"Avengers Doomsday information","read":False,
+         "snippet":shared_excerpt,"url":"https://example.com/avengers"},
+        {"id":2,"title":"Avengers Doomsday information republished","read":False,
+         "snippet":shared_excerpt,"url":"https://mirror.example.org/avengers"},
+    ]
     draft = (
         "Avengers Doomsday is an upcoming Marvel film. "
         "It is scheduled for release in 2026. "
@@ -234,7 +262,8 @@ async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
     verification = {
         "claims": [
             {"index":0,"verdict":"supported","evidence":[
-                {"source_id":1,"quote":"Avengers Doomsday is an upcoming Marvel film."}
+                {"source_id":1,"quote":"Avengers Doomsday is an upcoming Marvel film."},
+                {"source_id":2,"quote":"Avengers Doomsday is an upcoming Marvel film."}
             ]},
             {"index":1,"verdict":"supported","evidence":[
                 {"source_id":1,"quote":"The film is scheduled for release in 2026."}
@@ -265,6 +294,10 @@ async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
     assert audit["supported_sentences"] == 2
     assert audit["omitted_sentences"] == 1
     assert audit["support"][0]["source_ids"] == [1]
+    assert audit["source_independence"][0]["status"] == "likely_syndicated"
+    assert audit["source_independence"][1]["status"] == "likely_syndicated"
+    assert "publisher_domain" in fake.prompts[1]
+    assert "likely_syndicated" in fake.prompts[1]
     assert len(fake.prompts) == 2
     assert "complete factual claim" in fake.prompts[1]
     assert "verbatim quote" in fake.prompts[1]
@@ -320,6 +353,7 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
     assert audit["verification_status"] == "completed"
     assert audit["omitted_sentences"] == 1
     assert any(item["status"] == "model_detected_conflict_with_verbatim_quotes"
+               and item["source_relationship"] == "not_flagged"
                for item in audit["possible_conflicts"])
     assert audit["source_authority"][0]["tier"] == "unclassified"
     assert "material factual disagreements" in fake.prompts[1]
@@ -513,9 +547,10 @@ def main():
     asyncio.run(test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claims())
     asyncio.run(test_synthesis_audit_omits_unsupported_details_and_flags_conflicts())
     test_source_authority_profiles_are_explicit_heuristic_signals()
+    test_source_independence_profiles_and_content_similarity()
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
-    print("Web adapter and router regression checks passed (11/11)")
+    print("Web adapter and router regression checks passed (12/12)")
 
 
 if __name__ == "__main__":
