@@ -11,3 +11,11 @@ data/search_index.db-shm
 .env
 _old_copies/
 .tools/xray/
+
+# Local model benchmark reports (generated; do not commit)
+eval/*-smoke.json
+eval/model-comparison-results.json
+
+# Local search benchmark reports and private relevance labels
+eval/deep-search-*.json
+bench_cases.local.json

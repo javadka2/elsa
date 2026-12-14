@@ -1,8 +1,8 @@
-"""The ONLY place voice knows about ELSA. Talks to ELSA's own WebSocket bridge
+"""The ONLY place voice knows about Alexa. Talks to Alexa's own WebSocket bridge
 (ws://127.0.0.1:8765/ws) exactly like the HUD does:
 
-  voice -> ELSA  {"type":"chat","id":...,"text":...}
-  ELSA -> voice  {"type":"chunk"|"done"|"error"|"cancelled"|"confirm"|"shutdown", ...}
+  voice -> Alexa  {"type":"chat","id":...,"text":...}
+  Alexa -> voice  {"type":"chunk"|"done"|"error"|"cancelled"|"confirm"|"shutdown", ...}
 """
 import json
 import subprocess
@@ -11,8 +11,10 @@ import urllib.error
 import urllib.request
 import uuid
 
+from emotion.voice import LiveVoiceExpression
 
-# ---- starting ELSA -----------------------------------------------------------
+
+# ---- starting Alexa -----------------------------------------------------------
 def is_up(health_url: str, timeout=1.0) -> bool:
     if not health_url:
         return True
@@ -26,7 +28,7 @@ def is_up(health_url: str, timeout=1.0) -> bool:
 
 
 def launch(command: str):
-    """Start ELSA + HUD. A .command file is opened like a double-click."""
+    """Start Alexa + HUD. A .command file is opened like a double-click."""
     if not command:
         return
     if command.endswith(".command") or command.endswith(".app"):
@@ -44,7 +46,7 @@ def wait_until_up(health_url: str, timeout=150, poll=1.5) -> bool:
     return False
 
 
-# ---- optional events to ELSA/HUD (kept for later; off by default) ------------
+# ---- optional events to Alexa/HUD (kept for later; off by default) ------------
 def notify(url: str, event: str, data: dict | None = None):
     if not url:
         return
@@ -58,14 +60,15 @@ def notify(url: str, event: str, data: dict | None = None):
 
 # ---- chatting ----------------------------------------------------------------
 class Reply:
-    """One ELSA answer. Iterate .chunks() to get text as it streams in."""
+    """One Alexa answer. Iterate .chunks() to get text as it streams in."""
 
     def __init__(self, ws, msg_id: str, timeout: float = 180.0):
         self.ws, self.id, self.deadline = ws, msg_id, time.time() + timeout
-        self.confirm = False      # ELSA wants a yes/no for a risky action
-        self.shutdown = False     # user told ELSA to shut down
+        self.confirm = False      # Alexa wants a yes/no for a risky action
+        self.shutdown = False     # user told Alexa to shut down
         self.error = None
         self.done_text = ""
+        self.voice_expression = LiveVoiceExpression()
 
     def _recv(self):
         import websocket
@@ -76,7 +79,7 @@ class Reply:
                 continue
             except ValueError:
                 continue
-        raise TimeoutError("ELSA did not answer in time")
+        raise TimeoutError("Alexa did not answer in time")
 
     def chunks(self):
         got_stream = False
@@ -84,10 +87,26 @@ class Reply:
             while True:
                 d = self._recv()
                 kind = d.get("type")
-                if kind == "chunk" and d.get("id") == self.id:
+                if kind == "hello":
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression.update(profile)
+                elif kind == "emotion_pending" and d.get("id") == self.id:
+                    self.voice_expression.set_pending(bool(d.get("pending")))
+                elif kind == "emotion" and d.get("id") == self.id:
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression.update(profile)
+                elif kind == "chunk" and d.get("id") == self.id:
                     got_stream = True
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression.update(profile, clear_pending=False)
                     yield d.get("text", "")
                 elif kind == "done" and d.get("id") == self.id:
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression.update(profile, clear_pending=False)
                     self.done_text = d.get("text", "")
                     if not got_stream and self.done_text:
                         yield self.done_text      # tool/answer paths send no chunks
@@ -115,6 +134,12 @@ class Reply:
                 d = json.loads(self.ws.recv())
                 if d.get("type") == "confirm" and d.get("id") == self.id:
                     self.confirm = True
+                elif d.get("type") == "emotion_pending" and d.get("id") == self.id:
+                    self.voice_expression.set_pending(bool(d.get("pending")))
+                elif d.get("type") == "emotion" and d.get("id") == self.id:
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression.update(profile)
                 elif d.get("type") == "shutdown":
                     self.shutdown = True
         except Exception:
@@ -128,7 +153,7 @@ class ElsaSocket:
 
     def ask(self, text: str, timeout: float = 180.0) -> Reply:
         import websocket
-        # suppress_origin: ELSA's bridge accepts clients that send no Origin
+        # suppress_origin: Alexa's bridge accepts clients that send no Origin
         # header (non-browser) and rejects unknown browser origins.
         self.ws = websocket.create_connection(self.ws_url, timeout=10, suppress_origin=True)
         self.ws.settimeout(5)

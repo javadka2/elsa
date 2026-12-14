@@ -51,7 +51,7 @@ def _scan_without_rg(
                     continue
                 text = path.read_text(encoding="utf-8", errors="ignore")
             elif path.suffix.lower() in DOCUMENT_EXTENSIONS:
-                text = extract_text(path, max_chars=160_000)
+                text = extract_text(path, max_chars=160_000, ocr=False)  # OCR belongs in the cached hybrid index
             else:
                 continue
         except Exception:

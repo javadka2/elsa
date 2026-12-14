@@ -1,24 +1,28 @@
-# ELSA voice settings (this folder is separate from ELSA/ and ui/)
+# Alexa voice settings (this folder is separate from ELSA/ and ui/)
 
 server:
   host: 127.0.0.1
-  port: 8766            # NOT 8765: that is ELSA's own bridge port
+  port: 8766            # NOT 8765: that is Alexa's own bridge port
 
 tts:
   engine_order: [fish, local]     # Fish Audio when online, local fallback otherwise
   fish:
-    voice_id: ca3cbbf1948741f5a5b1eccf6acc28ce   # ELSA's voice model
+    voice_id: ca3cbbf1948741f5a5b1eccf6acc28ce   # Alexa's voice model
+    model: s2.1-pro               # Keep the existing S2.1 voice path; supports inline emotion direction tags
+    model_fa: s3-pro-free        # Free S3 Pro tier for Persian; same voice_id as English
+    language_fa: fa               # Explicit Persian normalization for Fish S3 Pro
     sample_rate: 44100
     latency: balanced
   local:
     engine: say                   # macOS built-in, offline, English only
     say_voice_en: Samantha
     say_voice_fa: ""
+    say_rate: 175                 # Base macOS say rate; Emotion applies only a subtle multiplier
   online_check_host: api.fish.audio
 
 wake:
   engine: openwakeword
-  model: alexa                    # sounds like "Elsa"; a custom model can replace it later
+  model: alexa                    # Alexa is the assistant wake word
   threshold: 0.5                 # lower = easier to wake (try 0.35-0.45), higher = fewer false wakes
   mute_while_speaking: true
 

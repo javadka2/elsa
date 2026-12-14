@@ -98,7 +98,7 @@ def resolve_roots(names: list[str]) -> list[Path]:
             path = Path(raw).expanduser()
             if not path.is_absolute():
                 home_candidate = Path.home() / path
-                if home_candidate.exists():
+                if home_candidate.exists() or "/" in raw:
                     path = home_candidate
                 else:
                     path = find_folder(raw) or home_candidate
@@ -194,10 +194,36 @@ def _name_filter(text: str) -> str:
     return value
 
 
+# Relative references need conversation state, not the broad default root.
+# Normalize half-spaces so «همین‌جا» and «همین جا» are equivalent.
+_RELATIVE_SCOPE = re.compile(
+    r"(?<!\w)(?:this|that|current|same)\s+(?:folder|directory|location)(?!\w)"
+    r"|\b(?:here|in it|inside it|in there|inside there|in this one|in that one)\b"
+    r"|(?:همین|همون|همان|این|اون|آن)\s*(?:پوشه|فولدر|مسیر|جا)"
+    r"|اینجا|اونجا|آنجا|داخلش|درونش|توش"
+)
+
+
+def needs_file_scope(text: str) -> bool:
+    """Identify a relative read-only file request that needs session context.
+
+    This is a scope gate, not a filename/utterance-to-action mapping. The
+    semantic router still decides the exact tool, filter, path and recursion.
+    """
+    t = routing_text(text).casefold()
+    if not _RELATIVE_SCOPE.search(t) or WRITE_VERBS.search(t):
+        return False
+    file_reference = taxonomy.types_in_text(t) or re.search(
+        r"فایل|پوشه|فولدر|\b(?:files?|folders?|directories|directory)\b", t)
+    action = COUNT.search(t) or RANDOM.search(t) or LIST.search(t) or OPEN.search(t) or re.search(
+        r"چند|فهرست|نشان|[?؟]", t)
+    return bool(file_reference and action)
+
+
 def parse_file_question(text: str, now: datetime | None = None) -> Parsed | None:
     """Return a Parsed query when `text` is a read-only question about files, else None."""
     t = routing_text(text).casefold()
-    if WRITE_VERBS.search(t):
+    if WRITE_VERBS.search(t) or needs_file_scope(text):
         return None
     now = now or datetime.now().astimezone()
     types = taxonomy.types_in_text(t)
@@ -214,7 +240,8 @@ def parse_file_question(text: str, now: datetime | None = None) -> Parsed | None
     name = _name_filter(text)
     if rand and not (types or has_noun):
         return None                                   # «یه عدد رندوم بگو» is not about files
-    constraints = bool(types or name or after or sizes["min"] or sizes["max"] or sort or rand or (count and has_noun))
+    wants_all = bool(re.search(r"\b(?:all|every)\b|(?:همه|تمام)\s*(?:ی|\u200cی)?", t)) and bool(LIST.search(t)) and not count and not rand
+    constraints = bool(types or name or after or sizes["min"] or sizes["max"] or sort or rand or (count and has_noun) or wants_all)
     asking = (count or rand or bool(sort) or bool(LIST.search(t)) or bool(after) or bool(sizes["min"] or sizes["max"])
               or "؟" in text or "?" in text)
     if not (constraints and asking and (types or has_noun)):
@@ -247,7 +274,7 @@ def parse_file_question(text: str, now: datetime | None = None) -> Parsed | None
     plural = bool(re.search(r"\bها\b|\bهای\b|\bهام\b|photos|videos|files|images|pdfs|songs|documents|screenshots|projects", t))
     explicit = _numbers(t)
     singular_newest = bool(sort and sort[0] == "modified" and not count and not plural)
-    limit = explicit or (1 if (singular_newest or (sort and OPEN.search(t) and not plural)) else 10)
+    limit = explicit or (200 if wants_all else (1 if (singular_newest or (sort and OPEN.search(t) and not plural)) else 10))
     random_count = (explicit or 1) if rand else 0
     query = FileQuery(
         roots=roots, types=[ft for ft in types if ft.key != "ebook"] if len(types) > 1 else types, name_contains=name,
@@ -279,4 +306,7 @@ def query_from_arguments(arguments: dict, now: datetime | None = None) -> FileQu
         sort=sort, descending=bool(arguments.get("descending", True)),
         limit=max(1, min(int(arguments.get("limit") or 10), 200)),
         count_only=bool(arguments.get("count_only", False)), random_count=max(0, min(int(arguments.get("random_count") or 0), 50)),
+        offset=int(arguments.get("offset") or 0), kind=str(arguments.get("kind") or "file"),
+        recursive=bool(arguments.get("recursive", True)), include_hidden=bool(arguments.get("include_hidden", False)),
+        include_excluded=bool(arguments.get("include_excluded", False)),
     )

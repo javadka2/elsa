@@ -1,4 +1,4 @@
-"""Identity-only regression checks for the EDITH -> ELSA rename."""
+"""Identity regression checks for the ELSA -> Alexa rename; old sleep aliases remain supported."""
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -8,10 +8,16 @@ from lifecycle import is_sleep_command
 from database.identity_migration import preserve_legacy_database
 
 
-assert "تو ELSA هستی" in ELSA_PERSONALITY_PROMPT
-assert "نام فارسی تو «السا» است" in ELSA_PERSONALITY_PROMPT
+assert "تو ALEXA هستی" in ELSA_PERSONALITY_PROMPT
+assert "نام فارسی تو «الکسا» است" in ELSA_PERSONALITY_PROMPT
+prompt_source = (Path(__file__).parent / "conversation" / "prompts.py").read_text(encoding="utf-8")
+assert "__ALEXA_CODE_BLOCK_N__" in prompt_source
+engine_source = (Path(__file__).parent / "conversation" / "engine.py").read_text(encoding="utf-8")
+assert "__ALEXA_CODE_BLOCK_{index}__" in engine_source
+assert is_sleep_command("الکسا خاموش شو")
 assert is_sleep_command("السا خاموش شو")
 assert is_sleep_command("السا برو بخواب")
+assert is_sleep_command("Alexa shut down")
 assert is_sleep_command("ELSA shut down")
 assert is_sleep_command("ELSA go to sleep")
 
@@ -31,4 +37,9 @@ with tempfile.TemporaryDirectory() as temp:
         original = connection.execute("SELECT value FROM sample").fetchone()[0]
     assert copied_from == old_db and copied == original == "preserve-me"
 
-print("ELSA identity tests passed ✅")
+def main():
+    print("Alexa identity tests passed ✅")
+
+
+if __name__ == "__main__":
+    main()

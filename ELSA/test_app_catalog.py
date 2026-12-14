@@ -137,7 +137,9 @@ def test_accessibility_probe_distinguishes_real_working_from_flag_only():
 
 
 def test_probe_is_harmless_off_macos():
-    assert probe.probe_accessibility()["status"] == "unavailable" and probe.effective_accessibility() is None
+    from unittest.mock import patch
+    with patch.object(probe.sys, "platform", "linux"), patch.object(probe, "apple_script", side_effect=AssertionError("unexpected OS call")):
+        assert probe.probe_accessibility()["status"] == "unavailable" and probe.effective_accessibility() is None
 
 
 if __name__ == "__main__":

@@ -117,7 +117,7 @@ SPECS: list[ToolSpec] = [
         'list_directory', 'files', 'read',
         'محتوای یک پوشه',
         'List a folder',
-        '{"path":"مسیر کامل پوشه، اگر معلوم است","root":"computer|home|desktop|documents|downloads","limit":100,"kind":"all|file|folder|image","types":"pdf|image|..."}',
+        '{"path":"مسیر کامل پوشه، اگر معلوم است","root":"computer|home|desktop|documents|downloads","limit":100,"offset":0,"kind":"all|file|folder|image","types":"pdf|image|...","include_hidden":false}',
     ),
     ToolSpec(
         'path_exists', 'files', 'read',
@@ -129,7 +129,7 @@ SPECS: list[ToolSpec] = [
         'count_directory_items', 'files', 'read',
         'شمارش فایل، عکس یا پوشه در یک پوشه',
         'Count files, images or folders in one directory',
-        '{"path":"مسیر دقیق پوشه","kind":"image|file|folder|all"}',
+        '{"path":"مسیر دقیق پوشه","kind":"image|file|folder|all|breakdown","types":"","include_hidden":false}',
     ),
     ToolSpec(
         'ask_computer', 'files', 'read',
@@ -141,7 +141,7 @@ SPECS: list[ToolSpec] = [
         'query_files', 'files', 'read',
         'پرس\u200cوجوی ساختاریافته\u200cی فایل\u200cها',
         'Structured file query',
-        '{"types":"عکس|ویدیو|pdf|کد|... یا خالی","location":"computer|home|desktop|documents|downloads|pictures|movies|music|icloud|هر مسیر","name_contains":"","modified_after":"ISO یا today|yesterday|this_week|last_7_days|this_month|this_year","modified_before":"","min_size":"مثلاً 10MB","max_size":"","sort":"name|size|modified|created|random","descending":true,"limit":10,"count_only":false,"random_count":0}',
+        '{"types":"عکس|ویدیو|pdf|کد|... یا خالی","location":"computer|home|desktop|documents|downloads|pictures|movies|music|icloud|هر مسیر","name_contains":"","modified_after":"ISO یا today|yesterday|this_week|last_7_days|this_month|this_year","modified_before":"","min_size":"مثلاً 10MB","max_size":"","sort":"name|size|modified|created|random","descending":true,"limit":10,"offset":0,"count_only":false,"random_count":0,"kind":"file|folder|all","recursive":true,"include_hidden":false,"include_excluded":false}',
     ),
     ToolSpec(
         'pick_random', 'files', 'read',
@@ -178,7 +178,7 @@ SPECS: list[ToolSpec] = [
         'app_action', 'mac', 'system',
         'مدیریت برنامه\u200cهای باز',
         'Manage running apps',
-        '{"action":"open|activate|hide|quit|list|status","app_name":"نام برنامه در صورت نیاز"}',
+        '{"action":"open|activate|hide|quit|list|status|foreground","app_name":"برای status نام برنامه؛ برای foreground خالی"}',
     ),
     ToolSpec(
         'audio_control', 'mac', 'system',
@@ -208,7 +208,7 @@ SPECS: list[ToolSpec] = [
         'media_control', 'mac', 'system',
         'کنترل موسیقی/مدیا',
         'Media control',
-        '{"action":"play_pause|play|pause|next|previous|status","target":"auto|music|spotify"}',
+        '{"action":"play_pause|play|pause|next|previous|status","target":"auto یا نام/شناسه واقعی برنامه"}',
     ),
     ToolSpec(
         'system_info', 'mac', 'read',
@@ -227,7 +227,7 @@ SPECS: list[ToolSpec] = [
         'system_profile', 'knowledge', 'read',
         'مشخصات این مک (مدل، چیپ، رم، macOS)',
         "This Mac's specs (model, chip, RAM, macOS)",
-        '{"section":"all|hardware|software|storage|battery|displays"}',
+        '{"section":"all|hardware|software|os_version|storage|battery|displays"}',
     ),
     ToolSpec(
         'list_installed_apps', 'knowledge', 'read',
@@ -359,6 +359,28 @@ SPECS: list[ToolSpec] = [
     ),
 ]
 
+# Public retrieval only; the worker never receives file/tool content.
+SPECS.append(ToolSpec(
+    "web_search", "web", "read",
+    "جست‌وجوی وب و خواندن صفحات عمومی با منابع واقعی",
+    "Search and read public web pages with sources (existing Safari session by default; optional Brave/SearXNG)",
+    '{"query":"current user public question","site":"optional public domain without scheme","url":"exact public URL explicitly in user request or empty","mode":"quick|smart|deep","followup":false}',
+))
+
+SPECS.append(ToolSpec(
+    "hybrid_search", "web", "read",
+    "جست‌وجوی هم‌زمان و کنترل‌شده در فایل‌های محلی و وب با منشأ جدا",
+    "Search local files and public web as separate evidence lanes. Content comparison is a separate action that requires the global file-upload setting and one-time explicit user approval; paths and filenames are never sent to Groq.",
+    '{"query":"explicit dual-scope request or comparison follow-up","action":"search|compare","confirm":false,"location":"computer|home|desktop|documents|downloads|path","types":"","limit":8,"mode":"quick|smart|deep"}',
+))
+
+SPECS.append(ToolSpec(
+    "web_link_action", "web", "read",
+    "فهرست، باز کردن یا پخش لینک استخراج‌شده از صفحهٔ اخیر",
+    "List, open or play a link extracted from the latest verified public page",
+    '{"action":"list|open|play|download","kind":"any|source|download|video|image|document","ordinal":0,"confirm":false}',
+))
+
 SPEC_BY_NAME = {spec.name: spec for spec in SPECS}
 
 CATEGORY_HEADINGS = {
@@ -369,15 +391,19 @@ CATEGORY_HEADINGS = {
     "mac_apps": "برنامه‌های مک و هوا:",
     "apps": "کنترل داخل برنامه‌ها:",
     "time": "زمان و خودکارسازی:",
+    "web": "Web & Hybrid Intelligence (public search, local/web research and verified links):",
 }
 
 # Which request words make a category relevant (matched against the normalised text).
+from tools.web_tools import WEB_PATTERN, HYBRID_PUBLIC_PATTERN
+
 CATEGORY_TRIGGERS = {
+    "web": WEB_PATTERN + "|" + HYBRID_PUBLIC_PATTERN,
     "files": r"فایل|پوشه|فولدر|file|folder|pdf|عکس|تصویر|ویدیو|فیلم|آهنگ|پروژه|دسکتاپ|دانلود|داکیومنت|desktop|downloads|documents|پیدا|بگرد|جست|سرچ|search|find|کجا|where|بزرگ|جدید|قدیم|اخیر|ایندکس|index|رندوم|تصادفی|random|چند تا|چند|how many|count|اولی|دومی|سومی|آخری|همون|اون|first|second|last|photo|image|video|code|کد",
     "mac": r"باز کن|بازش|open|کپی|copy|move|rename|trash|پاک|حذف|منتقل|فشرده|zip|برنامه|\bapp\b|صدا|volume|mute|روشنایی|brightness|کلیپ|clipboard|اسکرین|screenshot|آهنگ|موزیک|music|spotify|باتری|battery|\bرم\b|\bram\b|cpu|disk|دیسک|شبکه|network|wifi|قفل|lock|sleep|shutdown|restart|خاموش|ریستارت",
     "knowledge": r"سیستم|مک|کامپیوتر|لپ ?تاپ|mac|specs|مشخصات|اطلاعات|نصب|install|صفحه|مانیتور|اسکرین|screen|عکس|تصویر|image|photo|توی فایل|از روی|بر اساس|خلاصه|summar|قبلا|earlier|previously|کار(?:ی|ها)|می ?تونی|بلدی|can you|what can|capabilit|دسترسی|اجازه|permission|access|پوشه|پروژه|folder|project",
     "mac_apps": r"تقویم|جلسه|ملاقات|رویداد|calendar|meeting|appointment|یادداشت|\bnote|reminders?|ریمایندر|شورت ?کات|shortcut|هوا|weather|دما|forecast|باران|برف|گوشی|آیفون",
-    "apps": r"پخش|متوقف|بعدی|قبلی|\bplay\b|\bpause\b|\bnext\b|\bprevious\b|\bskip\b|بفرست|ارسال|\bsend\b|تایپ|کلیک|\bclick\b|\bmenu\b|منو|چی پخش|what.?s playing|الان چی|توی برنامه|داخل برنامه|in the app|facetime|telegram|تلگرام|spotify|iina|finder|فایندر|safari|chrome|\bpages\b|\bnumbers\b|keynote",
+    "apps": r"نصب|\binstall\b|homebrew|\bbrew\b|app store|terminal|ترمینال|پخش|متوقف|بعدی|قبلی|\bplay\b|\bpause\b|\bnext\b|\bprevious\b|\bskip\b|بفرست|ارسال|\bsend\b|تایپ|کلیک|\bclick\b|\bmenu\b|منو|چی پخش|what.?s playing|الان چی|توی برنامه|داخل برنامه|in the app|facetime|telegram|تلگرام|spotify|iina|finder|فایندر|safari|chrome|\bpages\b|\bnumbers\b|keynote",
     "time": r"تایمر|timer|هر روز|هر هفته|هر صبح|هر شب|every|تکرار|recurring|مرتب|organize|tidy|گزارش|brief|یادآور|یادم بنداز|remind|دقیقه|ساعت",
 }
 

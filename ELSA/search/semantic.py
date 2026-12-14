@@ -18,6 +18,7 @@ from search.common import (
     path_in_dependency_dir, resolve_root,
 )
 from search.documents import extract_text
+from search.pdf_ocr import enabled as pdf_ocr_enabled
 from search.fileindex import OPAQUE_SUFFIXES as OPAQUE_SUFFIXES_TUPLE, _skip_dir
 from search.textnorm import fts_match_query, normalize
 
@@ -26,6 +27,7 @@ DB_PATH = BASE_DIR / "data" / "search_index.db"
 # Bump when what gets embedded changes (prefixes, file-name headers, chunking).
 # Files indexed under an older schema are re-embedded on the next index run.
 SCHEMA_VERSION = 2
+PDF_OCR_SCHEMA_VERSION = 3  # only PDFs need migration when OCR is enabled
 LEGACY_MODEL = "nomic-embed-text"      # what rows without a model column were built with
 LEXICAL_MODEL = "lexical"              # rows indexed for keyword search only (no embeddings)
 SCAN_CAP = 80_000                      # directory entries inspected per scan (cheap; no reading)
@@ -529,16 +531,18 @@ async def _build_index_impl(
                 stat = path.stat()
             except OSError as exc:
                 errors.append(f"{path.name}: stat failed: {exc}")
+                file_errors += 1
                 continue
 
             resolved = str(path.resolve())
+            schema_version = PDF_OCR_SCHEMA_VERSION if path.suffix.lower() == ".pdf" and pdf_ocr_enabled() else SCHEMA_VERSION
             row = conn.execute(
                 "SELECT mtime_ns, size, model, schema_version FROM semantic_files WHERE path = ?",
                 (resolved,),
             ).fetchone()
             if not force and row and int(row[0]) == stat.st_mtime_ns and int(row[1]) == stat.st_size:
                 row_model = _norm_model(row[2]) or LEGACY_MODEL
-                current = int(row[3]) == SCHEMA_VERSION and row_model == effective_model
+                current = int(row[3]) == schema_version and row_model == effective_model
                 keep_dense = (not dense_ok) and row_model != LEXICAL_MODEL   # never downgrade vectors
                 if current or keep_dense:
                     skipped += 1
@@ -550,6 +554,13 @@ async def _build_index_impl(
                 if not chunks:
                     empty_paths.add(resolved)
                     continue
+            except Exception as exc:
+                # A PDF/OCR read failure is not an embedding outage. Preserve
+                # any last good rows and report this run as partial.
+                errors.append(f"{path.name}: extraction failed: {exc}")
+                file_errors += 1
+                continue
+            try:
                 vectors: list = []
                 if dense_ok:
                     header = _context_header(path)
@@ -580,7 +591,7 @@ async def _build_index_impl(
             conn.execute(
                 "INSERT OR REPLACE INTO semantic_files_stage(run_id, path, root, mtime_ns, size, indexed_at, model, schema_version) "
                 "VALUES(?,?,?,?,?,?,?,?)",
-                (run_id, resolved, root_str, stat.st_mtime_ns, stat.st_size, time.time(), file_model, SCHEMA_VERSION),
+                (run_id, resolved, root_str, stat.st_mtime_ns, stat.st_size, time.time(), file_model, schema_version),
             )
             for index, (chunk, vector) in enumerate(zip(chunks, vectors)):
                 blob = b"" if vector is None else vector.astype(np.float32).tobytes()
@@ -659,6 +670,7 @@ async def _build_index_impl(
             "indexed_files": indexed,
             "unchanged_files": skipped,
             "chunks_written": chunks_written,
+            "empty_files": len(empty_paths),
             "errors": errors[:8],
             "scan_complete": fully_current,
             "scan_truncated": bool(scan["truncated"]),

@@ -4,11 +4,43 @@ import {
   FolderOpen, Image as ImageIcon, Mic, Music, Send, Square, UserRound,
 } from 'lucide-react';
 
+async function writeClipboard(text) {
+  const value = String(text ?? '');
+  if (window.elsaDesktop?.copyText) {
+    const copied = await window.elsaDesktop.copyText(value);
+    if (copied !== true) throw new Error('Clipboard write failed');
+    return;
+  }
+  await navigator.clipboard.writeText(value);
+}
+
+function MessageCopy({ content }) {
+  const [status, setStatus] = useState('idle');
+  const timeout = useRef(null);
+  useEffect(() => () => window.clearTimeout(timeout.current), []);
+  const copy = async () => {
+    try {
+      await writeClipboard(content);
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    }
+    window.clearTimeout(timeout.current);
+    timeout.current = window.setTimeout(() => setStatus('idle'), 1600);
+  };
+  return <button type="button" onClick={copy} title={status === 'failed' ? 'Copy failed' : 'Copy message'}
+    aria-label={status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy message'}
+    style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 3, padding: '2px 3px', fontSize: 10, lineHeight: 1, border: 0, background: 'transparent', color: 'inherit', opacity: .75, cursor: 'pointer' }}>
+    {status === 'copied' ? <Check size={11} /> : <Copy size={11} />}
+    <span>{status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy'}</span>
+  </button>;
+}
+
 function CodeBlock({ code }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(code);
+      await writeClipboard(code);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
     } catch { /* clipboard blocked: nothing to do */ }
@@ -42,7 +74,7 @@ function FileCard({ file, onFileAction }) {
   const Icon = KIND_ICON[file.kind] ?? File;
   const copyPath = async () => {
     try {
-      await navigator.clipboard.writeText(file.path);
+      await writeClipboard(file.path);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
     } catch { /* clipboard blocked */ }
@@ -159,17 +191,18 @@ export default function ChatPanel({
             <article className={`chat-message ${isUser ? 'user-message' : 'assistant-message'}`} key={message.id ?? `${message.role}-${index}`}>
               <div className="message-avatar">{isUser ? <UserRound size={16} /> : <Bot size={16} />}</div>
               <div className="message-content-wrap">
-                <div className="message-meta"><strong>{isUser ? 'YOU' : 'ELSA'}</strong><time>{formatTime(message.timestamp)}</time></div>
+                <div className="message-meta"><strong>{isUser ? 'YOU' : 'ALEXA'}</strong><time>{formatTime(message.timestamp)}</time></div>
                 <MessageBody content={message.content} />
                 <FileCards files={message.files} onFileAction={onFileAction} />
+                {!message.streaming && message.content && <MessageCopy content={message.content} />}
               </div>
             </article>
           );
         })}
-        {showTyping && <article className="chat-message assistant-message typing-message"><div className="message-avatar"><Bot size={16} /></div><div className="message-content-wrap"><div className="message-meta"><strong>ELSA</strong><span className="processing-label">PROCESSING</span></div><div className="typing-dots"><i /><i /><i /></div></div></article>}
+        {showTyping && <article className="chat-message assistant-message typing-message"><div className="message-avatar"><Bot size={16} /></div><div className="message-content-wrap"><div className="message-meta"><strong>ALEXA</strong><span className="processing-label">PROCESSING</span></div><div className="typing-dots"><i /><i /><i /></div></div></article>}
       </div>
 
-      <div className="session-divider"><span /><b>ELSA SESSION</b><span /></div>
+      <div className="session-divider"><span /><b>ALEXA SESSION</b><span /></div>
       {notice && <div className="chat-notice" role="status">{notice}</div>}
       {permissionNotice && (
         <div className="permission-notice" role="alert">
@@ -198,7 +231,7 @@ export default function ChatPanel({
               send(event);
             }
           }}
-          placeholder="Type a message to ELSA..."
+          placeholder="Type a message to ALEXA..."
           lang="fa"
           dir="auto"
           rows={1}

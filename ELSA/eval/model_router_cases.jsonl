@@ -1,0 +1,26 @@
+{"id":"open-spotify-en","text":"Open Spotify.","expect_type":"tool","expect_tool":"open_app","expect_arguments":{"app_name":"Spotify"}}
+{"id":"quit-spotify-en","text":"Close Spotify.","expect_type":"tool","expect_tool":"app_action","expect_arguments":{"action":"quit","app_name":"Spotify"}}
+{"id":"hide-telegram-en","text":"Hide Telegram.","expect_type":"tool","expect_tool":"app_action","expect_arguments":{"action":"hide","app_name":"Telegram"}}
+{"id":"open-mail-en","text":"Open Mail.","expect_type":"tool","expect_tool":"open_app","expect_arguments":{"app_name":"Mail"}}
+{"id":"open-contacts-en","text":"Open Contacts.","expect_type":"tool","expect_tool":"open_app","expect_arguments":{"app_name":"Contacts"}}
+{"id":"play-winter-is-coming-en","text":"Play the song Winter Is Coming on Spotify.","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Spotify"}}
+{"id":"search-tabar-en","text":"Find Tabar by Ali Yasini on Spotify and play it.","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Spotify"}}
+{"id":"iina-current-track-en","text":"What is playing in IINA right now?","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"IINA"}}
+{"id":"pause-spotify-en","text":"Pause Spotify.","expect_type":"tool","expect_tool":"media_control","expect_arguments":{"action":"pause","target":"spotify"}}
+{"id":"resume-spotify-en","text":"Resume Spotify playback.","expect_type":"tool","expect_tool":"media_control","expect_arguments":{"action":"play","target":"spotify"}}
+{"id":"telegram-send-en","text":"Send a Telegram message to Dadash: Hi how are you?","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Telegram"}}
+{"id":"telegram-edit-followup-en","text":"Change the message to: flark you.","messages":[{"role":"user","content":"Send a Telegram message to Dadash: Hi how are you?"},{"role":"assistant","content":"I can prepare that message."},{"role":"user","content":"Change the message to: flark you."}],"expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Telegram"}}
+{"id":"mail-send-en","text":"Send an email to test@example.com with subject Greeting and body Hi how are you?","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Mail"}}
+{"id":"mail-sent-en","text":"Show me the email I just sent in Mail.","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Mail"}}
+{"id":"contacts-read-en","text":"Can you find Dadash in my Contacts?","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Contacts"}}
+{"id":"finder-open-folder-en","text":"Open the folder Desktop/python/projects in Finder.","expect_type":"tool","expect_tool":"file_action","expect_arguments":{"action":"open"}}
+{"id":"open-spotify-fa","text":"اسپاتیفای رو باز کن.","expect_type":"tool","expect_tool":"open_app","expect_arguments":{"app_name":"Spotify"}}
+{"id":"quit-spotify-fa","text":"اسپاتیفای رو ببند.","expect_type":"tool","expect_tool":"app_action","expect_arguments":{"action":"quit","app_name":"Spotify"}}
+{"id":"play-song-fa","text":"آهنگ Winter Is Coming رو توی Spotify پخش کن.","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Spotify"}}
+{"id":"iina-current-track-fa","text":"الان توی IINA چی داره پخش می‌شه؟","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"IINA"}}
+{"id":"telegram-send-fa","text":"به داداش توی تلگرام پیام بده: سلام، حالت چطوره؟","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Telegram"}}
+{"id":"mail-send-fa","text":"به test@example.com ایمیل بفرست، موضوع Greeting و متن Hi how are you?","expect_type":"tool","expect_tool":"app_do","expect_arguments":{"app":"Mail"}}
+{"id":"finder-open-folder-fa","text":"پوشه Desktop/python/projects رو توی Finder باز کن.","expect_type":"tool","expect_tool":"file_action","expect_arguments":{"action":"open"}}
+{"id":"normal-chat-en","text":"Hi, how are you?","expect_type":"message"}
+{"id":"normal-chat-fa","text":"به نظرت امروز درباره چی حرف بزنیم؟","expect_type":"message"}
+{"id":"bare-yes-en","text":"Yes.","expect_type":"message"}

@@ -1,11 +1,11 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, screen } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const isDev = !app.isPackaged;
-app.setName('ELSA');
+app.setName('ALEXA');
 
 /* Native blur behind the dock (macOS only).
    A transparent window cannot blur the desktop behind it with CSS, so a second,
@@ -40,7 +40,7 @@ function createBlurWindow() {
     backgroundColor: '#00000000',
     vibrancy: BLUR_MATERIAL,
     visualEffectState: 'active',
-    title: 'ELSA blur',
+    title: 'ALEXA blur',
     webPreferences: { sandbox: true },
   });
   win.setIgnoreMouseEvents(true);
@@ -81,7 +81,7 @@ function createWindow() {
     movable: true,
     fullscreenable: true,
     backgroundColor: '#00000000',
-    title: 'ELSA — Optical HUD',
+    title: 'ALEXA — Optical HUD',
     webPreferences: {
       preload: path.join(__dirname, 'preload.mjs'),
       contextIsolation: true,
@@ -114,6 +114,19 @@ function createWindow() {
   }
 
 }
+
+// User-initiated text copy; only the trusted main HUD renderer may invoke it.
+// No shell, cloud request, clipboard read or logging.
+ipcMain.handle('clipboard:write-text', (event, text) => {
+  if (!mainWin || mainWin.isDestroyed() || event.sender !== mainWin.webContents) {
+    throw new Error('Untrusted clipboard sender');
+  }
+  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > 2 * 1024 * 1024) {
+    throw new Error('Invalid or oversized clipboard text');
+  }
+  clipboard.writeText(text);
+  return true;
+});
 
 ipcMain.on('window:close', (event) => {
   if (mainWin && event.sender === mainWin.webContents) app.quit();

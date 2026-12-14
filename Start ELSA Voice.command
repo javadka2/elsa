@@ -1,5 +1,5 @@
 #!/bin/bash
-# ELSA voice service (wake word + speech). It runs in THIS Terminal window on purpose:
+# Alexa voice service (wake word + speech). It runs in THIS Terminal window on purpose:
 # macOS gives the microphone to the Terminal app and to programs running inside it, but gives only
 # silence to a bare background Python process. Keep this window open (it minimizes itself);
 # closing it stops the voice.

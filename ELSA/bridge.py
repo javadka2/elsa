@@ -5,7 +5,8 @@
 Protocol (JSON text frames)
   UI -> ELSA   {"type":"chat","id":"...","text":"..."}   send a message
                 {"type":"cancel"}                           stop the current answer
-  ELSA -> UI   {"type":"hello","history":[...],"stats":{...}}
+  ELSA -> UI   {"type":"hello","history":[...],"stats":{...},"emotion":{...}}
+                {"type":"emotion","snapshot":{...}}             current emotional state
                 {"type":"chunk","id":"...","text":"..."}    streamed reply text
                 {"type":"done","id":"...","text":"..."}     final reply text
                 {"type":"error","id":"...","message":"..."}
@@ -47,6 +48,18 @@ if not 1 <= PORT <= 65535:
     PORT = 8765
 STATS_INTERVAL = 2.0
 MAX_TEXT_CHARS = 8000
+
+def _voice_expression(snapshot: dict | None) -> dict | None:
+    """Build the provider-neutral speech profile without moving emotion logic into the host."""
+    if not isinstance(snapshot, dict):
+        return None
+    try:
+        from emotion.voice import derive_voice_expression
+        return derive_voice_expression(snapshot).to_dict()
+    except Exception as error:
+        print(f"[voice] emotion expression unavailable ({type(error).__name__})", flush=True)
+        return None
+
 
 # Vite dev server (Electron dev mode) and a packaged file:// build. Add more
 # with ELSA_BRIDGE_ORIGINS="http://127.0.0.1:4173,..." if needed.
@@ -120,14 +133,32 @@ class Bridge:
         self.shutdown_requested = False
         self.models: list[dict] = []
         self.allowed_paths: set[str] = set()
+        self.allowed_web_urls: set[str] = set()
         self.pending_files: list[dict] = []
         self._current: asyncio.Task | None = None
         self._brief_date = ""
+        self._active_turn_id: str | None = None
+        self._turn_voice_expressions: dict[str, dict] = {}
         if hasattr(elsa, "add_listener"):
             elsa.add_listener(self._on_engine_event)
 
     def _on_engine_event(self, event: dict) -> None:
-        """Capture structured file results and forward other engine events."""
+        """Capture structured results and attach turn-scoped voice expression."""
+        if event.get("type") == "emotion":
+            event = dict(event)
+            turn_id = str(event.get("id") or self._active_turn_id or "")
+            if turn_id:
+                event["id"] = turn_id
+            profile = _voice_expression(event.get("snapshot"))
+            if profile:
+                event["voice_expression"] = profile
+                # Only keep the profile for a turn while its text is still
+                # being streamed. Late appraisal events are broadcast directly
+                # to the matching active voice stream and must not leak in this map.
+                if turn_id and turn_id == self._active_turn_id:
+                    self._turn_voice_expressions[turn_id] = profile
+                    if len(self._turn_voice_expressions) > 100:
+                        self._turn_voice_expressions = dict(list(self._turn_voice_expressions.items())[-60:])
         if event.get("type") == "files":
             items = [item for item in event.get("items", []) if item.get("path")]
             for item in items:
@@ -140,6 +171,26 @@ class Bridge:
             if len(self.allowed_paths) > 1000:
                 self.allowed_paths = set(list(self.allowed_paths)[-500:])
             return
+        if event.get("type") == "web":
+            if event.get("stage") in {"starting", "error", "cancelled"}:
+                self.allowed_web_urls.clear()
+            from urllib.parse import urlsplit
+            for source in event.get("sources", [])[:8]:
+                if not isinstance(source, dict):
+                    continue
+                urls = [source.get("url")]
+                links = source.get("links", [])
+                if isinstance(links, list):
+                    urls.extend(link.get("url") for link in links[:40] if isinstance(link, dict))
+                for url in urls:
+                    if not isinstance(url, str) or len(url) > 2048:
+                        continue
+                    try:
+                        parsed = urlsplit(url)
+                        if parsed.scheme in {"http", "https"} and parsed.hostname and parsed.username is None and parsed.password is None:
+                            self.allowed_web_urls.add(url)
+                    except ValueError:
+                        pass
         try:
             task = asyncio.get_running_loop().create_task(self.broadcast(event))
         except RuntimeError:
@@ -158,12 +209,16 @@ class Bridge:
 
     async def hello(self) -> dict:
         history = await get_recent_messages_timed(limit=12)
+        emotion = self.elsa.emotion_snapshot() if hasattr(self.elsa, "emotion_snapshot") else None
+        voice_expression = _voice_expression(emotion)
         return {
             "type": "hello",
             "assistant": "ELSA",
             "language": self.elsa.last_language,
             "history": history,
             "stats": read_stats(self.latency_ms, self.models),
+            "emotion": emotion,
+            "voice_expression": voice_expression,
         }
 
     async def on_message(self, send, raw: str) -> None:
@@ -197,6 +252,16 @@ class Bridge:
                         )
                 except OSError:
                     pass
+        elif kind == "open_web_source":
+            # User-initiated only, exact source URL from current retrieval.
+            # Never launch a model-generated command or scheme.
+            url = data.get("url")
+            if isinstance(url, str) and url in self.allowed_web_urls:
+                try:
+                    from tools.mac.safari_browser import open_link
+                    await asyncio.to_thread(open_link, url)
+                except Exception:
+                    pass
         elif kind == "open_settings":
             url = str(data.get("url", ""))
             if url.startswith("x-apple.systempreferences:com.apple.preference.security"):
@@ -225,53 +290,94 @@ class Bridge:
 
             self.pending_files = []
             started = time.monotonic()
+            self.latency_ms = None  # never reuse the previous turn's latency
             first_chunk_at: float | None = None
             queue: asyncio.Queue = asyncio.Queue()
 
             async def pump() -> None:
-                # One sender keeps chunks strictly ordered.
+                # One sender keeps chunks strictly ordered. The first chunk
+                # carries the exact expression for this response turn.
+                expression_sent = False
                 while True:
                     chunk = await queue.get()
                     if chunk is None:
                         return
-                    await self.broadcast({"type": "chunk", "id": msg_id, "text": chunk})
+                    payload = {"type": "chunk", "id": msg_id, "text": chunk}
+                    if not expression_sent:
+                        profile = self._turn_voice_expressions.get(msg_id)
+                        if profile:
+                            payload["voice_expression"] = profile
+                        expression_sent = True
+                    await self.broadcast(payload)
 
             def on_chunk(chunk: str) -> None:
                 nonlocal first_chunk_at
                 if first_chunk_at is None:
                     first_chunk_at = time.monotonic()
                     self.latency_ms = int((first_chunk_at - started) * 1000)
+                    print(f"[latency] first_text_ms={self.latency_ms}", flush=True)
                 queue.put_nowait(chunk)
 
             pump_task = asyncio.create_task(pump())
+            if hasattr(self.elsa, "emotion_snapshot"):
+                try:
+                    current_snapshot = self.elsa.emotion_snapshot()
+                except Exception:
+                    current_snapshot = None
+                self._turn_voice_expressions[msg_id] = _voice_expression(current_snapshot) or {}
+            self._active_turn_id = msg_id
+            set_turn_id = getattr(self.elsa, "set_bridge_turn_id", None)
+            if callable(set_turn_id):
+                set_turn_id(msg_id)
             try:
                 turn = await run_turn(self.elsa, text, on_chunk=on_chunk)
             except Exception as error:
+                if callable(set_turn_id):
+                    set_turn_id(None)
                 queue.put_nowait(None)
                 await pump_task
                 self.pending_files = []
                 await self.broadcast({"type": "error", "id": msg_id, "message": str(error) or error.__class__.__name__})
+                self._turn_voice_expressions.pop(msg_id, None)
+                self._active_turn_id = None
                 return
             except asyncio.CancelledError:
                 # The user pressed Stop: keep the lock/queue consistent and tell the HUD.
+                if callable(set_turn_id):
+                    set_turn_id(None)
                 queue.put_nowait(None)
                 await pump_task
                 self.pending_files = []
                 await self.broadcast({"type": "cancelled", "id": msg_id})
+                self._turn_voice_expressions.pop(msg_id, None)
+                self._active_turn_id = None
                 return  # swallowing the cancellation releases the turn lock
             except BaseException:
+                if callable(set_turn_id):
+                    set_turn_id(None)
+                self._active_turn_id = None
                 pump_task.cancel()
                 raise
 
+            if callable(set_turn_id):
+                set_turn_id(None)
             queue.put_nowait(None)
             await pump_task
-            if not turn.streamed and self.latency_ms is None:
-                self.latency_ms = int((time.monotonic() - started) * 1000)
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            if first_chunk_at is None:
+                self.latency_ms = elapsed_ms
+                print(f"[latency] first_text_ms={self.latency_ms} (non-streaming)", flush=True)
+            print(f"[latency] turn_total_ms={elapsed_ms}", flush=True)
             done_payload = {"type": "done", "id": msg_id, "text": turn.response}
+            profile = self._turn_voice_expressions.get(msg_id)
+            if profile:
+                done_payload["voice_expression"] = profile
             if self.pending_files:
                 done_payload["files"] = self.pending_files[-100:]
             self.pending_files = []
             await self.broadcast(done_payload)
+            self._turn_voice_expressions.pop(msg_id, None)
+            self._active_turn_id = None
             if getattr(self.elsa, "pending_confirmation", None):
                 english = self.elsa.last_language == "en"
                 await self.broadcast({

@@ -47,7 +47,7 @@ def _hardware() -> dict:
 def _macos() -> str:
     name = _out(["/usr/bin/sw_vers", "-productName"]) or "macOS"
     version = _out(["/usr/bin/sw_vers", "-productVersion"])
-    return f"{name} {version}".strip()
+    return f"{name} {version}".strip() if version else ""
 
 
 def _uptime() -> str:
@@ -116,19 +116,27 @@ def installed_apps() -> list[str]:
 
 def system_profile(section: str = "all", language: str = "fa") -> str:
     section = (section or "all").strip().lower()
-    valid = {"all", "hardware", "software", "storage", "battery", "displays"}
+    valid = {"all", "hardware", "software", "os_version", "storage", "battery", "displays"}
     if section not in valid:
         raise ValueError(msg(language, "بخش اطلاعات سیستم معتبر نیست.", "Unknown system profile section."))
-    hw = _hardware()
+    if section == "os_version":
+        version = _macos()
+        if not version:
+            return msg(language, "نتونستم نسخهٔ macOS رو تأیید کنم.", "I couldn't verify the macOS version.")
+        return msg(language, f"نسخهٔ سیستم‌عامل مک‌ات {version} هست.", f"You're running {version}.")
     parts: list[str] = []
     if section in {"all", "hardware"}:
+        hw = _hardware()
         parts.append(
             "Hardware:\n"
             f"Model: {hw.get('name', '?')} ({hw.get('model', '?')})\n"
             f"Chip: {hw.get('chip', '?')}\nCores: {hw.get('cores', '?')}\nMemory: {hw.get('memory', '?')}"
         )
     if section in {"all", "software"}:
-        parts.append(f"Software:\n{_macos()}\nUptime: {_uptime() or '?'}")
+        version = _macos()
+        if not version:
+            version = msg(language, "نسخهٔ macOS قابل تأیید نیست.", "Couldn't verify the macOS version.")
+        parts.append(f"Software:\n{version}\nUptime: {_uptime() or '?'}")
     if section in {"all", "storage"}:
         parts.append(f"Storage:\n{_storage()}")
     if section in {"all", "battery"}:

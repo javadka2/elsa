@@ -1,6 +1,7 @@
 """Answer questions FROM the user's own files and say which files were used."""
 from __future__ import annotations
 
+import asyncio
 import re
 from pathlib import Path
 
@@ -143,7 +144,7 @@ async def ask_document(path: str, question: str = "", language: str = "fa") -> s
     """Answer a question about ONE file (PDF, Word, Excel, PowerPoint, text, code...)."""
     try:
         file_path = resolve_read_path(path)
-        text = extract_text(file_path, max_chars=180_000)
+        text = await asyncio.to_thread(extract_text, file_path, max_chars=180_000)
     except Exception as error:
         return msg(language, f"نتونستم فایل رو بخونم: {error}", f"I couldn't read that file: {error}")
     if not text.strip():

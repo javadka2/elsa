@@ -2,19 +2,31 @@
 import socket
 import threading
 import time
-from typing import Iterable, List
+from collections.abc import Mapping
+from typing import Any, Iterable, List
 
 from .base import TTSEngine, TTSError
 from .pronounce import pronounce_stream
+from emotion.voice import LiveVoiceExpression, hold_final_sentence
 
 
 class _ReplayStream:
-    """Passes chunks through live, but remembers them so a fallback engine
-    can replay everything from the start."""
+    """Pass text through live while remembering it for safe engine fallback."""
 
     def __init__(self, source):
         self._src = iter(source)
         self._seen: List[str] = []
+
+    def prime(self):
+        """Read the first speakable chunk so the matching turn profile is ready."""
+        if self._seen:
+            return self._seen[0]
+        try:
+            first = next(self._src)
+        except StopIteration:
+            return None
+        self._seen.append(first)
+        return first
 
     def fresh(self):
         i = 0
@@ -28,6 +40,16 @@ class _ReplayStream:
             except StopIteration:
                 return
             self._seen.append(chunk)
+
+
+def _normalise_expression(expression: Any) -> Mapping[str, Any] | LiveVoiceExpression | None:
+    if callable(expression):
+        expression = expression()
+    if isinstance(expression, LiveVoiceExpression):
+        return expression
+    if hasattr(expression, "to_dict"):
+        expression = expression.to_dict()
+    return expression if isinstance(expression, Mapping) else None
 
 
 class TTSManager:
@@ -60,17 +82,32 @@ class TTSManager:
         from .local_say import SayTTS
         return SayTTS(self.cfg["local"])
 
-    def speak(self, text_chunks: Iterable[str]) -> str:
-        """Returns the name of the engine that spoke."""
+    def speak(self, text_chunks: Iterable[str], *, expression: Any = None) -> str:
+        """Speak a text stream using the profile belonging to this reply turn."""
         with self._serial:
-            return self._speak(text_chunks)
+            return self._speak(text_chunks, expression=expression)
 
-    def _speak(self, text_chunks: Iterable[str]) -> str:
-        stream = _ReplayStream(pronounce_stream(text_chunks, self.cfg.get("pronunciations")))      # live streaming, replayable on fallback
+    def _speak(self, text_chunks: Iterable[str], *, expression: Any = None) -> str:
+        # Resolve the expression source before priming. A LiveVoiceExpression
+        # remains shared with the bridge so updates can reach the active TTS.
+        if expression is None:
+            expression = getattr(text_chunks, "voice_expression", None)
+        profile = _normalise_expression(expression)
+        live_expression = profile if isinstance(profile, LiveVoiceExpression) else None
+        spoken_chunks = hold_final_sentence(
+            pronounce_stream(
+                text_chunks,
+                self.cfg.get("pronunciations"),
+                preserve_chunks=live_expression is not None,
+            ),
+            live_expression,
+        )
+        stream = _ReplayStream(spoken_chunks)
+        first = stream.prime()
+        if first is None:
+            return "silent"
+
         order = list(self.cfg.get("engine_order", ["fish", "local"]))
-        if "fish" in order and not self._online():
-            order = [e for e in order if e != "fish"] or ["local"]
-
         self.speaking.set()
         try:
             last_err = None
@@ -79,7 +116,7 @@ class TTSManager:
                     engine = self._build(name)
                     with self._lock:
                         self._current = engine
-                    engine.speak(stream.fresh())
+                    engine.speak(stream.fresh(), expression=profile)
                     return engine.name
                 except TTSError as e:
                     last_err = e
@@ -91,7 +128,7 @@ class TTSManager:
             self.speaking.clear()
 
     def reset(self):
-        """Stop whatever is playing and clear the 'speaking' flag (used when it got stuck)."""
+        """Stop whatever is playing and clear the 'speaking' flag."""
         self.stop()
         self.speaking.clear()
 

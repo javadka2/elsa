@@ -172,6 +172,41 @@ def test_listing_and_counting_are_separate_semantic_operations():
         assert "image_000.jpg" in output and "notes.pdf" not in output
 
 
+def test_relative_file_queries_never_expand_to_home_or_computer():
+    from search.nlquery import parse_file_question, needs_file_scope
+
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp).resolve()
+        downloads, wallpaper, telegram, _ = make_tree(home)
+        examples = (
+            ("فقط عکس‌های همین‌جا رو نشون بده", wallpaper, "image"),
+            ("فقط تصاویر داخل همین پوشه رو نشون بده", wallpaper, "image"),
+            ("show me the photos in this folder", wallpaper, "image"),
+            ("list the images here", wallpaper, "image"),
+            ("show me the text files in the current folder", telegram, "file"),
+        )
+        for text, directory, kind in examples:
+            assert needs_file_scope(text), text
+            assert parse_file_question(text) is None, text
+            result, calls = route_with_response(
+                text, {"type":"tool","intent":"execute","confidence":0.98,
+                       "tool":"list_directory","arguments":{"path":".","kind":kind,"limit":100}},
+                home=home, active_directory=directory,
+            )
+            assert result["tool"] == "list_directory", result
+            assert result["arguments"]["path"] == str(directory.resolve()), result
+            assert len(calls) == 1, text
+        for text in ("show me the photos in this folder", "فقط عکس‌های همین‌جا رو نشون بده"):
+            result = asyncio.run(Router(FailLLM()).route(
+                text, [{"role":"user","content":text}], tool_activity=[],
+            ))
+            assert result["type"] == "clarify", result
+        with patch.object(Path, "home", return_value=home):
+            for text in ("show me my photos on the desktop", "list all files in Downloads, including subfolders"):
+                assert not needs_file_scope(text), text
+                assert parse_file_question(text) is not None, text
+
+
 def test_folder_mention_or_complaint_does_not_force_listing():
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp).resolve()
@@ -445,6 +480,7 @@ def main():
         test_navigation_is_not_listing_and_uses_real_directory_names,
         test_dynamic_names_work_without_a_hardcoded_folder_catalog,
         test_listing_and_counting_are_separate_semantic_operations,
+        test_relative_file_queries_never_expand_to_home_or_computer,
         test_folder_mention_or_complaint_does_not_force_listing,
         test_ambiguous_and_unanchored_targets_fail_closed,
         test_case_insensitive_resolution_preserves_real_spelling_and_siblings,

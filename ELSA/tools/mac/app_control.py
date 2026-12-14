@@ -112,7 +112,35 @@ def classify_action(action: dict, app: dict | None) -> Decision:
         return Decision(AUTO)
     if bundle in PROTECTED_BUNDLES:
         return Decision(DENY, "this app holds passwords and secrets; ELSA never reads or operates it")
-    if kind == "read":
+    if kind in {"look", "mouse_click", "mouse_scroll", "mouse_drag"}:
+        from tools.mac.visual import allowed, enabled
+        if not enabled() or not allowed(app or {}):
+            return Decision(DENY, "window vision is disabled or this app is excluded")
+        if kind == "look":
+            return Decision(AUTO)
+        return Decision(CONFIRM, "coordinate input is estimated from an image; the control's meaning is not independently verified")
+    if kind in {"terminal_probe", "package_info", "package_install", "installation_check"}:
+        if kind == "installation_check":
+            return Decision(AUTO)
+        if bundle not in TERMINAL_BUNDLES:
+            return Decision(DENY, "package and terminal diagnostics require an explicit terminal target")
+        return Decision(CONFIRM, "installs an exact observed Homebrew package") if kind == "package_install" else Decision(AUTO)
+    if kind in {"read", "read_menu", "find_apps", "verify_file"}:
+        return Decision(AUTO)
+    # Store navigation uses ordinary AX inspection; clicks and keys may start
+    # a purchase or install even when a label is a price or a localized icon.
+    if bundle == "com.apple.AppStore":
+        if kind in {"script", "open_url"}:
+            return Decision(DENY, "use the App Store's visible interface")
+        if kind in {"menu", "press", "key"}:
+            return Decision(CONFIRM, "App Store input may initiate a download, purchase or account action")
+    if kind == "open_document":
+        if not bundle or bundle in TERMINAL_BUNDLES or (app or {}).get("background_only"):
+            return Decision(DENY, "document destination not permitted")
+        return Decision(CONFIRM, "opens a verified local document in the specified app")
+    if kind in {"focus", "scroll"}:
+        if bundle in TERMINAL_BUNDLES:
+            return Decision(CONFIRM, "interacts with a terminal input or view")
         return Decision(AUTO)
     if kind == "script":
         verdict = classify_script(str(action.get("script", "")))
@@ -156,23 +184,55 @@ def validate_action(action: object) -> tuple[bool, str]:
     kind = action.get("action")
     if kind in {"done", "give_up"}:
         return (isinstance(action.get("reply"), str) and bool(action["reply"].strip())), "done/give_up needs a non-empty reply"
-    if kind in {"activate", "read"}:
+    if kind in {"activate", "look"}:
         return True, ""
+    if kind in {"mouse_click", "mouse_scroll", "mouse_drag"}:
+        from tools.mac.visual import validate_mouse
+        return validate_mouse(action)
+    if kind in {"package_info", "package_install"}:
+        from tools.mac.install import valid_package
+        valid = valid_package(action.get("kind"), action.get("token"))
+        if kind == "package_install":
+            valid = valid and type(action.get("source_step")) is int and action["source_step"] > 0
+        return bool(valid), "package action needs exact cask/formula token and install source step"
+    if kind == "terminal_probe":
+        from tools.mac.install import PROBES
+        return isinstance(action.get("probe"), str) and action["probe"] in {*PROBES, "homebrew"}, "unknown diagnostic"
+    if kind == "installation_check":
+        name = action.get("name")
+        return isinstance(name,str) and 0 < len(name.strip()) <= 160, "installation_check needs exact name or bundle ID"
+    if kind == "find_apps":
+        query = action.get("query")
+        return isinstance(query, str) and 0 < len(query.strip()) <= 80, "find_apps needs an app name or category"
+    if kind in {"open_document", "verify_file"}:
+        path, source = action.get("path"), action.get("source_step")
+        return (isinstance(path, str) and 0 < len(path) <= 4096 and (source is None or type(source) is int and source > 0)), "open_document needs exact path and optional source step"
+    if kind == "read":
+        offset = action.get("offset", 0)
+        return (type(offset) is int and 0 <= offset <= 300), "read offset must be an integer from 0 to 300"
+    if kind == "scroll":
+        pages = action.get("pages", 1)
+        return (action.get("direction") in ("up", "down") and type(pages) is int and 1 <= pages <= 3), "scroll needs up/down and 1-3 pages"
     if kind == "script":
         script = action.get("script")
         return (isinstance(script, str) and 0 < len(script) <= 4000), "script must be a string up to 4000 characters"
-    if kind == "menu":
+    if kind in {"menu", "read_menu"}:
         path = action.get("path")
-        ok = isinstance(path, list) and 1 <= len(path) <= 6 and all(isinstance(p, str) and 0 < len(p) <= 80 for p in path)
+        ok = isinstance(path, list) and (1 if kind == "read_menu" else 2) <= len(path) <= 6 and all(isinstance(p, str) and 0 < len(p) <= 80 for p in path)
         return ok, "menu needs a path list like [\"File\", \"Export…\"]"
-    if kind == "press":
+    if kind in {"press", "focus"}:
         label = action.get("label")
-        return (isinstance(label, str) and 0 < len(label) <= 120), "press needs a label"
+        ok = isinstance(label, str) and 0 < len(label.strip()) <= 120
+        ok = ok and all(isinstance(action.get(k, ""), str) and len(action.get(k, "")) <= 120 for k in ("role", "window"))
+        return ok, "press/focus needs a label and optional observed role/window"
     if kind == "type":
         return (isinstance(action.get("text"), str) and bool(action["text"])), "type needs text"
     if kind == "key":
-        key, _ = normalize_key(action)
-        return (bool(key) and (key in KEY_CODES or len(key) == 1)), f"unknown key '{key}'"
+        mods = action.get("modifiers", [])
+        if not isinstance(mods, list) or not all(isinstance(m, str) for m in mods):
+            return False, "modifiers must be a list of strings"
+        key, normalized = normalize_key(action)
+        return (bool(key) and (key in KEY_CODES or len(key) == 1) and all(m in _MODIFIERS for m in normalized)), "invalid key or modifier"
     if kind == "open_url":
         url = action.get("url")
         return (isinstance(url, str) and re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", url) is not None and len(url) <= 600), "open_url needs a full URL"
@@ -324,6 +384,19 @@ def describe_step(action: dict, app_name: str, language: str = "en") -> str:
         return f"منوی «{path}» را در {app_name} بزنم" if fa else f'choose the menu item "{path}" in {app_name}'
     if kind == "press":
         return f"دکمه‌ی «{action.get('label')}» را در {app_name} بزنم" if fa else f'press "{action.get("label")}" in {app_name}'
+    if kind in {"mouse_click", "mouse_scroll", "mouse_drag"}:
+        label = action["label"]
+        details = f"{kind} at ({action['x']}, {action['y']})"
+        if kind == "mouse_drag":
+            details += f" to ({action['to_x']}, {action['to_y']})"
+        if kind == "mouse_scroll":
+            details += f", {action['lines']} lines"
+        return (f"عملیات ماوس در {app_name} روی «{label}» (هدف تخمینی): {details}" if fa
+                else f"{details} in {app_name}, estimated target: {label}")
+    if kind == "focus":
+        return f"فیلد «{action.get('label')}» در {app_name} را فعال کنم" if fa else f"focus the field {action.get('label')} in {app_name}"
+    if kind == "scroll":
+        return f"اسکرول {action.get('direction')} در {app_name} به اندازهٔ {action.get('pages', 1)} صفحه" if fa else f"scroll {action.get('direction')} in {app_name} by {action.get('pages', 1)} page(s)"
     if kind == "type":
         text = str(action.get("text", ""))
         shown = text if len(text) <= 80 else text[:80] + "…"
@@ -332,6 +405,8 @@ def describe_step(action: dict, app_name: str, language: str = "en") -> str:
         key, mods = normalize_key(action)
         combo = "+".join(list(mods) + [key])
         return f"کلید {combo} را در {app_name} بزنم" if fa else f"press {combo} in {app_name}"
+    if kind == "open_document":
+        return f"فایل «{action.get('path')}» را در {app_name} باز کنم" if fa else f"open document {action.get('path')} in {app_name}"
     if kind == "open_url":
         return f"این لینک را باز کنم: {action.get('url')}" if fa else f"open this link: {action.get('url')}"
     if kind == "script":
@@ -360,7 +435,7 @@ class Runner:
             raise
 
     def shell(self, args: list[str], timeout: int = 10, stdin: str | None = None) -> str:
-        done = subprocess.run(args, input=stdin, capture_output=True, text=True, timeout=timeout)
+        done = subprocess.run(args, input=stdin, capture_output=True, text=True, timeout=timeout, check=True)
         return done.stdout
 
     def open_url(self, url: str) -> None:

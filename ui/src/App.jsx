@@ -7,11 +7,11 @@ const DEMO = (import.meta.env.VITE_ELSA_DEMO ?? import.meta.env.VITE_EDITH_DEMO)
 export default function App() {
   const bridge = useElsaBridge({ enabled: !DEMO });
 
-  if (DEMO) return <ElsaHUD assistantName="ELSA" />;
+  if (DEMO) return <ElsaHUD assistantName="ALEXA" />;
 
   return (
     <ElsaHUD
-      assistantName="ELSA"
+      assistantName="ALEXA"
       messages={bridge.messages}
       onSendMessage={bridge.sendMessage}
       isProcessing={bridge.isProcessing}
@@ -25,6 +25,9 @@ export default function App() {
       permissionNotice={bridge.permissionNotice}
       onFileAction={bridge.fileAction}
       onOpenSettings={bridge.openSettings}
+      webState={bridge.webState}
+      onOpenWebSource={bridge.openWebSource}
+      emotionState={bridge.emotionState}
     />
   );
 }

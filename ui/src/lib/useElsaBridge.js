@@ -6,13 +6,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const WS_URL = import.meta.env.VITE_ELSA_WS || import.meta.env.VITE_EDITH_WS || 'ws://127.0.0.1:8765/ws';
 const RETRY_MS = [500, 1000, 2000, 4000, 8000];
 const OFFLINE_MESSAGE = 'ELSA is offline. Start the engine with: python main.py --ui';
+const WEB_ACTIVE = new Set(['starting', 'searching', 'reading', 'analyzing']);
 
 const toMessage = (item, index) => ({
-  id: `history-${index}`,
+  id: 'history-' + index,
   role: item.role === 'user' ? 'user' : 'assistant',
   content: String(item.content ?? ''),
   timestamp: item.ts ?? null,
 });
+
+function normaliseEmotionSnapshot(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const snapshot = payload.snapshot ?? payload.state ?? payload;
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  const values = snapshot.values ?? snapshot.emotions;
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return null;
+  return { ...snapshot, values, live: payload.type === 'emotion' || Boolean(snapshot.live) };
+}
 
 export function useElsaBridge({ enabled = true } = {}) {
   const [connection, setConnection] = useState(enabled ? 'connecting' : 'offline');
@@ -24,6 +34,8 @@ export function useElsaBridge({ enabled = true } = {}) {
   const [pendingConfirm, setPendingConfirm] = useState(null);
   const [activeTool, setActiveTool] = useState(null);
   const [permissionNotice, setPermissionNotice] = useState(null);
+  const [webState, setWebState] = useState(null);
+  const [emotionState, setEmotionState] = useState(null);
   const pendingFilesRef = useRef([]);
   const toolTimerRef = useRef(null);
   const socketRef = useRef(null);
@@ -41,7 +53,7 @@ export function useElsaBridge({ enabled = true } = {}) {
     };
 
     const upsertAssistant = (id, updater) => {
-      const key = `assistant-${id}`;
+      const key = 'assistant-' + id;
       setMessages((previous) => {
         const index = previous.findIndex((message) => message.id === key);
         if (index === -1) {
@@ -61,6 +73,7 @@ export function useElsaBridge({ enabled = true } = {}) {
         case 'hello': {
           setMessages((data.history ?? []).map(toMessage));
           if (data.stats) { const { type, ...rest } = data.stats; setStats(rest); }
+          setEmotionState(normaliseEmotionSnapshot(data.emotion ?? data.emotionState));
           setIsSpeaking(false);
           setConnection('online');
           break;
@@ -68,6 +81,11 @@ export function useElsaBridge({ enabled = true } = {}) {
         case 'stats': {
           const { type, ...rest } = data;
           setStats((previous) => ({ ...previous, ...rest }));
+          break;
+        }
+        case 'emotion': {
+          const snapshot = normaliseEmotionSnapshot(data);
+          if (snapshot) setEmotionState(snapshot);
           break;
         }
         case 'chunk':
@@ -82,14 +100,16 @@ export function useElsaBridge({ enabled = true } = {}) {
             ...(files.length ? { files } : {}),
           }));
           setIsProcessing(false);
+          setWebState((previous) => previous && WEB_ACTIVE.has(previous.stage) ? { ...previous, stage: 'error', code: 'not_dispatched' } : previous);
           pendingRef.current.get(data.id)?.resolve(data.text);
           pendingRef.current.delete(data.id);
           break;
         }
         case 'error': {
-          setMessages((previous) => previous.filter((message) => !(message.id === `assistant-${data.id}` && !message.content)));
+          setMessages((previous) => previous.filter((message) => !(message.id === 'assistant-' + data.id && !message.content)));
           setIsProcessing(false);
           setActiveTool(null);
+          setWebState((previous) => previous && WEB_ACTIVE.has(previous.stage) ? { ...previous, stage: 'error', code: 'turn_failed' } : previous);
           const pending = pendingRef.current.get(data.id);
           if (pending) pending.reject(new Error(data.message || 'ELSA could not answer.'));
           pendingRef.current.delete(data.id);
@@ -100,12 +120,13 @@ export function useElsaBridge({ enabled = true } = {}) {
           break;
         case 'cancelled': {
           setMessages((previous) => previous.flatMap((message) => {
-            if (message.id !== `assistant-${data.id}`) return [message];
+            if (message.id !== 'assistant-' + data.id) return [message];
             return message.content ? [{ ...message, streaming: false }] : [];
           }));
           setIsProcessing(false);
           setActiveTool(null);
           setPendingConfirm(null);
+          setWebState((previous) => previous && WEB_ACTIVE.has(previous.stage) ? { ...previous, stage: 'cancelled' } : previous);
           pendingRef.current.get(data.id)?.resolve('');
           pendingRef.current.delete(data.id);
           break;
@@ -119,6 +140,9 @@ export function useElsaBridge({ enabled = true } = {}) {
         case 'permission':
           setPermissionNotice({ message: data.message, url: data.url });
           break;
+        case 'web':
+          setWebState((previous) => data.stage === 'starting' ? data : { ...previous, ...data });
+          break;
         case 'tool': {
           setActiveTool({ name: data.name, status: data.status, safety: data.safety });
           window.clearTimeout(toolTimerRef.current);
@@ -129,7 +153,7 @@ export function useElsaBridge({ enabled = true } = {}) {
         }
         case 'notice':
           // ELSA speaks first (the morning brief).
-          setMessages((previous) => [...previous, { id: `notice-${Date.now()}`, role: 'assistant', content: data.text, timestamp: new Date() }]);
+          setMessages((previous) => [...previous, { id: 'notice-' + Date.now(), role: 'assistant', content: data.text, timestamp: new Date() }]);
           break;
         case 'shutdown':
           // The user told ELSA to shut down: close the HUD window as well.
@@ -153,6 +177,8 @@ export function useElsaBridge({ enabled = true } = {}) {
         setIsSpeaking(false);
         setActiveTool(null);
         setPendingConfirm(null);
+        setWebState(null);
+        setEmotionState(null);
         settleAll(new Error(OFFLINE_MESSAGE));
         if (closed) return;
         setConnection('offline');
@@ -189,8 +215,9 @@ export function useElsaBridge({ enabled = true } = {}) {
     setPendingConfirm(null);
     setPermissionNotice(null);
     pendingFilesRef.current = [];
-    setMessages((previous) => [...previous, { id: `user-${id}`, role: 'user', content: text, timestamp: new Date() }]);
+    setMessages((previous) => [...previous, { id: 'user-' + id, role: 'user', content: text, timestamp: new Date() }]);
     setIsProcessing(true);
+    if (/^search the web:/i.test(text)) setWebState({ stage: 'starting', query: text.slice(0, 180), sources: [] });
     return new Promise((resolve, reject) => {
       pendingRef.current.set(id, { resolve, reject });
       socket.send(JSON.stringify({ type: 'chat', id, text }));
@@ -212,10 +239,11 @@ export function useElsaBridge({ enabled = true } = {}) {
   }, []);
   const fileAction = useCallback((action, path) => send({ type: 'file_action', action, path }), [send]);
   const openSettings = useCallback((url) => send({ type: 'open_settings', url }), [send]);
+  const openWebSource = useCallback((url) => send({ type: 'open_web_source', url }), [send]);
 
   return {
     connection, messages, stats, isProcessing, isSpeaking, audioLevel,
     pendingConfirm, activeTool, permissionNotice, sendMessage, interrupt, cancel,
-    fileAction, openSettings,
+    fileAction, openSettings, webState, openWebSource, emotionState,
   };
 }

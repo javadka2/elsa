@@ -10,3 +10,8 @@ python-pptx
 psutil
 aiohttp
 keyring>=25.0
+
+# Optional window vision / mouse bridge (macOS only; lazy imported)
+pyobjc-framework-Quartz>=10; sys_platform == "darwin"
+pyobjc-framework-Cocoa>=10; sys_platform == "darwin"
+Pillow>=10; sys_platform == "darwin"

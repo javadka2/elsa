@@ -11,7 +11,7 @@ from search.service import (
     find_projects,
     get_file_info,
     largest_files,
-    list_directory,
+    list_directory_page as list_directory,
     path_exists,
     preview_file,
     recent_files,
@@ -58,6 +58,7 @@ from tools.memory_tools import save_memory_tool
 from tools.reminder_tools import create_reminder
 from tools.vision import describe_image, describe_screen
 from tools.weather_tool import get_weather
+from tools.web_tools import web_search, web_link_action, hybrid_search
 from tools.system_tools import (
     create_file,
     create_folder,
@@ -125,6 +126,9 @@ TOOLS = {
     "apple_reminders_action": apple_reminders_action,
     "shortcuts_action": shortcuts_action,
     "get_weather": get_weather,
+    "web_search": web_search,
+    "web_link_action": web_link_action,
+    "hybrid_search": hybrid_search,
 
     # Time and automation
     "set_timer": set_timer,
@@ -140,13 +144,14 @@ FILE_RESULT_TOOLS = {
     "search_files", "search_contents", "semantic_search", "list_directory",
     "path_exists", "count_directory_items", "recent_files", "largest_files",
     "find_projects", "ask_computer", "query_files", "deep_search", "pick_random",
+    "hybrid_search",
 }
 
 
 def _remember_result_items(tool_name: str, arguments: dict, result: ToolResult) -> None:
     """Feed verified file paths into short-lived working memory for follow-ups."""
     items = result.items
-    if not items and tool_name in FILE_RESULT_TOOLS:
+    if not items and "items" not in result.data and tool_name in FILE_RESULT_TOOLS:
         try:
             from search.service import get_last_result_paths
             from search import taxonomy

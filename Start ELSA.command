@@ -1,6 +1,6 @@
 #!/bin/bash
-# Start ELSA: double-click this file in Finder (or run:  ./"Start ELSA.command").
-# It checks Groq credentials, optionally starts Ollama for local embeddings, then starts ELSA and the HUD:
+# Start ALEXA: double-click this file in Finder (or run:  ./"Start ELSA.command").
+# It checks Groq credentials, optionally starts Ollama for local embeddings, then starts Alexa and the HUD:
 # close the HUD window, press Ctrl+C here, or say «خاموش شو» / "shut down".
 
 cd "$(dirname "$0")" || exit 1
@@ -37,7 +37,7 @@ if [ -z "$PY" ]; then
   PY="$ENGINE_DIR/.venv/bin/python"
 fi
 if ! deps_ok "$PY"; then
-  warn "Installing the Python packages ELSA needs ..."
+  warn "Installing the Python packages ALEXA needs ..."
   "$PY" -m pip install --quiet -r "$ENGINE_DIR/requirements.txt" || die "pip install failed (are you online?)."
 fi
 ok "Python ready ($PY)"
@@ -118,18 +118,36 @@ fi
 # programs running in it, but only silence to a background Python process. So it gets its
 # own (self-minimizing) window. Skipped when voice/ is not set up. Disable: ELSA_VOICE=0
 VOICE_PY="$ROOT/voice/venv/bin/python3"
-voice_up() { curl -fsS --max-time 1 "http://127.0.0.1:${ELSA_VOICE_PORT:-8766}/status" >/dev/null 2>&1; }
+VOICE_PORT="${ELSA_VOICE_PORT:-8766}"
+voice_status() { curl -fsS --max-time 1 "http://127.0.0.1:$VOICE_PORT/status" 2>/dev/null || true; }
+voice_up() { [ -n "$(voice_status)" ]; }
+voice_version() {
+  voice_status | "$PY" -c 'import json,sys; print(json.load(sys.stdin).get("voice_api_version", 0))' 2>/dev/null
+}
 if [ "${ELSA_VOICE:-auto}" != "0" ] && [ -x "$VOICE_PY" ]; then
-  if voice_up; then
-    ok "Voice service already running"
+  if voice_up && [ "$(voice_version)" != "2" ]; then
+    warn "Restarting the older voice service to load the latest speech cleanup ..."
+    VOICE_PIDS="$(lsof -tiTCP:"$VOICE_PORT" -sTCP:LISTEN 2>/dev/null || true)"
+    if [ -n "$VOICE_PIDS" ]; then
+      # The dedicated voice API port belongs to this project.
+      # shellcheck disable=SC2086
+      kill $VOICE_PIDS 2>/dev/null || true
+      for _ in $(seq 1 10); do voice_up || break; sleep 1; done
+    fi
+  fi
+  if voice_up && [ "$(voice_version)" = "2" ]; then
+    ok "Voice service already running (current speech cleanup loaded)"
   else
     warn "Starting the voice service in its own Terminal window (keep it open; it minimizes itself) ..."
     open -a Terminal "$ROOT/Start ELSA Voice.command"
-    for _ in $(seq 1 15); do voice_up && break; sleep 1; done
-    if voice_up; then
+    for _ in $(seq 1 15); do
+      voice_up && [ "$(voice_version)" = "2" ] && break
+      sleep 1
+    done
+    if voice_up && [ "$(voice_version)" = "2" ]; then
       ok "Voice service started"
     else
-      warn "The voice service did not start. Check its Terminal window, or $ROOT/voice/logs/voice.log"
+      warn "The voice service did not start with the expected version. Check its Terminal window, or $ROOT/voice/logs/voice.log"
     fi
   fi
 fi
@@ -149,15 +167,15 @@ cleanup() {
     for _ in $(seq 1 10); do kill -0 "$ENGINE_PID" 2>/dev/null || break; sleep 1; done
     kill -TERM "$ENGINE_PID" 2>/dev/null
   fi
-  say "ELSA stopped. Bye."
+  say "ALEXA stopped. Bye."
 }
 trap cleanup EXIT
 trap 'exit 0' INT TERM HUP
 
 if bridge_up; then
-  ok "The ELSA engine is already running; attaching the HUD to it"
+  ok "The ALEXA engine is already running; attaching the HUD to it"
 else
-  say "Starting the ELSA engine ..."
+  say "Starting the ALEXA engine ..."
   (cd "$ENGINE_DIR" && exec "$PY" main.py --ui) &
   ENGINE_PID=$!
   for _ in $(seq 1 120); do

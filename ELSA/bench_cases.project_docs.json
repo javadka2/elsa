@@ -1,0 +1,62 @@
+[
+  {
+    "query": "چطور درخواست‌های مدل ابری رو از پراکسی اختصاصی عبور بدم بدون تغییر مسیر شبکه کل مک؟",
+    "relevant_paths": [
+      "NETWORK_MANAGER_STAGE1.md"
+    ]
+  },
+  {
+    "query": "how do incremental indexing and lexical plus semantic retrieval work?",
+    "relevant_paths": [
+      "DEEP_SEARCH.md"
+    ]
+  },
+  {
+    "query": "روش تنظیم کلید مدل ابری و محدودیت ارسال محتوای فایل‌ها به بیرون",
+    "relevant_paths": [
+      "MODEL_SETUP.md"
+    ]
+  },
+  {
+    "query": "what is the agreed order of upcoming feature phases and exit criteria?",
+    "relevant_paths": [
+      "ROADMAP.md"
+    ]
+  },
+  {
+    "query": "چطور مدل‌های زبانی رو با سناریوهای شبیه‌سازی‌شده و بدون انجام عملیات واقعی مقایسه کنیم؟",
+    "relevant_paths": [
+      "MODEL_BENCHMARK.md"
+    ]
+  },
+  {
+    "query": "how can the desktop assistant inspect hardware, answer from documents and run macOS shortcuts?",
+    "relevant_paths": [
+      "V33_TOOLS.md"
+    ]
+  },
+  {
+    "query": "ایندکس چطور فایل‌های حذف‌شده و اسکن ناقص رو مدیریت می‌کنه؟",
+    "relevant_paths": [
+      "DEEP_SEARCH.md"
+    ]
+  },
+  {
+    "query": "how do I configure Groq credentials and model roles?",
+    "relevant_paths": [
+      "MODEL_SETUP.md"
+    ]
+  },
+  {
+    "query": "برنامه آزمایش نسخه ۲۹ قبل از انتشار",
+    "relevant_paths": [
+      "V29_TEST_PLAN.md"
+    ]
+  },
+  {
+    "query": "where are the benchmark rules for separating model quality from provider errors?",
+    "relevant_paths": [
+      "MODEL_BENCHMARK.md"
+    ]
+  }
+]

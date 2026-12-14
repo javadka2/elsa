@@ -47,6 +47,22 @@ def run_route(response, text, messages, activity=None, active_directory=None):
     return result, llm.calls
 
 
+
+
+def test_explicit_hybrid_search_routes_before_local_and_web_parsers():
+    samples = (
+        "Search my files and the web for Docker migration",
+        "فایل‌های من و اینترنت رو برای Docker migration جست‌وجو کن",
+    )
+    for text in samples:
+        result, calls = run_route(
+            {}, text, [{"role":"user","content":text}],
+        )
+        assert result["type"] == "tool"
+        assert result["tool"] == "hybrid_search"
+        assert result["arguments"]["query"] == text
+        assert calls == []
+
 def test_conceptual_search_question_is_not_an_operation():
     text = "تفاوت جست‌وجوی معمولی فایل‌ها با جست‌وجوی معنایی چیه؟"
     messages = [
@@ -271,6 +287,20 @@ def test_invalid_tool_arguments_fail_closed():
             sys.modules["tools.registry"] = old
 
 
+
+
+def test_hybrid_search_count_followup_uses_local_result_count():
+    text = "How many of them?"
+    result, calls = run_route(
+        {"type":"message","intent":"status","confidence":0.99},
+        text,
+        [{"role":"user","content":text}],
+        activity=[{"tool":"hybrid_search","status":"completed","result_count":3}],
+    )
+    assert result["type"] == "answer"
+    assert result["response"] == "3 مورد."
+    assert calls == []
+
 def test_status_question_with_no_verified_history_is_routed_as_status():
     text = "الان واقعا فایل های درون downloads رو جستجو کردی؟"
     assert Router._matches_any(text.casefold(), Router.TOOL_PATTERNS)
@@ -310,8 +340,8 @@ def test_pipe_joined_root_without_path_fails_closed():
         }
         result, _ = run_route(
             response,
-            "list the files in a folder",
-            [{"role": "user", "content": "list the files in a folder"}],
+            "Navigate to the Downloads folder",
+            [{"role": "user", "content": "Navigate to the Downloads folder"}],
         )
         assert result == {"type": "message"}
     finally:
@@ -347,12 +377,14 @@ def test_present_progressive_status_question_routes_without_execution():
 
 if __name__ == "__main__":
     tests = [
+        test_explicit_hybrid_search_routes_before_local_and_web_parsers,
         test_conceptual_search_question_is_not_an_operation,
         test_folder_enumeration_uses_directory_listing_tool,
         test_low_confidence_or_missing_intent_fails_closed,
         test_unregistered_tool_fails_closed,
         test_verified_tool_history_is_supplied_without_tool_result_content,
         test_invalid_tool_arguments_fail_closed,
+        test_hybrid_search_count_followup_uses_local_result_count,
         test_status_question_with_no_verified_history_is_routed_as_status,
         test_pipe_joined_root_without_path_fails_closed,
         test_present_progressive_status_question_routes_without_execution,

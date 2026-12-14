@@ -1,0 +1,52 @@
+name: Safari browser adapter offline tests
+
+on:
+  push:
+    branches:
+      - feature/safari-browser-intelligence
+      - feature/topic-aware-source-authority
+      - feature/permissioned-cross-source-verification
+      - feature/emotion-engine
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches:
+      - feature/web-search
+      - feature/emotion-engine
+      - main
+
+jobs:
+  safari-adapter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate macOS launcher shell syntax
+        run: bash -n "Start ELSA.command" "Start ELSA Voice.command"
+      - name: Compile changed Python modules (Alexa identity, Safari, TTS and voice API)
+        run: python -m py_compile ELSA/search/web_query.py ELSA/search/web_sources.py ELSA/search/cross_source.py ELSA/test_cross_source.py ELSA/test_web_query.py ELSA/tools/mac/safari_browser.py ELSA/tools/web_tools.py ELSA/tools/specs.py ELSA/tools/registry.py ELSA/conversation/router.py ELSA/conversation/engine.py ELSA/conversation/test_router_intent.py ELSA/test_safari_browser.py ELSA/test_web_search.py ELSA/test_identity.py ELSA/run_app_acceptance.py voice/tts/clean.py voice/test_tts_clean.py voice/server.py
+      - name: Install project runtime and test dependencies
+        run: python -m pip install -r ELSA/requirements.txt
+      - name: Run universal web query understanding tests
+        run: python ELSA/test_web_query.py
+      - name: Run isolated HTTP worker contracts
+        run: python -m web_search.test_service
+      - name: Run web adapter and router regression tests
+        run: python ELSA/test_web_search.py
+      - name: Run semantic router contract tests
+        run: cd ELSA && PYTHONPATH=. python conversation/test_router_intent.py
+      - name: Run Safari adapter fixture tests (no Mac/browser/network)
+        run: python ELSA/test_safari_browser.py
+      - name: Run voice-safe TTS cleanup tests (no audio device required)
+        run: python -m voice.test_tts_clean
+      - name: Run integrated offline acceptance (existing app and conversation regressions)
+        run: python ELSA/run_app_acceptance.py --timeout 120
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build HUD
+        run: cd ui && npm ci --ignore-scripts && npm run build
