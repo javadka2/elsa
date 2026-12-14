@@ -223,6 +223,43 @@ _TOPIC_TERMS = {
     },
 }
 
+_TOPIC_SPECIFIC_TERMS = {
+    "health": {
+        "healthcare", "medical", "medicine", "clinical", "patient", "disease",
+        "treatment", "diagnosis", "hospital", "pharma", "drug", "پزشکی",
+        "سلامت", "درمان", "بیماری", "بیمار", "تشخیص", "بیمارستان", "دارو",
+    },
+    "law_policy": {
+        "law", "legal", "legislation", "regulation", "statute", "court",
+        "rights", "قانون", "حقوق", "قانونگذاری", "مقررات", "دادگاه",
+    },
+    "science": {
+        "science", "scientific", "physics", "chemistry", "biology", "astronomy",
+        "experiment", "علم", "علمی", "آزمایش", "فیزیک", "زیست", "نجوم",
+    },
+    "finance": {
+        "finance", "financial", "stock", "stocks", "shares", "earnings",
+        "revenue", "investor", "profit", "budget", "سهام", "بورس", "درآمد",
+        "سرمایه", "مالی", "اقتصاد", "بودجه",
+    },
+    "technology": {
+        "technology", "software", "api", "developer", "documentation", "docs",
+        "version", "security", "computer", "programming", "فناوری", "تکنولوژی",
+        "نرم", "افزار", "برنامه", "نویسی", "مستندات", "نسخه", "امنیت",
+    },
+    "sports": {
+        "sport", "sports", "football", "soccer", "basketball", "tennis",
+        "league", "match", "player", "team", "tournament", "ورزش", "فوتبال",
+        "بسکتبال", "تنیس", "لیگ", "مسابقه", "بازیکن", "تیم",
+    },
+    "entertainment": {
+        "film", "movie", "series", "television", "actor", "actress", "director",
+        "cast", "album", "music", "cinema", "entertainment", "فیلم", "سینما",
+        "سریال", "بازیگر", "کارگردان", "موسیقی", "آلبوم",
+    },
+}
+
+
 _OFFICIAL_PRIMARY_CUES = (
     "official", "press release", "newsroom", "investor relations", "annual report",
     "official statement", "official guidance", "official statistics", "filing",
@@ -262,8 +299,12 @@ def _query_topic(query: str) -> tuple[str, list[str]]:
     }
     if not matches:
         return "general", []
-    highest = max(len(terms) for terms in matches.values())
-    winners = [topic for topic, terms in matches.items() if len(terms) == highest]
+    weights = {
+        topic: len(terms) + len(set(terms) & _TOPIC_SPECIFIC_TERMS.get(topic, set()))
+        for topic, terms in matches.items()
+    }
+    highest = max(weights.values())
+    winners = [topic for topic, score in weights.items() if score == highest]
     if len(winners) != 1:
         return "mixed", sorted({term for topic in winners for term in matches[topic]})
     topic = winners[0]

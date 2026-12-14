@@ -157,6 +157,7 @@ def test_topic_aware_source_authority_profiles_are_role_specific():
     }
     profile = topic_authority_profile("medical clinical guideline diabetes", health_official)
     assert topic_authority_profile("راهنمای پزشکی و درمان", health_official)["topic"] == "health"
+    assert topic_authority_profile("medical research", health_official)["topic"] == "health"
     assert profile["topic"] == "health"
     assert profile["role"] == "official_primary"
     assert profile["fit"] == "strong"
