@@ -2,9 +2,11 @@
 import unittest
 
 from emotion.voice import (
+    LiveVoiceExpression,
     VoiceExpressionProfile,
     derive_voice_expression,
     fish_direction_stream,
+    hold_final_sentence,
 )
 
 
@@ -81,6 +83,43 @@ class VoiceExpressionTests(unittest.TestCase):
         self.assertEqual(
             list(fish_direction_stream(["Hello, ", "how are you?"], profile)),
             ["[warm and sincere] Hello, ", "how are you?"],
+        )
+
+    def test_live_profile_changes_apply_to_the_next_sentence(self):
+        live = LiveVoiceExpression({"direction": "bright and upbeat", "speed": 1.02})
+
+        def source():
+            yield "The first sentence. "
+            live.update({"direction": "soft and gentle", "speed": 0.98})
+            yield "The second sentence. "
+
+        self.assertEqual(
+            list(fish_direction_stream(source(), live)),
+            [
+                "[bright and upbeat] The first sentence. ",
+                "[soft and gentle, with slightly slower pacing] The second sentence. ",
+            ],
+        )
+
+    def test_final_sentence_wait_does_not_delay_the_first_sentence(self):
+        live = LiveVoiceExpression({"direction": "bright"})
+        yielded = []
+
+        def source():
+            yield "First sentence. "
+            yielded.append("first")
+            live.update({"direction": "gentle"})
+            yield "Final sentence. "
+
+        output = list(hold_final_sentence(source(), live, wait_seconds=0.0))
+        self.assertEqual(yielded, ["first"])
+        self.assertEqual(output, ["First sentence. ", "Final sentence. "])
+
+    def test_single_sentence_is_not_held_for_a_live_update(self):
+        live = LiveVoiceExpression({"direction": "balanced"})
+        self.assertEqual(
+            list(hold_final_sentence(["A short answer."], live, wait_seconds=1.0)),
+            ["A short answer."],
         )
 
     def test_missing_profile_leaves_text_unchanged(self):
