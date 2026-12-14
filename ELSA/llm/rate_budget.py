@@ -73,6 +73,8 @@ class RateBudget:
         self.clock, self.sleep = clock, sleep
         self.budgets: dict[str, Budget] = defaultdict(Budget)
         self.locks: dict[str, asyncio.Lock] = {}
+        self.background_tasks: dict[str, asyncio.Task] = {}
+        self.foreground_waiters: dict[str, int] = defaultdict(int)
         self.stats: dict[tuple[str, str], dict[str, int]] = {}
         self.active_foreground = 0
 
@@ -119,14 +121,49 @@ class RateBudget:
     @asynccontextmanager
     async def slot(self, model: str, messages: list[dict], *, background=False, max_wait=60.0, estimated_output=512):
         lock = self.locks.setdefault(model, asyncio.Lock())
-        # Background work is best effort, never queued or retried. A summary
-        # needs observed headroom, not just an idle UI.
-        if background and (lock.locked() or self.active_foreground):
-            raise AdmissionDeferred("background deferred")
-        if not background:
-            self.active_foreground += 1
+        current_task = asyncio.current_task()
+
+        if background:
+            # Background requests are opportunistic and must never hold up a
+            # foreground turn. Refuse them if a foreground is active or queued.
+            if lock.locked() or self.active_foreground or self.foreground_waiters[model]:
+                raise AdmissionDeferred("background deferred")
+            async with lock:
+                if self.active_foreground or self.foreground_waiters[model]:
+                    raise AdmissionDeferred("background deferred")
+                if current_task is not None:
+                    self.background_tasks[model] = current_task
+                try:
+                    b = self.budgets[model]
+                    now = self.clock()
+                    estimated = estimate_input(messages)
+                    needed = estimated + estimated_output if estimated else 0
+                    remaining = b.remaining if b.reset > now else None
+                    if b.requests == 0 and b.requests_reset > now:
+                        raise AdmissionDeferred("daily request limit", b.requests_reset - now)
+                    wait = max(0.0, b.blocked_until - now)
+                    reserve = max(1024, int((b.limit or 0) * .4))
+                    if not needed or remaining is None or remaining < needed + reserve or wait:
+                        raise AdmissionDeferred("background deferred")
+                    yield
+                finally:
+                    if current_task is not None and self.background_tasks.get(model) is current_task:
+                        self.background_tasks.pop(model, None)
+            return
+
+        # A foreground request takes priority over an in-flight background
+        # appraisal/summary. Cancelling it releases the shared per-model lock;
+        # the caller is responsible for preserving/re-queuing its work.
+        self.foreground_waiters[model] += 1
+        background_task = self.background_tasks.get(model)
+        if background_task is not None and not background_task.done():
+            background_task.cancel()
+        self.active_foreground += 1
+        acquired = False
         try:
             async with lock:
+                acquired = True
+                self.foreground_waiters[model] -= 1
                 b = self.budgets[model]
                 now = self.clock()
                 estimated = estimate_input(messages)
@@ -135,11 +172,7 @@ class RateBudget:
                 if b.requests == 0 and b.requests_reset > now:
                     raise AdmissionDeferred("daily request limit", b.requests_reset - now)
                 wait = max(0.0, b.blocked_until - now)
-                if background:
-                    reserve = max(1024, int((b.limit or 0) * .4))
-                    if not needed or remaining is None or remaining < needed + reserve or wait:
-                        raise AdmissionDeferred("background deferred")
-                elif remaining is not None and b.limit and 0 < needed <= b.limit and remaining < needed:
+                if remaining is not None and b.limit and 0 < needed <= b.limit and remaining < needed:
                     wait = max(wait, b.reset - now + .3)
                 # If the estimate is above the whole limit, waiting for a full
                 # window cannot help. Let the server decide instead of looping.
@@ -150,8 +183,11 @@ class RateBudget:
                     await self.sleep(wait)
                 yield
         finally:
-            if not background:
-                self.active_foreground -= 1
+            if not acquired:
+                self.foreground_waiters[model] -= 1
+            if self.foreground_waiters[model] <= 0:
+                self.foreground_waiters.pop(model, None)
+            self.active_foreground -= 1
 
 
 def fit_request(messages, output, limit, purpose):
