@@ -161,9 +161,15 @@ class Router:
         from tools.web_tools import (
             web_candidate, explicit_web_candidate, web_followup_candidate,
             direct_web_request, direct_web_link_action, direct_hybrid_request,
+            direct_hybrid_compare_request,
         )
         recent_web = bool(tool_activity and tool_activity[-1].get("tool") in {"web_search", "web_link_action", "hybrid_search"}
                           and tool_activity[-1].get("status") == "completed")
+        recent_hybrid = bool(tool_activity and tool_activity[-1].get("tool") == "hybrid_search"
+                             and tool_activity[-1].get("status") == "completed")
+        direct_compare = direct_hybrid_compare_request(text, recent_hybrid)
+        if direct_compare is not None:
+            return direct_compare
         direct_hybrid = direct_hybrid_request(text)
         if direct_hybrid is not None:
             return direct_hybrid
