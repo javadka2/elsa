@@ -214,6 +214,56 @@ def _extract_subject(value: str):
     return "", ""
 
 
+def _extract_news_subject(value: str) -> str:
+    """Extract the topic from natural-language latest-news requests in English or Persian."""
+    text = _EXPLICIT_PREFIX.sub("", str(value or "")).strip()
+    text = re.sub(
+        r"^(?:please\s+)?(?:(?:can|could)\s+you\s+)?",
+        "",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(
+        r"^(?:لطفا\s*)?(?:(?:میتونی|می\s*تونی|می\s*توانی|میشه|می\s*شه|ممکنه)\s+)?",
+        "",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(
+        r"^(?:راجب|راجع\s*به|درباره|در\s*مورد|پیرامون)\s+",
+        "",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(
+        r"\s+(?:بهم\s+بگی|به\s+من\s+بگی|بهم\s+بگو|برام\s+بگو|به\s+من\s+بگو|بگو|بهم\s+بگید)\s*[؟?.!]*$",
+        "",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(r"^(?:what\s+(?:are|is)|tell me|give me|show me)\s+", "", text, flags=re.I)
+    text = re.sub(r"\s*[؟?.!]+$", "", text).strip()
+
+    patterns = (
+        r"^(?:the\s+)?(?:latest|newest|most recent|recent|current|breaking|today(?:'s)?|this week's?)\s+"
+        r"(?:news|headlines|updates|developments)\s+(?:about|on|for|in|regarding)\s+(.+)$",
+        r"^(?:the\s+)?(?:latest|newest|most recent|recent|current|breaking)\s+"
+        r"(.+?)\s+(?:news|headlines|updates|developments)$",
+        r"^(?:news|headlines|updates|developments)\s+(?:about|on|for|in|regarding)\s+(.+)$",
+        r"^(?:جدیدترین|تازه.?ترین|آخرین)\s+(?:اخبار|خبرهای|خبر)\s+(.+)$",
+        r"^(?:اخبار|خبرهای|خبر)\s+(?:(?:جدیدترین|تازه.?ترین|آخرین|جدید)\s+)?"
+        r"(?:(?:درباره|راجع\s*به|راجب|در\s*مورد|پیرامون)\s+)?(.+)$",
+    )
+    for pattern in patterns:
+        match = re.match(pattern, text, flags=re.I)
+        if not match:
+            continue
+        subject = _clean_subject(match.group(1))
+        if subject and not _private_subject(subject):
+            return subject
+    return ""
+
+
 def _ranking_metric(value: str) -> str:
     if re.search(r"best[- ]selling|best selling", value, re.I):
         return "sales"
@@ -266,17 +316,22 @@ def _clean_search_query(value: str) -> str:
 def understand_web_query(text: str) -> WebQueryPlan:
     """Classify a public research request and produce a neutral search-engine query.
 
-    The original wording should still be used for answer synthesis and user-visible
-    context. Only the search_query is sent to the retrieval provider.
+    The original wording remains available for answer synthesis. A dispatch
+    wrapper and conversational framing are removed only for intent/topic
+    extraction, so providers receive the actual subject rather than the
+    sentence used to ask for the search.
     """
     raw = normalize_text(str(text or "")).strip()
     language = "fa" if re.search(r"[\u0600-\u06ff]", raw) else "en"
     site = requested_site(raw)
     explicit = bool(_EXPLICIT_PREFIX.match(raw))
-    ranking = bool(_RANKING.search(raw))
-    current = bool(_CURRENT.search(raw))
-    comparison = bool(_COMPARISON.search(raw))
-    subject_kind, subject = _extract_subject(raw)
+    query_text = _EXPLICIT_PREFIX.sub("", raw).strip()
+
+    ranking = bool(_RANKING.search(query_text))
+    current = bool(_CURRENT.search(query_text))
+    comparison = bool(_COMPARISON.search(query_text))
+    subject_kind, subject = _extract_subject(query_text)
+    news_subject = _extract_news_subject(query_text)
 
     if ranking:
         subject_kind, subject = "", ""
@@ -284,6 +339,9 @@ def understand_web_query(text: str) -> WebQueryPlan:
     elif comparison:
         subject_kind, subject = "", ""
         intent = "comparison"
+    elif news_subject:
+        subject_kind, subject = "news", news_subject
+        intent = "news"
     elif current:
         if subject_kind in {"definition", "about"}:
             subject_kind, subject = "", ""
@@ -302,13 +360,13 @@ def understand_web_query(text: str) -> WebQueryPlan:
         intent = "conversation"
 
     # Weather has a dedicated local integration; do not steal those requests.
-    weather_only = bool(_WEATHER.search(raw)) and not bool(
-        re.search(r"\b(?:news|research|study|report|industry|market)\b|خبر|تحقیق|گزارش", raw, re.I)
+    weather_only = bool(_WEATHER.search(query_text)) and not bool(
+        re.search(r"\b(?:news|research|study|report|industry|market)\b|خبر|تحقیق|گزارش", query_text, re.I)
     )
     private = bool(subject and _private_subject(subject))
-    personal_query = bool(_PERSONAL_QUERY.search(raw))
-    local_file_query = bool(_LOCAL_FILE_QUERY.search(raw)) and not site
-    live_app_query = bool(_LIVE_APP_QUERY.search(raw))
+    personal_query = bool(_PERSONAL_QUERY.search(query_text))
+    local_file_query = bool(_LOCAL_FILE_QUERY.search(query_text)) and not site
+    live_app_query = bool(_LIVE_APP_QUERY.search(query_text))
     local_context = local_file_query or live_app_query
     should_search = bool(
         explicit
@@ -325,14 +383,20 @@ def understand_web_query(text: str) -> WebQueryPlan:
         )
     )
 
-    if subject_kind:
+    if subject_kind == "news":
+        query = (
+            f"{subject} آخرین اخبار امروز"
+            if language == "fa"
+            else f"{subject} latest news today"
+        )
+    elif subject_kind:
         query = subject
     else:
-        query = _clean_search_query(raw)
+        query = _clean_search_query(query_text)
 
     if subject_kind == "person" and not re.search(
         r"\b(?:current|latest|today|now|president|prime minister|ceo|leader)\b|فعلی|امروز|کنونی",
-        raw,
+        query_text,
         re.I,
     ):
         query += " biography career notable works" if language == "en" else " زندگی نامه حرفه آثار"
@@ -341,12 +405,12 @@ def understand_web_query(text: str) -> WebQueryPlan:
     elif subject_kind == "about":
         query += " overview background facts" if language == "en" else " معرفی پیشینه اطلاعات"
 
-    metric = _ranking_metric(raw) if ranking else ""
+    metric = _ranking_metric(query_text) if ranking else ""
     if ranking:
         if metric == "revenue":
-            if re.search(r"\b(?:series|shows?|tv)\b|سریال", raw, re.I):
+            if re.search(r"\b(?:series|shows?|tv)\b|سریال", query_text, re.I):
                 extra = "TV series revenue earnings" if language == "en" else "درآمد سریال ها حق پخش درآمد پخش آنلاین"
-            elif re.search(r"\b(?:movies?|films?)\b|فیلم", raw, re.I):
+            elif re.search(r"\b(?:movies?|films?)\b|فیلم", query_text, re.I):
                 extra = "worldwide box office gross" if language == "en" else "فروش جهانی گیشه"
             else:
                 extra = "worldwide revenue earnings" if language == "en" else "درآمد جهانی"
@@ -365,7 +429,7 @@ def understand_web_query(text: str) -> WebQueryPlan:
 
     query = re.sub(r"\s+", " ", query).strip(" .")
     if not query:
-        query = _clean_search_query(raw)
+        query = _clean_search_query(query_text)
     return WebQueryPlan(
         should_search=should_search,
         intent=intent,
@@ -373,11 +437,9 @@ def understand_web_query(text: str) -> WebQueryPlan:
         site=site,
         subject=subject,
         ranking_metric=metric,
-        time_scope=_time_scope(raw),
+        time_scope=_time_scope(query_text) or ("current" if subject_kind == "news" else ""),
         language=language,
     )
-
-
 
 def research_queries(text: str, mode: str = "smart") -> list[str]:
     """Build bounded, intent-aware query variants without an extra model call.
@@ -401,6 +463,9 @@ def research_queries(text: str, mode: str = "smart") -> list[str]:
         elif plan.intent == "ranking":
             variants = [f"{primary} روش رتبه بندی داده ها منابع",
                         f"{primary} آمار تاریخی معیارهای مقایسه"]
+        elif plan.intent == "news":
+            variants = [f"{subject} اطلاعیه های رسمی و اخبار امروز",
+                        f"{subject} تحولات اخیر گزارش های خبری مستقل"]
         elif plan.intent == "current":
             variants = [f"{primary} تازه ترین اطلاعیه ها اخبار رسمی",
                         f"{primary} به روزرسانی های اخیر تاریخ انتشار"]
@@ -420,6 +485,9 @@ def research_queries(text: str, mode: str = "smart") -> list[str]:
         elif plan.intent == "ranking":
             variants = [f"{primary} ranking methodology data sources",
                         f"{primary} historical statistics independent datasets"]
+        elif plan.intent == "news":
+            variants = [f"{subject} latest news official announcements",
+                        f"{subject} recent developments independent reports"]
         elif plan.intent == "current":
             variants = [f"{primary} latest official announcements updates",
                         f"{primary} recent developments release dates"]
