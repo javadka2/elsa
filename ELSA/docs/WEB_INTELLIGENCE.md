@@ -87,3 +87,25 @@ Live cases (run after configuring a provider):
 16. General account actions, sign-in and form submission remain out of scope; do not mark unrestricted browser automation accepted.
 
 The standalone worker's eight mock-transport/security tests, web adapter/router regressions, Safari adapter fake-runner/content-extraction/open-link checks, full integrated offline suite and HUD build run in CI. Live Safari, actual RAM delta, macOS permissions and real browser acceptance still require testing on the user's Mac. The feature branch is a development branch, not a merged release.
+
+
+## Controlled local/web hybrid retrieval
+
+The hybrid_search tool is available only when the current user request explicitly
+names both local files and public web search and includes a search action. It
+runs the existing local Deep Search and the public Web Search as separate
+operations, displays their results under separate headings, and retains the
+local hits for file follow-ups.
+
+The only query sent to the public provider is the topic extracted from the
+user's own request. Local file contents, excerpts, paths, filenames, SQLite
+index rows and local retrieval results are never passed to Web Search or its
+cloud synthesis/verification pass. The local and web result payloads remain
+separate and carry separate provenance. A path, credential, key or private
+identifier in the extracted topic blocks the hybrid request before either
+search runs; a remaining local-resource reference suppresses only the web lane.
+
+This is retrieval orchestration, not automatic document-to-web fact checking.
+Sharing selected local excerpts for content-level comparison is a separate
+capability and must require a distinct, explicit user approval; it is not
+performed by Hybrid Search.

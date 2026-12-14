@@ -156,3 +156,29 @@ No Groq requests are made by this benchmark. The full Deep Search experience,
 including the Groq query planner, requires separate real-HUD acceptance tests.
 Do not declare the phase passed until those and representative file/resource
 tests have been reviewed.
+
+
+## Controlled Hybrid Search (local + public web)
+
+When a request explicitly asks to search both local files and the public web,
+ELSA runs Deep Search and Web Search as two separate evidence lanes. For example:
+
+- Search my files and the web for Docker migration
+- فایل‌های من و اینترنت رو برای Docker migration جست‌وجو کن
+
+The topic is extracted from the user's request and validated before the public
+search starts. The local search receives the topic and the selected local root;
+the web provider receives only the extracted public topic. Local file contents,
+paths, snippets, filenames and index records are not added to the web request
+or the web synthesis prompt. The result labels local hits separately from public
+sources and retains the local file hits for normal file follow-ups.
+
+A request that contains a local path, credential, key or private identifier is
+rejected before either lane runs. If the topic still refers to a private local
+resource after extraction, Web Search is skipped. A request that mentions only
+local files or only the web does not authorize Hybrid Search.
+
+This phase combines retrieval and preserves provenance; it does not claim that
+local documents have been fact-checked against web sources. Content-level
+cross-source comparison requires a separate explicit consent step and is not
+enabled by this workflow.

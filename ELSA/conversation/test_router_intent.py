@@ -47,6 +47,22 @@ def run_route(response, text, messages, activity=None, active_directory=None):
     return result, llm.calls
 
 
+
+
+def test_explicit_hybrid_search_routes_before_local_and_web_parsers():
+    samples = (
+        "Search my files and the web for Docker migration",
+        "فایل‌های من و اینترنت رو برای Docker migration جست‌وجو کن",
+    )
+    for text in samples:
+        result, calls = run_route(
+            {}, text, [{"role":"user","content":text}],
+        )
+        assert result["type"] == "tool"
+        assert result["tool"] == "hybrid_search"
+        assert result["arguments"]["query"] == text
+        assert calls == []
+
 def test_conceptual_search_question_is_not_an_operation():
     text = "تفاوت جست‌وجوی معمولی فایل‌ها با جست‌وجوی معنایی چیه؟"
     messages = [
@@ -347,6 +363,7 @@ def test_present_progressive_status_question_routes_without_execution():
 
 if __name__ == "__main__":
     tests = [
+        test_explicit_hybrid_search_routes_before_local_and_web_parsers,
         test_conceptual_search_question_is_not_an_operation,
         test_folder_enumeration_uses_directory_listing_tool,
         test_low_confidence_or_missing_intent_fails_closed,

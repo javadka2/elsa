@@ -90,6 +90,80 @@ def test_explicit_and_local_routing_helpers():
 
 
 
+
+
+def test_explicit_hybrid_scope_and_topic_extraction():
+    english = "Search my files and the web for Docker migration"
+    persian = "فایل‌های من و اینترنت رو برای Docker migration جست‌وجو کن"
+    assert web.hybrid_search_candidate(english)
+    assert web.hybrid_search_candidate(persian)
+    assert web._hybrid_topic_query(english) == "Docker migration"
+    assert web._hybrid_topic_query(persian) == "Docker migration"
+    assert web.direct_hybrid_request(english)["tool"] == "hybrid_search"
+    assert web.direct_hybrid_request(english)["arguments"]["mode"] == "smart"
+    assert web.direct_hybrid_request("Deep search my files and the web for Docker")["arguments"]["mode"] == "deep"
+    assert not web.hybrid_search_candidate("Search my files for Docker migration")
+    assert not web.hybrid_search_candidate("Search the web for Docker migration")
+    assert not web.hybrid_search_candidate("What is the difference between my files and the web?")
+
+
+async def test_hybrid_search_keeps_local_and_remote_evidence_separate():
+    query = "Search my files and the web for Docker migration"
+    local_result = ToolResult(
+        text="LOCAL_ONLY_SENTINEL: private draft found.",
+        data={"items":[{"path":"/tmp/private-draft.txt","name":"private-draft.txt","kind":"text"}],"count":1},
+    )
+    web_result = ToolResult(
+        text="Public web answer with source citations.",
+        data={"web_sources":[{"title":"Public Docker guide","url":"https://example.org/docker"}],
+              "evidence_audit":{"verification_status":"completed"}},
+    )
+    captured = {}
+    parent = {"request":query,"cache":{},"emit":lambda event: None}
+    token = web.web_context.set(parent)
+    try:
+        async def fake_web_search(public_query, **kwargs):
+            child = web.web_context.get()
+            captured.update({
+                "query":public_query,
+                "context_request":child.get("request"),
+                "context_keys":sorted(child.keys()),
+            })
+            assert "LOCAL_ONLY_SENTINEL" not in repr(child)
+            child["next"] = {"at":123.0,"sources":[{"title":"Public Docker guide","url":"https://example.org/docker"}]}
+            return web_result
+
+        with patch("tools.file_query_tools.deep_search", new=AsyncMock(return_value=local_result)) as local_search, \
+             patch.object(web, "web_search", new=AsyncMock(side_effect=fake_web_search)) as remote_search:
+            result = await web.hybrid_search(query, language="en")
+
+        assert result.ok
+        assert local_search.await_args.args[0] == "Docker migration"
+        assert remote_search.await_args.args[0] == "Docker migration"
+        assert captured["query"] == captured["context_request"] == "Docker migration"
+        assert "LOCAL_ONLY_SENTINEL" not in repr(captured)
+        assert parent["next"]["sources"][0]["title"] == "Public Docker guide"
+        assert result.data["hybrid"]["privacy"]["local_file_content_sent_to_web"] is False
+        assert result.data["hybrid"]["privacy"]["local_file_paths_sent_to_web"] is False
+        assert result.data["items"][0]["name"] == "private-draft.txt"
+        assert "LOCAL_ONLY_SENTINEL" in result.text
+        assert "Public web answer" in result.text
+    finally:
+        web.web_context.reset(token)
+
+
+async def test_hybrid_search_fails_closed_for_private_identifiers_and_requires_both_scopes():
+    private_query = "Search my files and the web for /Users/alex/private.txt"
+    with patch("tools.file_query_tools.deep_search", new=AsyncMock()) as local_search, \
+         patch.object(web, "web_search", new=AsyncMock()) as remote_search:
+        private = await web.hybrid_search(private_query, language="en")
+        assert not private.ok and private.error == "private_query"
+        assert local_search.await_count == 0 and remote_search.await_count == 0
+
+        denied = await web.hybrid_search("Search my files for Docker migration", language="en")
+        assert not denied.ok and denied.error == "consent_required"
+        assert local_search.await_count == 0 and remote_search.await_count == 0
+
 def test_provider_selection_prefers_configured_api_then_safari():
     with patch.dict(os.environ, {}, clear=True):
         assert web._selected_provider() == "safari"
@@ -675,6 +749,9 @@ async def test_web_link_action_uses_only_recent_extracted_links():
 def main():
     worker_tests()
     test_explicit_and_local_routing_helpers()
+    test_explicit_hybrid_scope_and_topic_extraction()
+    asyncio.run(test_hybrid_search_keeps_local_and_remote_evidence_separate())
+    asyncio.run(test_hybrid_search_fails_closed_for_private_identifiers_and_requires_both_scopes())
     test_provider_selection_prefers_configured_api_then_safari()
     asyncio.run(test_auto_provider_uses_safari_without_external_configuration())
     asyncio.run(test_context_cache_privacy_and_events())
@@ -687,7 +764,7 @@ def main():
     test_source_independence_profiles_and_content_similarity()
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
-    print("Web adapter and router regression checks passed (13/13)")
+    print("Web adapter and router regression checks passed (16/16)")
 
 
 if __name__ == "__main__":

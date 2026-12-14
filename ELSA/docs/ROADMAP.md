@@ -79,13 +79,15 @@ Implementation progress (feature/web-search):
 - [x] Cross-domain near-duplicate/syndication signals in retrieval and evidence auditing; avoid counting same-publisher or near-identical copies as independent corroboration.
 - [x] Topic-aware source-role fit signals for health, law/policy, science, finance, technology, sports and entertainment; small relevance tie-breaker only, no source-quality verdict.
 - [x] Broader semantic contradiction detection across differently worded source claims, with canonical relation/value matching, shared subject and comparable-scope checks, exact quote validation and affected-claim suppression.
-- [ ] Permissioned local/web hybrid comparison.
+- [x] Explicit dual-scope Hybrid Search orchestration: local Deep Search and public Web Search run as separate evidence lanes with provenance retained.
+- [x] Privacy boundary: only the user-authored topic reaches Web Search; local file contents, paths, names and index records stay local.
+- [ ] Content-level comparison of selected local excerpts with remote evidence, behind a separate explicit consent step.
 
 - Add live web search and page retrieval.
 - Cite sources and distinguish retrieved facts from inference.
 - Support follow-up questions over retrieved pages.
-- Combine local Deep Search and Web Search when the user asks a question that needs both, while keeping local and remote sources distinguishable.
-- Respect privacy boundaries before sending local file content to remote services.
+- [x] Combine local Deep Search and Web Search only when the user explicitly requests both, while keeping local and remote sources distinguishable.
+- [x] Respect privacy boundaries: no local file content is sent to remote services by Hybrid Search.
 
 ## 4. Voice
 

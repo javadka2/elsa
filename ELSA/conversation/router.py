@@ -158,9 +158,15 @@ class Router:
         active_directory: str | None = None,
     ) -> dict:
         normalized = routing_text(text).strip().casefold()
-        from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate, direct_web_request, direct_web_link_action
-        recent_web = bool(tool_activity and tool_activity[-1].get("tool") in {"web_search", "web_link_action"}
+        from tools.web_tools import (
+            web_candidate, explicit_web_candidate, web_followup_candidate,
+            direct_web_request, direct_web_link_action, direct_hybrid_request,
+        )
+        recent_web = bool(tool_activity and tool_activity[-1].get("tool") in {"web_search", "web_link_action", "hybrid_search"}
                           and tool_activity[-1].get("status") == "completed")
+        direct_hybrid = direct_hybrid_request(text)
+        if direct_hybrid is not None:
+            return direct_hybrid
         # A clearly explicit public web request must not be interpreted as a
         # filesystem query or an installed-app launch. Semantic routing still
         # distinguishes questions, site search and browser interaction.
@@ -1027,7 +1033,7 @@ class Router:
         now = datetime.now().astimezone()
         from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate, explicit_urls, direct_web_link_action
         current = next((str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"), "")
-        recent_web = bool(tool_activity and tool_activity[-1].get("tool") in {"web_search", "web_link_action"}
+        recent_web = bool(tool_activity and tool_activity[-1].get("tool") in {"web_search", "web_link_action", "hybrid_search"}
                           and tool_activity[-1].get("status") == "completed")
         is_web_followup = web_followup_candidate(current, recent_web)
 
@@ -1297,6 +1303,12 @@ class Router:
             if direct_link_action is None:
                 return {"type": "message"}
             return direct_link_action
+
+        if tool_name == "hybrid_search":
+            # The hybrid tool re-validates the user's explicit dual-scope request
+            # and extracts the topic itself; never accept a model-invented query.
+            arguments = dict(arguments)
+            arguments["query"] = current
 
         if tool_name == "web_search":
             # Never accept a model-invented query or URL from prior history.

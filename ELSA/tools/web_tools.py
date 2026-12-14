@@ -60,6 +60,134 @@ def web_candidate(text):
     return bool(re.search(WEB_PATTERN, text, re.I)) or understand_web_query(text).should_search
 
 
+
+# Hybrid search is deliberately opt-in: both local and public-web scopes,
+# joined by an explicit conjunction and a search verb, must be present.
+HYBRID_LOCAL_PATTERN = (
+    r"\b(?:my|local|this)\s+(?:files?|documents?|folders?|computer|mac|laptop|project)\b|"
+    r"\b(?:files?|documents?)\s+(?:on|in)\s+my\s+(?:mac|computer|laptop)\b|"
+    r"فایل(?:‌| )?(?:های?|ها)(?:\s*(?:من|خودم)|(?:م|مون|مان))|"
+    r"اسناد\s*(?:من|خودم)|"
+    r"(?:مک|کامپیوتر|لپ.?تاپ|پروژه)\s*(?:من|خودم)"
+)
+HYBRID_PUBLIC_PATTERN = (
+    r"\b(?:the\s+)?(?:web|internet|online(?:\s+sources?)?|public\s+sources?)\b|"
+    r"وب(?:‌| )?سرچ|جست.?وجوی\s+وب|اینترنت|منابع\s+آنلاین"
+)
+HYBRID_ACTION_PATTERN = (
+    r"\b(?:search|look up|find|research|check|compare|cross-check|investigate|look through)\b|"
+    r"جست.?وجو|سرچ|بگرد|پیدا|بررسی|مقایسه|تحقیق|ببین"
+)
+HYBRID_JOIN_PATTERN = (
+    r"\b(?:and|plus|along with|as well as|both)\b|"
+    r"\sو\s|به\s*همراه|همزمان"
+)
+
+
+def hybrid_search_candidate(text: str) -> bool:
+    """True only for an explicit request to search both local files and public web."""
+    value = str(text or "")
+    return (
+        bool(re.search(HYBRID_LOCAL_PATTERN, value, re.I))
+        and bool(re.search(HYBRID_PUBLIC_PATTERN, value, re.I))
+        and bool(re.search(HYBRID_ACTION_PATTERN, value, re.I))
+        and (
+            bool(re.search(HYBRID_JOIN_PATTERN, value, re.I))
+            or bool(re.search(r"هم.{1,100}هم", value))
+        )
+    )
+
+
+def _hybrid_topic_query(query: str) -> str:
+    """Extract only the user-authored research topic, not local/web scope instructions."""
+    value = str(query or "").strip()
+    if not value:
+        return ""
+
+    matches = []
+    for pattern in (
+        r"\b(?:for|about|regarding|on the topic of)\s+(.+)$",
+        r"(?:برای|درباره|راجع\s*به|در\s*مورد)\s+(.+)$",
+    ):
+        matches.extend(re.findall(pattern, value, flags=re.I))
+    topic = matches[-1] if matches else value
+
+    topic = re.sub(
+        r"\s+(?:(?:and|plus|along with)\s+)?(?:on\s+)?(?:the\s+)?"
+        r"(?:my|local)\s+(?:files?|documents?|folders?)\b.*$",
+        "", topic, flags=re.I,
+    )
+    topic = re.sub(
+        r"\s+(?:(?:and|plus)\s+)?(?:on\s+)?(?:the\s+)?"
+        r"(?:web|internet|online(?:\s+sources?)?)\b.*$",
+        "", topic, flags=re.I,
+    )
+    topic = re.sub(
+        r"\s+(?:و|همزمان|به\s*همراه)\s*"
+        r"(?:فایل(?:‌| )?(?:های?|ها)|اسناد|وب(?:‌| )?سرچ|اینترنت|منابع\s+آنلاین).*$",
+        "", topic, flags=re.I,
+    )
+    topic = re.sub(
+        r"\s+(?:توی|داخل|در)\s+(?:فایل(?:‌| )?(?:های?|ها)|اسناد)"
+        r"(?:\s*(?:من|خودم|هام|هایم))?.*$",
+        "", topic, flags=re.I,
+    )
+    topic = re.sub(
+        r"\s+(?:رو|را)?\s*(?:جست.?وجو|سرچ|بررسی|مقایسه|بگرد|پیدا\s*کن|کن)\s*$",
+        "", topic, flags=re.I,
+    )
+
+    if not matches:
+        topic = re.sub(
+            r"^\s*(?:please\s+)?(?:search|look up|find|research|check|compare|"
+            r"cross-check|investigate|look through)\s+",
+            "", topic, flags=re.I,
+        )
+        topic = re.sub(HYBRID_LOCAL_PATTERN, " ", topic, flags=re.I)
+        topic = re.sub(HYBRID_PUBLIC_PATTERN, " ", topic, flags=re.I)
+        topic = re.sub(HYBRID_JOIN_PATTERN, " ", topic, flags=re.I)
+        topic = re.sub(
+            r"\b(?:both|my|the|local|online|public|for|about|in|on|across|within|"
+            r"please|can|you|also)\b",
+            " ", topic, flags=re.I,
+        )
+        topic = re.sub(
+            r"(?<!\w)(?:هم|رو|را|کن|بگرد|جستجو|جست‌وجو|بررسی|مقایسه)(?!\w)",
+            " ", topic,
+        )
+        topic = re.sub(
+            r"\s+(?:رو|را)?\s*(?:جست.?وجو|سرچ|بررسی|مقایسه|بگرد|پیدا\s*کن|کن)\s*$",
+            "", topic, flags=re.I,
+        )
+
+    topic = re.sub(
+        r"\s+(?:and|then)\s+(?:compare|cross-check|check|search|look up)\b.*$",
+        "", topic, flags=re.I,
+    )
+    topic = re.sub(r"\s+", " ", topic).strip(" \t\r\n.,;:!?؟،؛'\"")
+    topic = re.sub(r"\s+(?:رو|را)$", "", topic).strip()
+    return topic[:300] if len(topic) >= 2 else ""
+
+
+def direct_hybrid_request(text: str) -> dict | None:
+    """Deterministically route an explicit dual-scope search without model ambiguity."""
+    if not hybrid_search_candidate(text):
+        return None
+    mode = "deep" if re.search(r"\bdeep\b|عمیق", text, re.I) else (
+        "quick" if re.search(r"\bquick\b|سریع", text, re.I) else "smart"
+    )
+    return {
+        "type": "tool",
+        "tool": "hybrid_search",
+        "arguments": {
+            "query": str(text),
+            "location": "computer",
+            "limit": 8,
+            "mode": mode,
+        },
+    }
+
+
 def explicit_web_candidate(text):
     return bool(re.search(EXPLICIT_PATTERN, text, re.I)) and not bool(re.search(LOCAL_PATTERN, text, re.I))
 
@@ -1368,3 +1496,139 @@ async def web_link_action(
         message = "لینک در تب جدید Safari باز شد." if language == "fa" else "The link is open in a new Safari tab."
     _event(stage="done", sources=cards, mode="smart", provider="safari", elapsed_ms=elapsed)
     return ToolResult(text=message, data={"web_link": selected, "opened_url": opened["url"]})
+
+
+
+async def hybrid_search(
+    query: str,
+    location: str = "computer",
+    types: str = "",
+    limit: int = 8,
+    mode: str = "smart",
+    language: str = "fa",
+) -> ToolResult:
+    """Run local Deep Search and public Web Search as separate, privacy-bounded lanes.
+
+    The user must explicitly request both scopes. Only the extracted user-authored
+    topic is sent to Web Search; local filenames, paths, metadata and file contents
+    are never included in the web request or its synthesis context.
+    """
+    if not isinstance(query, str) or not hybrid_search_candidate(query):
+        message = (
+            "برای اجرای جست‌وجوی ترکیبی باید صریحاً جست‌وجوی هم‌زمان در فایل‌های محلی و وب رو بخوای."
+            if language == "fa" else
+            "Hybrid Search requires an explicit request to search both local files and the public web."
+        )
+        return ToolResult(text=message, ok=False, error="consent_required")
+
+    topic = _hybrid_topic_query(query)
+    if not topic:
+        message = (
+            "موضوع جست‌وجو مشخص نشد؛ موضوعی رو که باید در هر دو منبع بررسی کنم واضح‌تر بگو."
+            if language == "fa" else
+            "I couldn't isolate the research topic. Please state the topic to search in both sources."
+        )
+        return ToolResult(text=message, ok=False, error="invalid_request")
+
+    # A path, credential, key or personal identifier is never forwarded to a
+    # remote provider or its model planner. Fail closed rather than guessing.
+    if re.search(PRIVATE_PATTERN, topic):
+        message = (
+            "موضوع شامل مسیر محلی یا شناسهٔ خصوصی به نظر می‌رسه؛ برای حفظ حریم خصوصی هیچ جست‌وجویی اجرا نکردم. "
+            "برای این مورد از جست‌وجوی صرفاً محلی استفاده کن."
+            if language == "fa" else
+            "The topic contains a local path or private identifier. I did not run either search; use local-only search for this request."
+        )
+        return ToolResult(text=message, ok=False, error="private_query")
+
+    from tools.file_query_tools import deep_search
+    try:
+        safe_limit = max(1, min(int(limit), 20))
+    except (TypeError, ValueError):
+        safe_limit = 8
+    if mode not in {"quick", "smart", "deep"}:
+        mode = "smart"
+    try:
+        local_value = await deep_search(
+            topic, location=location, types=types, limit=safe_limit, language=language,
+        )
+        local_result = local_value if isinstance(local_value, ToolResult) else ToolResult(text=str(local_value))
+    except Exception:
+        local_result = ToolResult(
+            text=("جست‌وجوی محلی کامل نشد." if language == "fa" else "Local Deep Search did not complete."),
+            ok=False, error="local_search_failed",
+        )
+
+    web_result: ToolResult | None = None
+    public_query = topic
+    if re.search(LOCAL_PATTERN, public_query, re.I):
+        web_message = (
+            "بخش وب اجرا نشد، چون موضوع هنوز به فایل یا محیط شخصی اشاره داره؛ فقط جست‌وجوی محلی انجام شد."
+            if language == "fa" else
+            "Web Search was skipped because the topic still refers to a private local resource; only local search was run."
+        )
+        web_result = ToolResult(text=web_message, ok=False, error="private_query")
+        public_query = ""
+    else:
+        parent_context = web_context.get() or {}
+        child_context = {
+            "request": public_query,
+            "previous": None,
+            "cache": parent_context.get("cache"),
+            "emit": parent_context.get("emit"),
+        }
+        token = web_context.set(child_context)
+        try:
+            web_value = await web_search(public_query, mode=mode, language=language)
+            web_result = web_value if isinstance(web_value, ToolResult) else ToolResult(text=str(web_value))
+        except Exception:
+            web_result = ToolResult(
+                text=("جست‌وجوی وب کامل نشد." if language == "fa" else "Public Web Search did not complete."),
+                ok=False, error="web_search_failed",
+            )
+        finally:
+            web_context.reset(token)
+        if child_context.get("next"):
+            parent_context["next"] = child_context["next"]
+
+    local_items = list(local_result.data.get("items") or [])
+    local_count = local_result.data.get("count", len(local_items))
+    local_header = "جست‌وجوی محلی — Deep Search" if language == "fa" else "Local search — Deep Search"
+    web_header = "جست‌وجوی عمومی — Web Search" if language == "fa" else "Public search — Web Search"
+    sections = [local_header + ":\n" + (local_result.text or ("نتیجه‌ای پیدا نشد." if language == "fa" else "No local matches."))]
+    if web_result is not None:
+        sections.append(web_header + ":\n" + (web_result.text or ("نتیجه‌ای پیدا نشد." if language == "fa" else "No public sources found.")))
+    text = "\n\n".join(sections)
+    any_success = local_result.ok or bool(web_result and web_result.ok)
+    return ToolResult(
+        text=text,
+        ok=any_success,
+        error=None if any_success else (local_result.error or (web_result.error if web_result else None) or "hybrid_failed"),
+        data={
+            "items": local_items,
+            "count": local_count,
+            "hybrid": {
+                "query": topic,
+                "privacy": {
+                    "explicit_dual_scope_request": True,
+                    "local_file_content_sent_to_web": False,
+                    "local_file_paths_sent_to_web": False,
+                    "web_query": public_query or None,
+                },
+                "local": {
+                    "ok": local_result.ok,
+                    "count": local_count,
+                    "items": local_items,
+                    "plan": local_result.data.get("plan", {}),
+                    "error": local_result.error,
+                },
+                "web": {
+                    "ok": bool(web_result and web_result.ok),
+                    "sources": (web_result.data.get("web_sources") or []) if web_result else [],
+                    "evidence_audit": (web_result.data.get("evidence_audit") or {}) if web_result else {},
+                    "error": web_result.error if web_result else "not_run",
+                },
+            },
+        },
+    )
+
