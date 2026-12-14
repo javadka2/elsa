@@ -27,6 +27,7 @@ export default function App() {
       onOpenSettings={bridge.openSettings}
       webState={bridge.webState}
       onOpenWebSource={bridge.openWebSource}
+      emotionState={bridge.emotionState}
     />
   );
 }

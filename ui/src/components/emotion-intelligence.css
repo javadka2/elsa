@@ -1,0 +1,49 @@
+/* Top-right companion panel: deliberately mirrors WebIntelligence geometry and chassis. */
+.emotion-intelligence{
+  position:absolute;z-index:2;right:2.8%;top:9.1%;width:min(39.5%,640px);
+  bottom:calc(8.6% + max(47%,380px) + 17px);min-height:0;
+  display:flex;flex-direction:column;gap:8px;padding:12px;
+  color:var(--tx);border:1.5px solid var(--blue-hi);border-radius:20px 10px 20px 10px;
+  background:linear-gradient(210deg,rgba(18,47,94,.88),rgba(4,15,37,.84) 64%,rgba(14,32,70,.9));
+  box-shadow:0 0 6px var(--cy),0 0 18px rgba(42,123,255,.55),inset 0 0 18px rgba(42,123,255,.24);
+  box-sizing:border-box;font-family:var(--mono);pointer-events:auto;
+}
+.emotion-intelligence--collapsed{bottom:auto}
+.emotion-intelligence-trim{position:absolute;top:-7px;right:18px;width:28%;height:7px;border-top:2px solid var(--cy);border-right:2px solid var(--cy);transform:skewX(35deg);pointer-events:none}
+.emotion-intelligence-header{display:flex;align-items:center;gap:10px;color:var(--cy);border-bottom:1px solid rgba(94,162,255,.3);padding-bottom:7px;min-width:0}
+.emotion-intelligence-header h2{color:var(--tx);margin:0;font:600 clamp(12px,1.15vw,18px)/1.2 var(--mono);letter-spacing:.045em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.emotion-intelligence-status{display:flex;align-items:center;gap:5px;margin-left:auto;color:var(--dim);font-size:10px;white-space:nowrap}
+.emotion-intelligence-status i{width:7px;height:7px;border-radius:50%;border:1px solid currentColor}
+.emotion-intelligence-status.is-live{color:#65e8c1}
+.emotion-intelligence-status.is-live i{background:#65e8c1;box-shadow:0 0 7px #65e8c1;animation:emotion-stream-pulse 1.6s ease-in-out infinite}
+.emotion-intelligence-icon{background:transparent;color:var(--cy);border:0;cursor:pointer;display:grid;place-items:center;padding:4px;flex-shrink:0}
+.emotion-intelligence-icon:focus-visible,.emotion-intelligence-view-toggle button:focus-visible{outline:2px solid var(--cy);outline-offset:1px}
+.emotion-intelligence-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:23px}
+.emotion-intelligence-mode{display:flex;align-items:center;gap:5px;min-width:0;color:var(--dim);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.emotion-intelligence-mode svg{color:var(--cy);flex:none}
+.emotion-intelligence-mode b{color:var(--tx);font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.emotion-intelligence-view-toggle{display:flex;align-items:center;gap:3px;flex:none}
+.emotion-intelligence-view-toggle button{border:1px solid rgba(94,162,255,.35);border-radius:4px;padding:3px 7px;background:rgba(5,20,48,.65);color:var(--dim);font:9px var(--mono);cursor:pointer}
+.emotion-intelligence-view-toggle button.is-selected{border-color:var(--cy);color:var(--cy);background:rgba(53,216,255,.1);box-shadow:inset 0 0 8px rgba(53,216,255,.1)}
+.emotion-intelligence-body{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--blue) transparent;border-radius:6px;border:1px solid rgba(94,162,255,.19);background:rgba(4,15,34,.5);padding:7px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:8px 16px}
+.emotion-intelligence--all .emotion-intelligence-body{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 10px;padding:6px}
+.emotion-intelligence-empty{grid-column:1/-1;color:var(--dim);font-size:9px;letter-spacing:.035em;padding:1px 2px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.emotion-intelligence-row{min-width:0;display:grid;gap:4px}
+.emotion-intelligence-row-heading{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;font-size:10px;line-height:1.1;letter-spacing:.025em}
+.emotion-intelligence-row-heading span{color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.emotion-intelligence-row-heading strong{flex:none;color:var(--emotion-color);font-size:10px;font-weight:500;font-variant-numeric:tabular-nums}
+.emotion-intelligence-track{height:5px;border-radius:4px;overflow:hidden;background:rgba(80,130,255,.16);box-shadow:inset 0 0 4px rgba(0,0,0,.35)}
+.emotion-intelligence-track span{display:block;height:100%;border-radius:4px;background:var(--emotion-color);box-shadow:0 0 7px var(--emotion-color);transition:width .48s cubic-bezier(.2,.7,.2,1)}
+.emotion-intelligence--all .emotion-intelligence-row{gap:3px}
+.emotion-intelligence--all .emotion-intelligence-row-heading{font-size:8px}
+.emotion-intelligence--all .emotion-intelligence-row-heading strong{font-size:9px}
+.emotion-intelligence--all .emotion-intelligence-track{height:4px}
+.emotion-intelligence-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:5px;color:var(--dim);font-size:9px;border-top:1px solid rgba(94,162,255,.3);white-space:nowrap}
+.emotion-intelligence-footer span{display:flex;align-items:center;gap:4px;min-width:0}
+.emotion-intelligence-footer svg{color:var(--cy);flex:none}
+.emotion-intelligence-footer b{font-size:8px;font-weight:400;color:var(--cy)}
+@keyframes emotion-stream-pulse{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.emotion-intelligence-status.is-live i{animation:none}.emotion-intelligence-track span{transition:none}}
+@media(max-height:820px){.emotion-intelligence{gap:5px;padding:8px;top:10%;}.emotion-intelligence-footer{font-size:8px}.emotion-intelligence-header h2{font-size:12px}.emotion-intelligence-body{gap:6px 12px;padding:6px}.emotion-intelligence--all .emotion-intelligence-body{gap:4px 8px}.emotion-intelligence-row-heading{font-size:9px}}
+@media(max-height:680px){.emotion-intelligence{display:none}}
+@media(max-width:1100px){.emotion-intelligence-header{gap:7px}.emotion-intelligence-header h2{font-size:clamp(10px,1.05vw,14px)}.emotion-intelligence{padding:9px}}

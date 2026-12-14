@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import OrbScene from './OrbScene.jsx';
-import SystemMonitor from './SystemMonitor.jsx';
-import ChatPanel from './ChatPanel.jsx';
-import DockComets from './DockComets.jsx';
-import WebIntelligence from './WebIntelligence.jsx';
+import OrbScene from './components/OrbScene.jsx';
+import SystemMonitor from './components/SystemMonitor.jsx';
+import ChatPanel from './components/ChatPanel.jsx';
+import DockComets from './components/DockComets.jsx';
+import WebIntelligence from './components/WebIntelligence.jsx';
+import EmotionIntelligence from './components/EmotionIntelligence.jsx';
 import './elsa-hud.css';
 
 const INITIAL_STATS = {
@@ -35,6 +36,7 @@ export default function ElsaHUD({
   onOpenSettings,
   webState = null,
   onOpenWebSource,
+  emotionState = null,
   speechLanguage = 'fa-IR',
 }) {
   const [mode, setMode] = useState('idle');
@@ -86,9 +88,9 @@ export default function ElsaHUD({
   // left readout shows how fast ALEXA answered; demo mode keeps CORE TEMP.
   const hasTemperature = typeof stats.temperature === 'number';
   const leftValue = hasTemperature
-    ? `${stats.temperature.toFixed(1)}°`
+    ? String(stats.temperature.toFixed(1)) + '°'
     : typeof stats.latency === 'number'
-      ? `${(stats.latency / 1000).toFixed(1)}s`
+      ? String((stats.latency / 1000).toFixed(1)) + 's'
       : '—';
   const leftLabel = hasTemperature ? 'CORE TEMP' : 'LATENCY';
   // With the real engine this shows how much RAM the loaded Ollama models use.
@@ -122,6 +124,7 @@ export default function ElsaHUD({
 
       {import.meta.env.VITE_ELSA_WEB_PANEL !== '0' && <WebIntelligence state={webState} connection={connection} isProcessing={isProcessing}
         onSend={onSendMessage} onCancel={onCancel} onOpenSource={onOpenWebSource} />}
+      {import.meta.env.VITE_ELSA_EMOTION_PANEL !== '0' && <EmotionIntelligence state={emotionState} connection={connection} />}
       <section className="main-hud-panel" ref={dockRef}>
         <div className="dock-tab dock-tab-top" />
         <div className="dock-tab dock-tab-bottom" />
@@ -141,9 +144,9 @@ export default function ElsaHUD({
             <div className="orb-side-label orb-side-label-left"><strong>{leftValue}</strong><span>{leftLabel}</span></div>
             <div
               className="orb-side-label orb-side-label-right"
-              title={(stats.models ?? []).map((model) => `${model.name}  ${model.gb} GB`).join('\n')}
+              title={(stats.models ?? []).map((model) => String(model.name) + '  ' + String(model.gb) + ' GB').join('\n')}
             >
-              <strong>{hasModelRam ? `${stats.modelMemoryGB.toFixed(1)}GB` : `${Number(stats.storageUsed ?? 0).toFixed(1)}%`}</strong>
+              <strong>{hasModelRam ? String(stats.modelMemoryGB.toFixed(1)) + 'GB' : String(Number(stats.storageUsed ?? 0).toFixed(1)) + '%'}</strong>
               <span>{hasModelRam ? 'MODEL RAM' : 'FIELD SYNC'}</span>
             </div>
             <div className="orb-bottom-readout">
