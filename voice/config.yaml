@@ -9,7 +9,7 @@ tts:
   fish:
     voice_id: ca3cbbf1948741f5a5b1eccf6acc28ce   # Alexa's voice model
     model: s2.1-pro               # Keep the existing S2.1 voice path; supports inline emotion direction tags
-    model_fa: s3-pro              # Persian uses S3 Pro; same voice_id as English
+    model_fa: s3-pro-free        # Free S3 Pro tier for Persian; same voice_id as English
     language_fa: fa               # Explicit Persian normalization for Fish S3 Pro
     sample_rate: 44100
     latency: balanced
