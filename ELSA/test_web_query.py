@@ -1,5 +1,5 @@
-"""Offline tests for universal public-web query understanding."""
-from search.web_query import understand_web_query, requested_site
+"""Offline tests for universal public-web query understanding and planning."""
+from search.web_query import understand_web_query, requested_site, research_queries
 from tools import web_tools as web
 
 
@@ -73,16 +73,10 @@ def test_current_topics_and_explicit_arbitrary_site_restrictions():
 
 def test_query_planner_does_not_route_personal_or_weather_questions():
     for value in (
-        "Who is my manager?",
-        "Who is my current manager?",
-        "Who is your creator?",
-        "Tell me about my doctor",
-        "What is this error?",
-        "What is the weather in Berlin?",
-        "What media is playing right now?",
-        "What is playing right now?",
-        "Show me the text files in the current folder",
-        "What are the latest files?",
+        "Who is my manager?", "Who is my current manager?", "Who is your creator?",
+        "Tell me about my doctor", "What is this error?", "What is the weather in Berlin?",
+        "What media is playing right now?", "What is playing right now?",
+        "Show me the text files in the current folder", "What are the latest files?",
     ):
         plan = understand_web_query(value)
         assert not plan.should_search, (value, plan)
@@ -94,13 +88,27 @@ def test_query_planner_does_not_route_personal_or_weather_questions():
 
 def test_ranking_and_person_routes_are_not_tied_to_movie_titles():
     for value in (
-        "Who is Ada Lovelace?",
-        "Tell me about the history of the internet",
-        "Top 10 universities in Europe",
-        "What are the best-selling smartphones this year?",
+        "Who is Ada Lovelace?", "Tell me about the history of the internet",
+        "Top 10 universities in Europe", "What are the best-selling smartphones this year?",
     ):
         route = web.direct_web_request(value)
         assert route and route["tool"] == "web_search", value
+
+
+def test_multi_query_planning_is_bounded_and_intent_aware():
+    person = research_queries("Who is Robert Downey Jr?", mode="smart")
+    assert len(person) == 2 and person[0] == "Robert Downey Jr biography career notable works"
+    assert "official biography career timeline" in person[1]
+    deep = research_queries("Who is Robert Downey Jr?", mode="deep")
+    assert len(deep) == 3 and "notable works awards interviews" in deep[2]
+    assert len(research_queries("Who is Robert Downey Jr?", mode="quick")) == 1
+    definition = research_queries("What is quantum computing?", mode="smart")
+    assert len(definition) == 2 and "how it works applications examples" in definition[1]
+    ranking = research_queries("What are the highest-grossing films of all time?", mode="deep")
+    assert len(ranking) == 3 and "ranking methodology data sources" in ranking[1]
+    assert "historical statistics" in ranking[2]
+    site = research_queries("Tell me about Interstellar in IMDb", mode="smart")
+    assert len(site) == 2 and all("site:" not in item for item in site)
 
 
 if __name__ == "__main__":

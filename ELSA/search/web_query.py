@@ -377,3 +377,65 @@ def understand_web_query(text: str) -> WebQueryPlan:
         language=language,
     )
 
+
+
+def research_queries(text: str, mode: str = "smart") -> list[str]:
+    """Build bounded, intent-aware query variants without an extra model call.
+
+    Quick uses one search, Smart two focused searches, and Deep three. The site
+    restriction itself is applied by the retrieval adapter to every variant.
+    """
+    plan = understand_web_query(text)
+    primary = plan.search_query or _clean_search_query(str(text or ""))
+    limit = {"quick": 1, "smart": 2, "deep": 3}.get(mode, 2)
+    if limit == 1:
+        return [primary[:700]]
+    subject = plan.subject or _clean_search_query(str(text or "")) or primary
+    if plan.language == "fa":
+        if plan.intent == "person":
+            variants = [f"{subject} زندگی نامه رسمی سوابق حرفه ای",
+                        f"{subject} آثار مهم جوایز مصاحبه ها"]
+        elif plan.intent == "definition":
+            variants = [f"{subject} نحوه کار کاربردها مثال ها",
+                        f"{subject} مفاهیم اصلی مزایا محدودیت ها"]
+        elif plan.intent == "ranking":
+            variants = [f"{primary} روش رتبه بندی داده ها منابع",
+                        f"{primary} آمار تاریخی معیارهای مقایسه"]
+        elif plan.intent == "current":
+            variants = [f"{primary} تازه ترین اطلاعیه ها اخبار رسمی",
+                        f"{primary} به روزرسانی های اخیر تاریخ انتشار"]
+        elif plan.intent == "comparison":
+            variants = [f"{primary} تفاوت ها نقاط قوت و ضعف بررسی مستقل",
+                        f"{primary} مقایسه ویژگی ها معیارهای فنی"]
+        else:
+            variants = [f"{subject} پیشینه تاریخچه نکات کلیدی",
+                        f"{subject} اطلاعات رسمی جزئیات و تحولات اخیر"]
+    else:
+        if plan.intent == "person":
+            variants = [f"{subject} official biography career timeline",
+                        f"{subject} notable works awards interviews"]
+        elif plan.intent == "definition":
+            variants = [f"{subject} how it works applications examples",
+                        f"{subject} key concepts benefits limitations"]
+        elif plan.intent == "ranking":
+            variants = [f"{primary} ranking methodology data sources",
+                        f"{primary} historical statistics independent datasets"]
+        elif plan.intent == "current":
+            variants = [f"{primary} latest official announcements updates",
+                        f"{primary} recent developments release dates"]
+        elif plan.intent == "comparison":
+            variants = [f"{primary} differences strengths weaknesses independent reviews",
+                        f"{primary} feature comparison technical criteria"]
+        else:
+            variants = [f"{subject} background history key facts",
+                        f"{subject} official information recent developments"]
+    output = [primary[:700]]
+    seen = {primary.casefold()}
+    for value in variants:
+        value = re.sub(r"\s+", " ", value).strip()[:700]
+        if value and value.casefold() not in seen:
+            output.append(value)
+            seen.add(value.casefold())
+        if len(output) >= limit:
+            break
+    return output
