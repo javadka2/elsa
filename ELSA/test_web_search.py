@@ -278,7 +278,7 @@ async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
             self.responses = [draft, json.dumps(verification)]
             self.prompts = []
         async def chat(self, **kw):
-            self.prompts.append(kw["messages"][0]["content"])
+            self.prompts.append("\n".join(str(message.get("content", "")) for message in kw["messages"]))
             return self.responses.pop(0)
     fake = Fake()
     audit = {}
