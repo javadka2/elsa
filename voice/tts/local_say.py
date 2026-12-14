@@ -48,7 +48,7 @@ class SayTTS(TTSEngine):
             # Speak whole sentences as they complete; a live profile can alter
             # the rate of the next sentence without restarting the process.
             while True:
-                match = re.search(r"[.!?؟\\n]\\s", buf)
+                match = re.search(r"[.!?؟\n]\s", buf)
                 if not match:
                     break
                 self._say(buf[: match.end()].strip(), current_rate())
