@@ -17,6 +17,7 @@ from search.web_sources import (
     source_independence_profiles, source_relationship, topic_authority_profile,
 )
 from tools.result import ToolResult
+from test_cross_source import main as cross_source_tests
 
 
 def test_explicit_and_local_routing_helpers():
@@ -145,6 +146,7 @@ async def test_hybrid_search_keeps_local_and_remote_evidence_separate():
         assert captured["query"] == captured["context_request"] == "Docker migration"
         assert "LOCAL_ONLY_SENTINEL" not in repr(captured)
         assert parent["next"]["sources"][0]["title"] == "Public Docker guide"
+        assert parent["next"]["hybrid"]["local_items"][0]["name"] == "private-draft.txt"
         assert result.data["hybrid"]["privacy"]["local_file_content_sent_to_web"] is False
         assert result.data["hybrid"]["privacy"]["local_file_paths_sent_to_web"] is False
         assert result.data["items"][0]["name"] == "private-draft.txt"
@@ -748,12 +750,108 @@ async def test_web_link_action_uses_only_recent_extracted_links():
         web.web_context.reset(token)
 
 
+
+
+async def test_hybrid_comparison_requires_separate_one_time_consent():
+    from search import cross_source
+
+    previous = {
+        "at": time.monotonic(),
+        "question": "Project Atlas",
+        "sources": [{
+            "id": 1, "title": "Public Atlas release notice",
+            "url": "https://example.org/atlas", "read": True,
+            "text": "Project Atlas is scheduled to launch in 2028.",
+        }],
+        "hybrid": {
+            "query": "Project Atlas",
+            "at": time.monotonic(),
+            "local_items": [{"path": "/tmp/private-plan.txt", "name": "private-plan.txt"}],
+        },
+    }
+    prepared = {
+        "documents": [{
+            "id": 1, "name": "private-plan.txt", "path": "/tmp/private-plan.txt",
+            "excerpt": "Project Atlas is scheduled to launch in 2027.",
+        }],
+        "sources": [{
+            "id": 1, "title": "Public Atlas release notice",
+            "url": "https://example.org/atlas", "content_type": "full_page_text",
+            "excerpt": "Project Atlas is scheduled to launch in 2028.",
+        }],
+    }
+    with patch("config.GROQ_ALLOW_FILE_CONTENT_UPLOAD", True), \
+         patch.object(cross_source, "prepare_cross_source", new=AsyncMock(return_value=prepared)) as prepare, \
+         patch.object(cross_source, "compare_cross_source", new=AsyncMock(return_value={
+             "findings": [], "local_excerpt_chars": 45, "web_excerpt_chars": 45,
+             "model_verification": "quote_validated",
+         })) as compare:
+        first_context = {"request": "Compare them", "previous": previous}
+        token = web.web_context.set(first_context)
+        try:
+            consent = await web.hybrid_search(
+                "Compare them", action="compare", language="en"
+            )
+        finally:
+            web.web_context.reset(token)
+
+        assert consent.ok
+        assert consent.data["confirm_action"]["tool"] == "hybrid_search"
+        args = consent.data["confirm_action"]["arguments"]
+        assert args["action"] == "compare" and args["confirm"] is False
+        assert args["approval_id"]
+        assert "private-plan.txt" in consent.text
+        assert "no local text will be sent to Safari" in consent.text
+        prepare.assert_awaited_once()
+        compare.assert_not_awaited()
+
+        second_context = {"request": "confirm", "previous": first_context["next"]}
+        token = web.web_context.set(second_context)
+        try:
+            completed = await web.hybrid_search(
+                "confirm", action="compare", confirm=True,
+                approval_id=args["approval_id"], language="en",
+            )
+        finally:
+            web.web_context.reset(token)
+
+        assert completed.ok
+        compare.assert_awaited_once()
+        assert "No direct agreement or contradiction" in completed.text
+        assert completed.data["cross_source"]["one_time_user_approval"] is True
+        assert "pending_cross_source" not in second_context["next"]
+
+
+def test_direct_hybrid_compare_requires_recent_hybrid_result():
+    assert web.direct_hybrid_compare_request("Compare them", True)["tool"] == "hybrid_search"
+    assert web.direct_hybrid_compare_request("مقایسه‌شون کن", True)["arguments"]["action"] == "compare"
+    assert web.direct_hybrid_compare_request("Compare them", False) is None
+    assert web.direct_hybrid_compare_request("Tell me more", True) is None
+
+
+async def test_router_dispatches_hybrid_comparison_followup():
+    from conversation.router import Router
+
+    router = Router(object())
+    action = await router.route(
+        "Compare them",
+        messages=[{"role": "user", "content": "Compare them"}],
+        tool_activity=[{"tool": "hybrid_search", "status": "completed"}],
+    )
+    assert action["tool"] == "hybrid_search"
+    assert action["arguments"]["action"] == "compare"
+
+
 def main():
     worker_tests()
+    cross_source_tests()
     test_explicit_and_local_routing_helpers()
     test_explicit_hybrid_scope_and_topic_extraction()
     asyncio.run(test_hybrid_search_keeps_local_and_remote_evidence_separate())
     asyncio.run(test_hybrid_search_fails_closed_for_private_identifiers_and_requires_both_scopes())
+    asyncio.run(test_hybrid_comparison_requires_separate_one_time_consent())
+    test_direct_hybrid_compare_requires_recent_hybrid_result()
+    asyncio.run(test_router_dispatches_hybrid_comparison_followup())
     test_provider_selection_prefers_configured_api_then_safari()
     asyncio.run(test_auto_provider_uses_safari_without_external_configuration())
     asyncio.run(test_context_cache_privacy_and_events())
