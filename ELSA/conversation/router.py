@@ -166,7 +166,7 @@ class Router:
         recent_web = bool(tool_activity and tool_activity[-1].get("tool") in {"web_search", "web_link_action", "hybrid_search"}
                           and tool_activity[-1].get("status") == "completed")
         recent_hybrid = bool(tool_activity and tool_activity[-1].get("tool") == "hybrid_search"
-                             and tool_activity[-1].get("status") == "completed")
+                             and tool_activity[-1].get("status") in {"completed", "awaiting_confirmation"})
         direct_compare = direct_hybrid_compare_request(text, recent_hybrid)
         if direct_compare is not None:
             return direct_compare
