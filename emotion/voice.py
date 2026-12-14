@@ -83,6 +83,7 @@ class LiveVoiceExpression:
             else VoiceExpressionProfile.from_dict(initial)
         )
         self._revision = 0
+        self._pending = False
 
     def snapshot(self) -> tuple[VoiceExpressionProfile, int]:
         with self._condition:
@@ -91,6 +92,15 @@ class LiveVoiceExpression:
     def to_dict(self) -> dict[str, Any]:
         profile, _ = self.snapshot()
         return profile.to_dict()
+
+    def set_pending(self, pending: bool) -> None:
+        with self._condition:
+            self._pending = bool(pending)
+            self._condition.notify_all()
+
+    def is_pending(self) -> bool:
+        with self._condition:
+            return self._pending
 
     def update(self, payload: Mapping[str, Any] | VoiceExpressionProfile | None) -> bool:
         if payload is None:
@@ -104,6 +114,7 @@ class LiveVoiceExpression:
                 return False
             self._profile = profile
             self._revision += 1
+            self._pending = False
             self._condition.notify_all()
             return True
 
@@ -114,7 +125,7 @@ class LiveVoiceExpression:
     ) -> tuple[VoiceExpressionProfile, int]:
         with self._condition:
             self._condition.wait_for(
-                lambda: self._revision != revision,
+                lambda: self._revision != revision or not self._pending,
                 timeout=max(0.0, float(timeout)),
             )
             return self._profile, self._revision
@@ -152,7 +163,7 @@ def hold_final_sentence(
 
     if pending is not None:
         _, current_revision = expression.snapshot()
-        if current_revision == initial_revision:
+        if current_revision == initial_revision and expression.is_pending():
             expression.wait_for_change(current_revision, wait_seconds)
         yield pending
 
