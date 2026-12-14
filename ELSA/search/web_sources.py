@@ -65,6 +65,42 @@ def domain_key(value: str) -> str:
     return suffix2
 
 
+_AUTHORITY_DOMAIN_GROUPS = (
+    ("government_domain", (".gov", ".gov.uk", ".gov.au", ".govt.nz", ".gc.ca", ".gouv.fr")),
+    ("academic_domain", (".edu", ".edu.au", ".ac.uk", ".ac.nz", ".ac.jp", ".edu.cn", ".edu.in")),
+    ("international_org_domain", (".int",)),
+    ("military_domain", (".mil",)),
+)
+_COMMUNITY_DOMAINS = ("reddit.com", "quora.com", "stackoverflow.com", "stackexchange.com")
+
+
+def authority_profile(row: dict) -> dict:
+    """Return transparent domain signals, not a universal source-credibility verdict."""
+    try:
+        host = (urlsplit(str(row.get("url") or "")).hostname or "").lower().rstrip(".").removeprefix("www.")
+    except ValueError:
+        host = ""
+    if not host:
+        return {"tier": "unclassified", "signal": "none", "basis": "domain_only"}
+    for tier, suffixes in _AUTHORITY_DOMAIN_GROUPS:
+        if any(host == suffix.lstrip(".") or host.endswith(suffix) for suffix in suffixes):
+            return {"tier": tier, "signal": "institutional_domain_suffix", "basis": "heuristic"}
+    if any(host == domain or host.endswith("." + domain) for domain in _COMMUNITY_DOMAINS):
+        return {"tier": "community_platform", "signal": "user_generated_platform", "basis": "heuristic"}
+    return {"tier": "unclassified", "signal": "none", "basis": "domain_only"}
+
+
+def _authority_tiebreaker(row: dict) -> float:
+    """Small relevance tie-breaker for institutional domain signals only."""
+    tier = authority_profile(row)["tier"]
+    return {
+        "government_domain": 0.035,
+        "academic_domain": 0.030,
+        "international_org_domain": 0.025,
+        "military_domain": 0.020,
+    }.get(tier, 0.0)
+
+
 def _tokens(value: str) -> set[str]:
     return {
         token for token in re.findall(r"[a-z0-9\u0600-\u06ff]{2,}", str(value or "").casefold())
@@ -77,7 +113,7 @@ def _coverage(query_tokens: set[str], value: str) -> float:
 
 
 def relevance_score(query: str, row: dict) -> float:
-    """A transparent retrieval-quality heuristic, not a claim of source authority."""
+    """Relevance heuristic with a small institutional-domain tie-breaker, not a trust score."""
     query_tokens = _tokens(query)
     if not query_tokens:
         return 0.0
@@ -94,9 +130,7 @@ def relevance_score(query: str, row: dict) -> float:
         score += 0.16
     if row.get("read") is True and len(body) >= 120:
         score += 0.10
-    host = (urlsplit(str(row.get("url") or "")).hostname or "").lower()
-    if host.endswith((".gov", ".edu", ".gov.uk", ".edu.au", ".int")):
-        score += 0.035
+    score += _authority_tiebreaker(row)
     try:
         rank = max(1, int(row.get("_research_rank", row.get("search_rank", 10))))
     except (TypeError, ValueError):
@@ -125,6 +159,7 @@ def rank_and_diversify(rows: list[dict], query: str, *, limit: int = 8, site_res
         if not key:
             continue
         candidate = dict(original)
+        candidate["authority"] = authority_profile(candidate)
         score = relevance_score(query, candidate)
         if key in unique:
             old = unique[key]
