@@ -152,7 +152,10 @@ class Bridge:
             profile = _voice_expression(event.get("snapshot"))
             if profile:
                 event["voice_expression"] = profile
-                if turn_id:
+                # Only keep the profile for a turn while its text is still
+                # being streamed. Late appraisal events are broadcast directly
+                # to the matching active voice stream and must not leak in this map.
+                if turn_id and turn_id == self._active_turn_id:
                     self._turn_voice_expressions[turn_id] = profile
                     if len(self._turn_voice_expressions) > 100:
                         self._turn_voice_expressions = dict(list(self._turn_voice_expressions.items())[-60:])
@@ -323,9 +326,14 @@ class Bridge:
                     current_snapshot = None
                 self._turn_voice_expressions[msg_id] = _voice_expression(current_snapshot) or {}
             self._active_turn_id = msg_id
+            set_turn_id = getattr(self.elsa, "set_bridge_turn_id", None)
+            if callable(set_turn_id):
+                set_turn_id(msg_id)
             try:
                 turn = await run_turn(self.elsa, text, on_chunk=on_chunk)
             except Exception as error:
+                if callable(set_turn_id):
+                    set_turn_id(None)
                 queue.put_nowait(None)
                 await pump_task
                 self.pending_files = []
@@ -335,6 +343,8 @@ class Bridge:
                 return
             except asyncio.CancelledError:
                 # The user pressed Stop: keep the lock/queue consistent and tell the HUD.
+                if callable(set_turn_id):
+                    set_turn_id(None)
                 queue.put_nowait(None)
                 await pump_task
                 self.pending_files = []
@@ -343,9 +353,14 @@ class Bridge:
                 self._active_turn_id = None
                 return  # swallowing the cancellation releases the turn lock
             except BaseException:
+                if callable(set_turn_id):
+                    set_turn_id(None)
+                self._active_turn_id = None
                 pump_task.cancel()
                 raise
 
+            if callable(set_turn_id):
+                set_turn_id(None)
             queue.put_nowait(None)
             await pump_task
             elapsed_ms = int((time.monotonic() - started) * 1000)
