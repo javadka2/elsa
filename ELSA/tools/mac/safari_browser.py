@@ -295,8 +295,8 @@ tell application "Safari"
         set windowId to id of targetWindow
         set originalTab to tab {original_index} of targetWindow
         set workTab to tab {work_index} of targetWindow
-        if (URL of originalTab) is not {original_url} then return "{{\\\\"error\\\\":\\\\"session_lost\\\\"}}"
-        if (URL of workTab) is not {expected_url} then return "{{\\\\"error\\\\":\\\\"session_lost\\\\"}}"
+        if (URL of originalTab) is not {original_url} then return "{{\\"error\\":\\"session_lost\\"}}"
+        if (URL of workTab) is not {expected_url} then return "{{\\"error\\":\\"session_lost\\"}}"
         set current tab of targetWindow to workTab
         set previousURL to URL of workTab
         search the web for {_as_literal(query)} in workTab
@@ -321,16 +321,16 @@ tell application "Safari"
         try
             set domData to do JavaScript {_as_literal(_JS_CAPTURE)} in workTab
         end try
-        set sessionJson to "{{\\\\"window_id\\\\":" & windowId & ",\\\\"original_tab_index\\\\":" & {original_index} & ",\\\\"work_tab_index\\\\":" & {work_index} & ",\\\\"original_url\\\\":" & my jsonString({original_url}) & ",\\\\"expected_url\\\\":" & my jsonString(resultURL) & "}}"
-        set outputJson to "{{\\\\"url\\\\":" & my jsonString(resultURL) & ",\\\\"title\\\\":" & my jsonString(resultTitle) & ",\\\\"text\\\\":" & my jsonString(resultText) & ",\\\\"source\\\\":" & my jsonString(resultSource) & ",\\\\"dom\\\\":" & my jsonString(domData) & ",\\\\"session\\\\":" & sessionJson & "}}"
+        set sessionJson to "{{\\"window_id\\":" & windowId & ",\\"original_tab_index\\":" & {original_index} & ",\\"work_tab_index\\":" & {work_index} & ",\\"original_url\\":" & my jsonString({original_url}) & ",\\"expected_url\\":" & my jsonString(resultURL) & "}}"
+        set outputJson to "{{\\"url\\":" & my jsonString(resultURL) & ",\\"title\\":" & my jsonString(resultTitle) & ",\\"text\\":" & my jsonString(resultText) & ",\\"source\\":" & my jsonString(resultSource) & ",\\"dom\\":" & my jsonString(domData) & ",\\"session\\":" & sessionJson & "}}"
         return outputJson
     on error errorMessage number errorNumber
         set currentURL to {expected_url}
         try
             set currentURL to URL of workTab
         end try
-        set sessionJson to "{{\\\\"window_id\\\\":" & {window_id} & ",\\\\"original_tab_index\\\\":" & {original_index} & ",\\\\"work_tab_index\\\\":" & {work_index} & ",\\\\"original_url\\\\":" & my jsonString({original_url}) & ",\\\\"expected_url\\\\":" & my jsonString(currentURL) & "}}"
-        return "{{\\\\"error\\\\":\\\\"script_error\\\\",\\\\"message\\\\":" & my jsonString(errorMessage) & ",\\\\"number\\\\":" & errorNumber & ",\\\\"session\\\\":" & sessionJson & "}}"
+        set sessionJson to "{{\\"window_id\\":" & {window_id} & ",\\"original_tab_index\\":" & {original_index} & ",\\"work_tab_index\\":" & {work_index} & ",\\"original_url\\":" & my jsonString({original_url}) & ",\\"expected_url\\":" & my jsonString(currentURL) & "}}"
+        return "{{\\"error\\":\\"script_error\\",\\"message\\":" & my jsonString(errorMessage) & ",\\"number\\":" & errorNumber & ",\\"session\\":" & sessionJson & "}}"
     end try
 end tell
 '''
