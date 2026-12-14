@@ -99,16 +99,21 @@ def generate(client: Any, text: str, profile: Any, voice_id: str, model: str,
     started = time.perf_counter()
     first_audio_ms = None
     try:
+        stream_kwargs = {
+            "reference_id": voice_id,
+            "model": model,
+            "language": language,
+            "format": "pcm",
+            "speed": speed,
+            # sample_rate belongs to TTSConfig, not a stream_websocket keyword.
+            "config": TTSConfig(sample_rate=sample_rate),
+        }
+        # Fish's free S3 Pro test tier asks clients to omit latency.
+        if model != "s3-pro-free":
+            stream_kwargs["latency"] = fish_cfg.get("latency", "balanced")
         stream = client.tts.stream_websocket(
             fish_direction_stream([text], profile),
-            reference_id=voice_id,
-            model=model,
-            language=language,
-            format="pcm",
-            latency=fish_cfg.get("latency", "balanced"),
-            speed=speed,
-            # sample_rate belongs to TTSConfig, not a stream_websocket keyword.
-            config=TTSConfig(sample_rate=sample_rate),
+            **stream_kwargs,
         )
         for chunk in stream:
             if first_audio_ms is None:
@@ -137,8 +142,9 @@ def generate(client: Any, text: str, profile: Any, voice_id: str, model: str,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--language", choices=("fa", "en", "both"), default="fa")
-    parser.add_argument("--model", choices=("s3-pro", "s2.1-pro"), default="s3-pro",
-                        help="S3 Pro matches the model shown on the linked Fish voice page.")
+    parser.add_argument("--model", choices=("s3-pro-free", "s3-pro", "s2.1-pro"),
+                        default="s3-pro-free",
+                        help="Defaults to Fish's free S3 Pro test tier; use s3-pro for production.")
     parser.add_argument("--voice-id", default=None,
                         help="Optional Fish voice ID override; defaults to voice/config.yaml.")
     parser.add_argument("--output", type=Path, default=HERE / "emotion_samples")
@@ -197,7 +203,7 @@ def main() -> int:
         "model": args.model,
         "voice_id": voice_id,
         "languages": list(languages),
-        "latency": fish_cfg.get("latency", "balanced"),
+        "latency": None if args.model == "s3-pro-free" else fish_cfg.get("latency", "balanced"),
         "sample_rate": sample_rate,
         "format": "16-bit mono PCM in WAV containers",
         "results": results,
