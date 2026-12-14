@@ -447,6 +447,13 @@ more many several expected details information
 از به در تو روی برای با و یا که این اون آن هست است هستند بود بودند چیست چیه
 چه کدام را و این آن یک هم همه بعضی بیشتر کمتر درباره
 """.split())
+_RELEASE_SUBJECT_STOP = _EVIDENCE_STOP | set("""
+release released year date premiere premiered launch launched coming out
+theatrical film films movie movies television tv series report update latest
+planned official expected schedule scheduled
+اکران انتشار عرضه تاریخ سال فیلم سریال جدیدترین گزارش برنامه
+""".split())
+
 _RELEASE_YEAR_PATTERNS = (
     re.compile(r"(?i)(?:release(?:d)?(?: date| year)?|premiere(?:d)?|launch(?:ed)?|coming out|theatrical release|اکران|انتشار|منتشر(?:شد|شده)?|عرضه)[^.\n]{0,90}\b((?:19|20)\d{2})\b"),
     re.compile(r"(?i)\b((?:19|20)\d{2})\b[^.\n]{0,55}(?:release|premiere|launch|اکران|انتشار|عرضه)"),
@@ -472,8 +479,8 @@ def _possible_release_year_conflicts(sources):
         if type(source_id) is not int:
             continue
         domain = domain_key(row.get("url", ""))
-        subject_tokens = _evidence_tokens(row.get("title") or row.get("snippet") or "")
-        if not domain or len(subject_tokens) < 2:
+        subject_tokens = _evidence_tokens(row.get("title") or row.get("snippet") or "") - _RELEASE_SUBJECT_STOP
+        if not domain or not subject_tokens:
             continue
         raw = " ".join((str(row.get("title") or ""), str(row.get("snippet") or ""), str(row.get("text") or "")))
         years = set()
@@ -501,7 +508,9 @@ def _possible_release_year_conflicts(sources):
                 for right_id, right in other_rows:
                     if left_id == right_id or left["domain"] == right["domain"]:
                         continue
-                    if len(left["subject_tokens"] & right["subject_tokens"]) < 2:
+                    shared_subject = left["subject_tokens"] & right["subject_tokens"]
+                    minimum_shared = 1 if min(len(left["subject_tokens"]), len(right["subject_tokens"])) == 1 else 2
+                    if len(shared_subject) < minimum_shared:
                         continue
                     conflicting_pairs.append((year, other_year))
     if not conflicting_pairs:
