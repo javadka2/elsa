@@ -197,14 +197,24 @@ def direct_hybrid_request(text: str) -> dict | None:
 
 HYBRID_COMPARE_PATTERN = (
     r"\b(?:compare(?: them| these| the results| the documents)?|cross.?check|"
-    r"fact.?check|find contradictions|check for contradictions|verify against each other)\b|"
+    r"fact.?check|find contradictions?|check for contradictions?|verify against each other)\b|"
     r"مقایسه|تطبیق|تناقض|تضاد|راستی.?آزمایی|بررسی تطبیقی|بررسی تناقض"
+)
+HYBRID_COMPARE_NEGATION_PATTERN = (
+    r"\b(?:do not|don't|never|avoid|skip|cancel)\s+(?:compare|cross.?check|fact.?check|verify)\b|"
+    r"مقایسه نکن|مقایسه نکنید|تطبیق نده|تطبیق ندهید|راستی.?آزمایی نکن|"
+    r"نمی.?خوام مقایسه|نمی.?خواهم مقایسه|مقایسه لازم نیست|نیازی به مقایسه نیست"
 )
 
 
 def direct_hybrid_compare_request(text: str, recent_hybrid: bool) -> dict | None:
-    """Route a comparison follow-up only after a completed explicit hybrid search."""
-    if not recent_hybrid or not re.search(HYBRID_COMPARE_PATTERN, str(text or ""), re.I):
+    """Route an explicit comparison follow-up only after a recent hybrid search."""
+    value = str(text or "")
+    if (
+        not recent_hybrid
+        or re.search(HYBRID_COMPARE_NEGATION_PATTERN, value, re.I)
+        or not re.search(HYBRID_COMPARE_PATTERN, value, re.I)
+    ):
         return None
     return {
         "type": "tool",
