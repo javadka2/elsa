@@ -15,7 +15,6 @@ from typing import Any
 
 from .engine import EmotionEngine
 from .models import Emotion, EmotionAssessment, EmotionMemoryDraft, EmotionSnapshot, EmotionalMemoryEntry, PersonalityProfile
-from .policy import should_appraise_message
 from .prompting import APPRAISAL_SYSTEM_PROMPT, build_appraisal_context, build_response_context
 
 
@@ -100,7 +99,7 @@ class LLMEmotionAppraiser:
             ],
             json_mode=True,
             temperature=self.temperature,
-            purpose="chat",
+            purpose="emotion",
         )
         payload = _decode_json_object(raw)
         raw_changes = payload.get("changes", {})
@@ -236,10 +235,9 @@ class EmotionRuntime:
             raise ValueError("message must be a non-empty string")
         async with self._lock:
             current = self.engine.snapshot()
-            if not should_appraise_message(message, relational_mode=current.relational_mode):
-                self._save_state()
-                return current
-
+            # Every user turn remains eligible for emotional appraisal. The
+            # host schedules this method after its answer has completed, and
+            # Groq treats the request as cancellable low-priority background work.
             self._pending_messages.append(message.strip())
             now = self._clock()
             if not self._request_budget_available(now):
@@ -259,6 +257,13 @@ class EmotionRuntime:
                     emotional_memories=self.engine.memories,
                     conversation_context=conversation_context,
                 )
+            except asyncio.CancelledError:
+                # A foreground Groq request may preempt this background
+                # appraisal. Preserve its user messages for the next idle slot.
+                for pending in batch:
+                    self._pending_messages.append(pending)
+                self._save_state()
+                raise
             except Exception as error:
                 for pending in batch:
                     self._pending_messages.append(pending)
