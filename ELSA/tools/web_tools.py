@@ -1803,6 +1803,9 @@ async def hybrid_search(
             ok=False, error="local_search_failed",
         )
 
+    local_items = list(local_result.data.get("items") or [])
+    local_count = local_result.data.get("count", len(local_items))
+
     web_result: ToolResult | None = None
     public_query = topic
     if re.search(LOCAL_PATTERN, public_query, re.I):
@@ -1844,8 +1847,6 @@ async def hybrid_search(
                 },
             }
 
-    local_items = list(local_result.data.get("items") or [])
-    local_count = local_result.data.get("count", len(local_items))
     local_header = "جست‌وجوی محلی — Deep Search" if language == "fa" else "Local search — Deep Search"
     web_header = "جست‌وجوی عمومی — Web Search" if language == "fa" else "Public search — Web Search"
     sections = [local_header + ":\n" + (local_result.text or ("نتیجه‌ای پیدا نشد." if language == "fa" else "No local matches."))]
