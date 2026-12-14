@@ -32,7 +32,7 @@ class GroqBackgroundPriorityTests(unittest.IsolatedAsyncioTestCase):
 
         async def background_appraisal():
             try:
-                async with budget.slot("chat-model", messages, background=True):
+                async with budget.slot("chat-model", messages, background=True, preemptible=True):
                     started.set()
                     await asyncio.Event().wait()
             except asyncio.CancelledError:
