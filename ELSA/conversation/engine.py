@@ -89,6 +89,7 @@ class ConversationEngine:
         self.summary = ""          # rolling summary of messages older than the window
         self.device = ""           # one line about this Mac (model, chip, RAM, macOS)
         self.listeners: list = []  # callables receiving {"type": "tool", ...} events
+        self._bridge_turn_id: str | None = None  # current HUD/voice turn correlation
         # In-memory audit trail of real tool calls; never stores document contents.
         self.recent_tool_activity: list[dict] = []
         # Current directory is private, ephemeral state owned by this engine
@@ -132,6 +133,10 @@ class ConversationEngine:
             print(f"[emotion] snapshot unavailable ({type(error).__name__})", flush=True)
             return None
 
+    def set_bridge_turn_id(self, turn_id: str | None) -> None:
+        """Correlate the post-reply emotion appraisal with its originating voice turn."""
+        self._bridge_turn_id = str(turn_id) if turn_id else None
+
     def _schedule_emotion_update(self, user_text: str) -> None:
         """Queue appraisal only after the user-facing answer has completed."""
         recent = []
@@ -144,11 +149,16 @@ class ConversationEngine:
             content = str(item.get("content", "")).strip()
             if content:
                 recent.append(f"{role}: {content[:900]}")
-        task = asyncio.create_task(self._update_emotion_state(user_text, recent))
+        # Capture the ID now; the background appraisal may finish after the
+        # bridge has already sent the reply's done frame.
+        turn_id = self._bridge_turn_id
+        task = asyncio.create_task(self._update_emotion_state(user_text, recent, turn_id))
         self._background.add(task)
         task.add_done_callback(self._background.discard)
 
-    async def _update_emotion_state(self, user_text: str, recent: list[str]) -> None:
+    async def _update_emotion_state(
+        self, user_text: str, recent: list[str], turn_id: str | None = None
+    ) -> None:
         """Appraise in the background; the live reply never waits for Groq emotion analysis."""
         try:
             snapshot = await self.emotion_runtime.process_user_message(
@@ -158,7 +168,10 @@ class ConversationEngine:
         except Exception as error:
             print(f"[emotion] background appraisal deferred ({type(error).__name__}); keeping pending state", flush=True)
             return
-        self._emit({"type": "emotion", "snapshot": snapshot.to_dict()})
+        event = {"type": "emotion", "snapshot": snapshot.to_dict()}
+        if turn_id:
+            event["id"] = turn_id
+        self._emit(event)
 
     async def close(self, *, unload_models: bool = False):
         # Do not let an idle conversation-summary task keep using Ollama while
