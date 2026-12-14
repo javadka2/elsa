@@ -209,7 +209,7 @@ _TOPIC_TERMS = {
     "technology": {
         "technology", "software", "api", "developer", "documentation", "docs",
         "version", "security", "computer", "programming", "فناوری", "تکنولوژی",
-        "نرم", "افزار", "برنامه", "برنامه نویسی", "مستندات", "نسخه", "امنیت",
+        "نرم", "افزار", "برنامه", "نویسی", "مستندات", "نسخه", "امنیت",
     },
     "sports": {
         "sport", "sports", "football", "soccer", "basketball", "tennis",
@@ -244,10 +244,10 @@ _EDITORIAL_SECONDARY_CUES = (
 
 
 def _contains_any_phrase(value: str, phrases: tuple[str, ...]) -> bool:
-    normalized = " ".join(re.findall(r"[a-z0-9\\u0600-\\u06ff]+", str(value or "").casefold()))
+    normalized = " ".join(re.findall(r"[a-z0-9\u0600-\u06ff]+", str(value or "").casefold()))
     padded = f" {normalized} "
     for phrase in phrases:
-        needle = " ".join(re.findall(r"[a-z0-9\\u0600-\\u06ff]+", phrase.casefold()))
+        needle = " ".join(re.findall(r"[a-z0-9\u0600-\u06ff]+", phrase.casefold()))
         if needle and f" {needle} " in padded:
             return True
     return False
