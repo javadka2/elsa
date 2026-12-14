@@ -583,12 +583,12 @@ def _parse_semantic_verification(raw):
         return None
     candidate = raw.strip()
     if candidate.startswith("```"):
-        candidate = re.sub(r"^\`\`\`(?:json)?\\s*", "", candidate, flags=re.I)
-        candidate = re.sub(r"\\s*\`\`\`$", "", candidate)
+        candidate = re.sub(r"^\`\`\`(?:json)?\s*", "", candidate, flags=re.I)
+        candidate = re.sub(r"\s*\`\`\`$", "", candidate)
     try:
         payload = json.loads(candidate)
     except (TypeError, ValueError):
-        match = re.search(r"\\{.*\\}", candidate, flags=re.S)
+        match = re.search(r"\{.*\}", candidate, flags=re.S)
         if not match:
             return None
         try:
@@ -604,8 +604,8 @@ def _quote_matches_excerpt(quote, excerpt):
     """Accept only a verbatim contiguous quote, ignoring whitespace differences."""
     if not isinstance(quote, str) or len(quote.strip()) < 12 or len(quote) > 500:
         return False
-    normal_quote = re.sub(r"\\s+", " ", quote).strip()
-    normal_excerpt = re.sub(r"\\s+", " ", str(excerpt or "")).strip()
+    normal_quote = re.sub(r"\s+", " ", quote).strip()
+    normal_excerpt = re.sub(r"\s+", " ", str(excerpt or "")).strip()
     return bool(normal_quote and normal_quote in normal_excerpt)
 
 
@@ -613,9 +613,9 @@ def _apply_semantic_verification(answer, evidence, sources, language, payload):
     """Keep only model-verified claims backed by exact quotes from supplied excerpts."""
     cleaned = _clean_synthesis_answer(answer)
     sentences = [
-        part.strip(" •-*\\t")
-        for part in re.split(r"(?<=[.!?؟])\\s+(?=[A-Zآ-ی0-9])|\\n+", cleaned)
-        if part.strip(" •-*\\t")
+        part.strip(" •-*\t")
+        for part in re.split(r"(?<=[.!?؟])\s+(?=[A-Zآ-ی0-9])|\n+", cleaned)
+        if part.strip(" •-*\t")
     ]
     evidence_by_id = {
         row.get("id"): row for row in evidence
@@ -710,9 +710,9 @@ async def _verify_synthesis_answer(answer, evidence, sources, language, llm, mod
     """Independently verify each answer sentence and validate quoted evidence locally."""
     cleaned = _clean_synthesis_answer(answer)
     sentences = [
-        part.strip(" •-*\\t")
-        for part in re.split(r"(?<=[.!?؟])\\s+(?=[A-Zآ-ی0-9])|\\n+", cleaned)
-        if part.strip(" •-*\\t")
+        part.strip(" •-*\t")
+        for part in re.split(r"(?<=[.!?؟])\s+(?=[A-Zآ-ی0-9])|\n+", cleaned)
+        if part.strip(" •-*\t")
     ]
     if not sentences:
         raise ValueError("no_answer_sentences")
