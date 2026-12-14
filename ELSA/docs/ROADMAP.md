@@ -74,7 +74,7 @@ Implementation progress (feature/web-search):
 - [x] Bounded multi-query research planning, cross-query URL deduplication, relevance ranking and domain-diverse source selection.
 - [x] Sentence-level lexical/numeric evidence checks, unsupported-sentence omission and possible cross-source release-year conflict flags.
 - [x] Model-assisted sentence/claim verification with exact retrieved-excerpt quote validation and lexical/numeric fallback when the verifier is unavailable.
-- [x] Cross-domain factual disagreement detection using paired verbatim excerpts, with affected-answer-claim suppression and same-publisher filtering.
+- [x] Cross-domain factual disagreement detection using paired verbatim excerpts, exact shared-proposition and competing-value validation, affected-answer-claim suppression and same-publisher filtering.
 - [x] Transparent domain-based source authority profiles and a small institutional-domain relevance tie-breaker; no universal credibility score is inferred.
 - [x] Cross-domain near-duplicate/syndication signals in retrieval and evidence auditing; avoid counting same-publisher or near-identical copies as independent corroboration.
 - [ ] Broader contradiction extraction beyond the retrieved evidence pairs, topic-specific source-authority validation and permissioned local/web hybrid comparison.

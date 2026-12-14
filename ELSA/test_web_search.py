@@ -328,6 +328,9 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
         ],
         "conflicts": [{
             "topic":"director",
+            "proposition":"The film is directed by",
+            "value_a":"Alice Brown",
+            "value_b":"Ben Carter",
             "source_a_id":1,
             "quote_a":"The film is directed by Alice Brown.",
             "source_b_id":2,
@@ -354,6 +357,8 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
     assert audit["omitted_sentences"] == 1
     assert any(item["status"] == "model_detected_conflict_with_verbatim_quotes"
                and item["source_relationship"] == "not_flagged"
+               and item["proposition"] == "the film is directed by"
+               and item["values"] == ["Alice Brown", "Ben Carter"]
                for item in audit["possible_conflicts"])
     assert audit["source_authority"][0]["tier"] == "unclassified"
     assert "material factual disagreements" in fake.prompts[1]
@@ -374,6 +379,26 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
     accepted, affected = web._validated_semantic_conflicts(
         invalid_payload, {row["id"]:row for row in evidence},
         {row["id"]:row for row in same_publisher}, 1
+    )
+    assert accepted == [] and affected == set()
+
+    unrelated_evidence = [
+        {"id":1,"excerpt":"The film is directed by Alice Brown."},
+        {"id":2,"excerpt":"The film was released in 2026."},
+    ]
+    unrelated_sources = [
+        {"id":1,"url":"https://alpha.example.com/movie"},
+        {"id":2,"url":"https://beta.example.org/movie"},
+    ]
+    unrelated_payload = {"conflicts":[{
+        "topic":"director","proposition":"The film is directed by",
+        "value_a":"Alice Brown","value_b":"2026",
+        "source_a_id":1,"quote_a":"The film is directed by Alice Brown.",
+        "source_b_id":2,"quote_b":"The film was released in 2026.","claim_indices":[0]
+    }]}
+    accepted, affected = web._validated_semantic_conflicts(
+        unrelated_payload, {row["id"]:row for row in unrelated_evidence},
+        {row["id"]:row for row in unrelated_sources}, 1
     )
     assert accepted == [] and affected == set()
 
