@@ -188,15 +188,16 @@ async def rehydrate_local_excerpts(manifest: dict, topic: str) -> dict:
 
     documents = []
     for row in manifest.get("documents", []):
-        path = Path(str(row["path"])).resolve(strict=True)
-        text = await asyncio.to_thread(extract_text, path, max_chars=60_000)
-        excerpt = select_relevant_excerpt(text, topic, MAX_LOCAL_EXCERPT_CHARS)
         try:
+            path = Path(str(row["path"])).resolve(strict=True)
+            text = await asyncio.to_thread(extract_text, path, max_chars=60_000)
+            excerpt = select_relevant_excerpt(text, topic, MAX_LOCAL_EXCERPT_CHARS)
             stat = path.stat()
-        except OSError as error:
-            raise RuntimeError("local_file_changed_after_consent") from error
+        except Exception as error:
+            raise RuntimeError("local_file_unavailable_after_consent") from error
         if (
-            not excerpt
+            not path.is_file()
+            or not excerpt
             or len(excerpt) != row.get("excerpt_chars")
             or hashlib.sha256(excerpt.encode("utf-8")).hexdigest() != row.get("excerpt_sha256")
             or stat.st_size != row.get("size")
