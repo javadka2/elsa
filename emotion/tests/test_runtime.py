@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 import tempfile
@@ -58,6 +59,7 @@ class EmotionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(path.is_file())
             self.assertTrue(llm.calls[0]["json_mode"])
             self.assertEqual(llm.calls[0]["model"], "test-model")
+            self.assertEqual(llm.calls[0]["purpose"], "emotion")
             request = json.loads(llm.calls[0]["messages"][1]["content"])
             self.assertIn("context", request)
             self.assertIn("message", request)
@@ -74,7 +76,7 @@ class EmotionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertAlmostEqual(restored_snapshot.value(Emotion.JOY), 61.0, delta=0.01)
             self.assertEqual(len(restored_snapshot.recent_memories), 1)
 
-    async def test_neutral_message_skips_groq_and_changes_nothing(self):
+    async def test_neutral_message_is_still_appraised_and_can_make_no_change(self):
         with tempfile.TemporaryDirectory() as directory:
             llm = FakeLLM({"changes": {}, "cause": "No meaningful emotional effect"})
             runtime = EmotionRuntime(
@@ -86,7 +88,47 @@ class EmotionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             after = await runtime.process_user_message("A neutral factual message.")
             for emotion in Emotion:
                 self.assertEqual(after.value(emotion), before.value(emotion))
-            self.assertEqual(llm.calls, [])
+            self.assertEqual(len(llm.calls), 1)
+            self.assertEqual(llm.calls[0]["purpose"], "emotion")
+
+    async def test_cancelled_appraisal_requeues_messages_for_the_next_turn(self):
+        class BlockingLLM:
+            def __init__(self):
+                self.started = asyncio.Event()
+
+            async def chat(self, **kwargs):
+                self.started.set()
+                await asyncio.Event().wait()
+
+        with tempfile.TemporaryDirectory() as directory:
+            blocking = BlockingLLM()
+            runtime = EmotionRuntime(
+                llm=blocking,
+                model="test-model",
+                state_path=Path(directory) / "state.json",
+                max_appraisals_per_minute=5,
+                min_appraisal_interval_seconds=0,
+            )
+            task = asyncio.create_task(
+                runtime.process_user_message("A neutral ordinary question.")
+            )
+            await blocking.started.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+            self.assertEqual(
+                list(runtime._pending_messages),
+                ["A neutral ordinary question."],
+            )
+
+            replacement = FakeLLM({"changes": {"curiosity": 2.0}})
+            runtime.appraiser.llm = replacement
+            snapshot = await runtime.process_user_message("What does that mean?")
+            self.assertEqual(snapshot.value(Emotion.CURIOSITY), 54.0)
+            request = json.loads(replacement.calls[0]["messages"][1]["content"])
+            self.assertIn("A neutral ordinary question.", request["message"])
+            self.assertIn("What does that mean?", request["message"])
 
     async def test_response_context_is_compact_and_available_from_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
