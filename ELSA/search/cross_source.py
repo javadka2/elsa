@@ -290,15 +290,26 @@ def _validate_findings(payload: dict, prepared: dict) -> list[dict]:
             if kind == "corroboration" and not same_value:
                 continue
 
-        relation = str(row.get("relation") or "").strip()[:100]
-        scope = str(row.get("scope") or "").strip()[:100]
-        if not relation or not scope:
+        relation_local = str(row.get("relation_local") or "").strip()[:100]
+        relation_web = str(row.get("relation_web") or "").strip()[:100]
+        scope_local = str(row.get("scope_local") or "").strip()[:100]
+        scope_web = str(row.get("scope_web") or "").strip()[:100]
+        if not relation_local or not relation_web or not scope_local or not scope_web:
+            continue
+        if _normal_value(relation_local) != _normal_value(relation_web):
+            continue
+        same_scope = _normal_value(scope_local) == _normal_value(scope_web)
+        if kind in {"contradiction", "corroboration"} and not same_scope:
+            continue
+        if kind == "different_scope" and same_scope:
             continue
         findings.append({
             "kind": kind,
             "subject": subject,
-            "relation": relation,
-            "scope": scope,
+            "relation_local": relation_local,
+            "relation_web": relation_web,
+            "scope_local": scope_local,
+            "scope_web": scope_web,
             "local_document_id": document_id,
             "local_name": document["name"],
             "local_quote": local_quote,
@@ -354,12 +365,15 @@ async def compare_cross_source(topic: str, prepared: dict, language: str = "fa")
         "A corroboration requires the same normalized factual value on both sides. Otherwise omit the finding. "
         "For every finding, copy one exact contiguous quote from the local excerpt and one from the web excerpt. "
         "Do not paraphrase, repair, combine, or invent quotes. Include an exact subject phrase present in both contexts, "
-        "a concise canonical relation, a comparable scope key, and the competing or matching values copied from the quotes. "
+        "a concise relation_local and relation_web key. They must match for all finding kinds. "
+        "Return scope_local and scope_web as matching canonical keys for contradiction/corroboration; if the scopes differ, "
+        "use different_scope and return distinct scope keys. Include the competing or matching values copied from the quotes. "
         "Use only the supplied excerpts. Search snippets are weaker than full_page_text and must be identified as such. "
         "Return only JSON with this schema: "
         '{"findings":[{"kind":"contradiction|corroboration|different_scope",'
-        '"subject":"exact subject in both contexts","relation":"canonical_relation",'
-        '"scope":"comparable_scope_key","local_document_id":1,"local_quote":"verbatim local quote",'
+        '"subject":"exact subject in both contexts","relation_local":"canonical_relation",'
+        '"relation_web":"same canonical_relation","scope_local":"local_scope_key",'
+        '"scope_web":"web_scope_key","local_document_id":1,"local_quote":"verbatim local quote",'
         '"local_value":"exact value from local quote","web_source_id":1,"web_quote":"verbatim web quote",'
         '"web_value":"exact value from web quote","explanation":"short evidence-based explanation"}]}. '
         "If no defensible finding exists, return an empty findings array. Do not add Markdown or prose."
