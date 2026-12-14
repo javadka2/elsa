@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import OrbScene from './components/OrbScene.jsx';
-import SystemMonitor from './components/SystemMonitor.jsx';
-import ChatPanel from './components/ChatPanel.jsx';
-import DockComets from './components/DockComets.jsx';
-import WebIntelligence from './components/WebIntelligence.jsx';
-import EmotionIntelligence from './components/EmotionIntelligence.jsx';
+import OrbScene from './OrbScene.jsx';
+import SystemMonitor from './SystemMonitor.jsx';
+import ChatPanel from './ChatPanel.jsx';
+import DockComets from './DockComets.jsx';
+import WebIntelligence from './WebIntelligence.jsx';
+import EmotionIntelligence from './EmotionIntelligence.jsx';
 import './elsa-hud.css';
 
 const INITIAL_STATS = {
