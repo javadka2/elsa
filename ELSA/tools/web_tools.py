@@ -1600,7 +1600,9 @@ async def _hybrid_compare(
         context["next"] = previous
 
         local_names = "، ".join(row["name"] for row in documents)
-        web_names = "، ".join(row["title"] for row in sources)
+        web_names = "، ".join(
+            f"{row['title']} ({urlsplit(row['url']).netloc})" for row in sources
+        )
         local_chars = sum(len(row["excerpt"]) for row in documents)
         if language == "fa":
             prompt = (
@@ -1674,7 +1676,10 @@ async def _hybrid_compare(
             language=language,
             approved=True,
         )
-    except PermissionError:
+    except PermissionError as error:
+        if str(error) == "one_time_consent_required":
+            message = "تأیید جداگانهٔ این مقایسه ثبت نشده؛ هیچ متنی ارسال نشد." if language == "fa" else "This comparison has no matching one-time approval; no file text was sent."
+            return ToolResult(text=message, ok=False, error="approval_required")
         message = "تنظیم اجازهٔ ارسال متن فایل غیرفعال شد؛ هیچ مقایسه‌ای انجام نشد." if language == "fa" else "The file-upload permission is disabled; no comparison was performed."
         return ToolResult(text=message, ok=False, error="file_content_upload_disabled")
     except RuntimeError as error:
@@ -1682,7 +1687,10 @@ async def _hybrid_compare(
         if code == "local_file_changed_after_consent":
             message = "یکی از فایل‌ها بعد از نمایش درخواست تأیید تغییر کرده؛ برای جلوگیری از ارسال متنِ تأییدنشده، مقایسه متوقف شد. دوباره جست‌وجو و درخواست مقایسه کن." if language == "fa" else "A local file changed after the consent prompt. I stopped to avoid sending unapproved content; rerun the search and request comparison again."
             return ToolResult(text=message, ok=False, error="local_file_changed")
-        message = "مدل ابری برای مقایسه در دسترس نیست؛ متن فایل ارسال نشد." if language == "fa" else "The cloud model is unavailable; the file text was not sent."
+        if code == "local_file_unavailable_after_consent":
+            message = "یکی از فایل‌های انتخاب‌شده بعد از تأیید قابل‌خواندن نیست؛ هیچ متن محلی ارسال نشد." if language == "fa" else "A selected local file could not be re-read after approval; no local excerpt was sent."
+            return ToolResult(text=message, ok=False, error="local_file_unavailable")
+        message = "مدل ابری پیش از ارسال متن در دسترس نبود؛ هیچ متن محلی ارسال نشد." if language == "fa" else "The cloud model was unavailable before a request was made; no local excerpt was sent."
         return ToolResult(text=message, ok=False, error="cloud_model_unavailable")
     except (asyncio.TimeoutError, ValueError, TypeError) as error:
         print(f"[cross-source] comparison failed ({type(error).__name__})", flush=True)
@@ -1717,6 +1725,7 @@ async def _hybrid_compare(
                 f"منبع وب: {row['web_title']}\n"
                 f"   نقل‌قول محلی: «{row['local_quote']}»\n"
                 f"   نقل‌قول وب: «{row['web_quote']}»\n"
+                f"   نوع شواهد وب: {'متن کامل صفحه' if row['web_content_type'] == 'full_page_text' else 'فقط گزیدهٔ نتیجهٔ جست‌وجو'}\n"
                 f"   توضیح: {row['explanation']}\n"
                 f"   منبع وب: {row['web_url']}"
                 if language == "fa" else
@@ -1724,6 +1733,7 @@ async def _hybrid_compare(
                 f"Web source: {row['web_title']}\n"
                 f"   Local quote: “{row['local_quote']}”\n"
                 f"   Web quote: “{row['web_quote']}”\n"
+                f"   Web evidence: {'full page text' if row['web_content_type'] == 'full_page_text' else 'search-result snippet only'}\n"
                 f"   Explanation: {row['explanation']}\n"
                 f"   Web source: {row['web_url']}"
             )
