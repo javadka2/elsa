@@ -307,6 +307,42 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
             "[soft and gentle, with slightly slower pacing] The next sentence. ",
         ])
 
+    def test_fish_audio_applies_live_direction_to_persian_free_stream(self):
+        fake_sdk = types.ModuleType("fishaudio")
+        fake_sdk.FishAudio = FakeFishAudio
+        fake_player_module = types.ModuleType("voice.audio.player")
+        fake_player_module.PCMPlayer = FakePlayer
+        live = LiveVoiceExpression({"tone": "upbeat", "direction": "warm and lively", "speed": 1.02})
+
+        def chunks():
+            yield "سلام، خیلی خوشحالم. "
+            live.update({"tone": "gentle", "direction": "soft and caring", "speed": 0.98})
+            yield "آروم با هم صحبت کنیم. "
+
+        with patch.dict(os.environ, {"FISH_API_KEY": "test-key"}):
+            with patch.dict(sys.modules, {
+                "fishaudio": fake_sdk,
+                "voice.audio.player": fake_player_module,
+            }):
+                tts = FishTTS(
+                    {
+                        "voice_id": "shared-voice-id",
+                        "model": "s2.1-pro",
+                        "model_fa": "s3-pro-free",
+                        "language_fa": "fa",
+                    },
+                    {"output_device": None},
+                )
+                tts.speak(chunks(), expression=live)
+
+        client = FakeFishAudio.instances[-1]
+        self.assertEqual(client.tts.kwargs["model"], "s3-pro-free")
+        self.assertEqual(client.tts.kwargs["language"], "fa")
+        self.assertEqual(client.tts.text, [
+            "[warm and lively] سلام، خیلی خوشحالم. ",
+            "[soft and caring, with slightly slower pacing] آروم با هم صحبت کنیم. ",
+        ])
+
     def test_fish_audio_receives_private_direction_tag_and_speed(self):
         FakePlayer.instances.clear()
         FakeFishAudio.instances.clear()
