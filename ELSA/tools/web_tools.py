@@ -1562,7 +1562,9 @@ async def _hybrid_compare(
     from search.cross_source import (
         PREPARED_TTL_SECONDS,
         compare_cross_source,
+        make_consent_manifest,
         prepare_cross_source,
+        rehydrate_local_excerpts,
     )
 
     if not confirm:
@@ -1587,11 +1589,14 @@ async def _hybrid_compare(
             return ToolResult(text=message, ok=False, error="no_web_evidence")
 
         approval_id = uuid.uuid4().hex
+        manifest = make_consent_manifest(prepared)
         previous["pending_cross_source"] = {
             "approval_id": approval_id,
             "created_at": time.monotonic(),
-            "prepared": prepared,
+            "prepared": manifest,
         }
+        # The consent-pending context retains metadata, not local excerpt text.
+        del prepared
         context["next"] = previous
 
         local_names = "، ".join(row["name"] for row in documents)
@@ -1657,8 +1662,12 @@ async def _hybrid_compare(
         message = "مهلت تأیید این مقایسه تمام شده؛ دوباره درخواستش بده." if language == "fa" else "The comparison approval expired. Request it again."
         return ToolResult(text=message, ok=False, error="approval_expired")
 
-    prepared = pending.get("prepared") or {}
+    manifest = pending.get("prepared") or {}
     try:
+        prepared = await rehydrate_local_excerpts(
+            manifest,
+            str(hybrid.get("query") or ""),
+        )
         comparison = await compare_cross_source(
             str(hybrid.get("query") or ""),
             prepared,
@@ -1677,6 +1686,10 @@ async def _hybrid_compare(
     except (asyncio.TimeoutError, ValueError, TypeError) as error:
         print(f"[cross-source] comparison failed ({type(error).__name__})", flush=True)
         message = "مقایسه کامل نشد؛ نتیجه‌ای را به‌عنوان تأییدشده گزارش نمی‌کنم." if language == "fa" else "The comparison did not complete; I won't report an unverified result."
+        return ToolResult(text=message, ok=False, error="comparison_failed")
+    except Exception as error:
+        print(f"[cross-source] cloud comparison failed ({type(error).__name__})", flush=True)
+        message = "مقایسه با خطای مدل ابری متوقف شد؛ نتیجه‌ای را تأییدشده گزارش نمی‌کنم." if language == "fa" else "The cloud comparison failed; I won't report an unverified result."
         return ToolResult(text=message, ok=False, error="comparison_failed")
 
     documents_by_id = {row["id"]: row for row in prepared.get("documents", [])}
