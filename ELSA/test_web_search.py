@@ -780,6 +780,7 @@ async def test_hybrid_comparison_requires_separate_one_time_consent():
             "url": "https://example.org/atlas", "content_type": "full_page_text",
             "excerpt": "Project Atlas is scheduled to launch in 2028.",
         }],
+        "blocked_documents": ["private-credentials.txt"],
     }
     with patch("config.GROQ_ALLOW_FILE_CONTENT_UPLOAD", True), \
          patch.object(cross_source, "prepare_cross_source", new=AsyncMock(return_value=prepared)) as prepare, \
@@ -807,6 +808,8 @@ async def test_hybrid_comparison_requires_separate_one_time_consent():
         assert "private-plan.txt" in consent.text
         assert "no local text will be sent to Safari" in consent.text
         assert "shared with the existing local-file Q&A" in consent.text
+        assert "private-credentials.txt" in consent.text
+        assert consent.data["cross_source_consent"]["excluded_sensitive_document_count"] == 1
         prepare.assert_awaited_once()
         compare.assert_not_awaited()
 
