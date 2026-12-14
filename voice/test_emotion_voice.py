@@ -135,11 +135,16 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         )
         speaker.handle({"type": "chunk", "id": "turn-pending", "text": "First sentence. "})
         stream = speaker._sessions["turn-pending"]
-        speaker.handle({"type": "done", "id": "turn-pending", "text": "First sentence. "})
-        speaker._current = stream
-        speaker.handle({"type": "emotion_pending", "id": "turn-pending", "pending": True})
-        self.assertTrue(stream.voice_expression.is_pending())
         unchanged = stream.voice_expression.to_dict()
+        speaker.handle({"type": "emotion_pending", "id": "turn-pending", "pending": True})
+        speaker.handle({
+            "type": "done",
+            "id": "turn-pending",
+            "text": "First sentence. ",
+            "voice_expression": unchanged,
+        })
+        speaker._current = stream
+        self.assertTrue(stream.voice_expression.is_pending())
         speaker.handle({
             "type": "emotion",
             "id": "turn-pending",
