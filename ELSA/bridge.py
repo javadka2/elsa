@@ -125,11 +125,25 @@ class Bridge:
         self.pending_files: list[dict] = []
         self._current: asyncio.Task | None = None
         self._brief_date = ""
+        self._active_turn_id: str | None = None
+        self._turn_voice_expressions: dict[str, dict] = {}
         if hasattr(elsa, "add_listener"):
             elsa.add_listener(self._on_engine_event)
 
     def _on_engine_event(self, event: dict) -> None:
-        """Capture structured file results and forward other engine events."""
+        """Capture structured results and attach turn-scoped voice expression."""
+        if event.get("type") == "emotion":
+            event = dict(event)
+            turn_id = str(event.get("id") or self._active_turn_id or "")
+            if turn_id:
+                event["id"] = turn_id
+            profile = _voice_expression(event.get("snapshot"))
+            if profile:
+                event["voice_expression"] = profile
+                if turn_id:
+                    self._turn_voice_expressions[turn_id] = profile
+                    if len(self._turn_voice_expressions) > 100:
+                        self._turn_voice_expressions = dict(list(self._turn_voice_expressions.items())[-60:])
         if event.get("type") == "files":
             items = [item for item in event.get("items", []) if item.get("path")]
             for item in items:
@@ -181,6 +195,7 @@ class Bridge:
     async def hello(self) -> dict:
         history = await get_recent_messages_timed(limit=12)
         emotion = self.elsa.emotion_snapshot() if hasattr(self.elsa, "emotion_snapshot") else None
+        voice_expression = _voice_expression(emotion)
         return {
             "type": "hello",
             "assistant": "ELSA",
@@ -188,6 +203,7 @@ class Bridge:
             "history": history,
             "stats": read_stats(self.latency_ms, self.models),
             "emotion": emotion,
+            "voice_expression": voice_expression,
         }
 
     async def on_message(self, send, raw: str) -> None:
@@ -264,12 +280,20 @@ class Bridge:
             queue: asyncio.Queue = asyncio.Queue()
 
             async def pump() -> None:
-                # One sender keeps chunks strictly ordered.
+                # One sender keeps chunks strictly ordered. The first chunk
+                # carries the exact expression for this response turn.
+                expression_sent = False
                 while True:
                     chunk = await queue.get()
                     if chunk is None:
                         return
-                    await self.broadcast({"type": "chunk", "id": msg_id, "text": chunk})
+                    payload = {"type": "chunk", "id": msg_id, "text": chunk}
+                    if not expression_sent:
+                        profile = self._turn_voice_expressions.get(msg_id)
+                        if profile:
+                            payload["voice_expression"] = profile
+                        expression_sent = True
+                    await self.broadcast(payload)
 
             def on_chunk(chunk: str) -> None:
                 nonlocal first_chunk_at
@@ -280,6 +304,11 @@ class Bridge:
                 queue.put_nowait(chunk)
 
             pump_task = asyncio.create_task(pump())
+            if hasattr(self.elsa, "emotion_snapshot"):
+                self._turn_voice_expressions[msg_id] = (
+                    _voice_expression(self.elsa.emotion_snapshot()) or {}
+                )
+            self._active_turn_id = msg_id
             try:
                 turn = await run_turn(self.elsa, text, on_chunk=on_chunk)
             except Exception as error:
@@ -287,6 +316,8 @@ class Bridge:
                 await pump_task
                 self.pending_files = []
                 await self.broadcast({"type": "error", "id": msg_id, "message": str(error) or error.__class__.__name__})
+                self._turn_voice_expressions.pop(msg_id, None)
+                self._active_turn_id = None
                 return
             except asyncio.CancelledError:
                 # The user pressed Stop: keep the lock/queue consistent and tell the HUD.
@@ -294,6 +325,8 @@ class Bridge:
                 await pump_task
                 self.pending_files = []
                 await self.broadcast({"type": "cancelled", "id": msg_id})
+                self._turn_voice_expressions.pop(msg_id, None)
+                self._active_turn_id = None
                 return  # swallowing the cancellation releases the turn lock
             except BaseException:
                 pump_task.cancel()
@@ -307,10 +340,15 @@ class Bridge:
                 print(f"[latency] first_text_ms={self.latency_ms} (non-streaming)", flush=True)
             print(f"[latency] turn_total_ms={elapsed_ms}", flush=True)
             done_payload = {"type": "done", "id": msg_id, "text": turn.response}
+            profile = self._turn_voice_expressions.get(msg_id)
+            if profile:
+                done_payload["voice_expression"] = profile
             if self.pending_files:
                 done_payload["files"] = self.pending_files[-100:]
             self.pending_files = []
             await self.broadcast(done_payload)
+            self._turn_voice_expressions.pop(msg_id, None)
+            self._active_turn_id = None
             if getattr(self.elsa, "pending_confirmation", None):
                 english = self.elsa.last_language == "en"
                 await self.broadcast({

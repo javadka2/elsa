@@ -8,12 +8,14 @@ tts:
   engine_order: [fish, local]     # Fish Audio when online, local fallback otherwise
   fish:
     voice_id: ca3cbbf1948741f5a5b1eccf6acc28ce   # Alexa's voice model
+    model: s2.1-pro               # Keep the existing S2.1 voice path; supports inline emotion direction tags
     sample_rate: 44100
     latency: balanced
   local:
     engine: say                   # macOS built-in, offline, English only
     say_voice_en: Samantha
     say_voice_fa: ""
+    say_rate: 175                 # Base macOS say rate; Emotion applies only a subtle multiplier
   online_check_host: api.fish.audio
 
 wake:

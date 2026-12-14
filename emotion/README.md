@@ -140,3 +140,17 @@ python -m unittest discover -s emotion/tests -v
 
 Tests use only the Python standard library. They do not require API keys, network
 access, voice services, UI dependencies or the ALEXA runtime.
+
+
+## Voice expression
+
+`emotion/voice.py` maps the full emotional snapshot and derived response profile
+to a provider-neutral `VoiceExpressionProfile`. It keeps the same voice identity
+while describing delivery (for example reserved, reassuring, upbeat or firm)
+and deriving a restrained speaking-speed multiplier.
+
+The host bridge attaches this profile to the matching response turn. Voice
+adapters consume it; they do not own, mutate or persist emotional state. Fish
+Audio receives a private direction tag and speed setting. The macOS fallback
+supports speed only, so it remains a simpler fallback rather than pretending to
+reproduce full emotional prosody.

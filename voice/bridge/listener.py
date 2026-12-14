@@ -16,10 +16,11 @@ STREAM_IDLE_SECONDS = 30.0      # a reply with no new text for this long is trea
 
 
 class _Stream:
-    def __init__(self):
+    def __init__(self, voice_expression=None):
         self.q: "queue.Queue" = queue.Queue()
         self.closed = False
         self.created_at = time.monotonic()
+        self.voice_expression = voice_expression
 
     def put(self, text):
         if not self.closed:
@@ -49,6 +50,8 @@ class ChatSpeaker:
         self.max_chars = int(cfg.get("max_spoken_chars", 500))
         self.own_prefix, self.muted = own_prefix, muted
         self._sessions: dict[str, _Stream] = {}
+        self._expressions: dict[str, dict] = {}
+        self._default_expression: dict | None = None
         self._jobs: "queue.Queue" = queue.Queue()
         self._current: _Stream | None = None
         self._run = threading.Event()
@@ -60,11 +63,40 @@ class ChatSpeaker:
             self.stop()
         self._jobs.put(stream)
 
+    @staticmethod
+    def _expression_from_event(d: dict):
+        profile = d.get("voice_expression")
+        if isinstance(profile, dict):
+            return profile
+        snapshot = d.get("snapshot")
+        if isinstance(snapshot, dict):
+            try:
+                from emotion.voice import derive_voice_expression
+                return derive_voice_expression(snapshot).to_dict()
+            except Exception:
+                return None
+        return None
+
     def handle(self, d: dict):
-        kind, mid = d.get("type"), d.get("id", "")
+        kind, mid = d.get("type"), str(d.get("id", "") or "")
+        if kind == "hello":
+            profile = d.get("voice_expression") or self._expression_from_event(d)
+            if isinstance(profile, dict):
+                self._default_expression = profile
+            return
+        if kind == "emotion":
+            profile = self._expression_from_event(d)
+            if profile:
+                self._default_expression = profile
+                if mid:
+                    self._expressions[mid] = profile
+                    active = self._sessions.get(mid)
+                    if active is not None:
+                        active.voice_expression = profile
+            return
         if kind == "notice":
             if self.speak_notices and d.get("text") and not self.muted():
-                s = _Stream()
+                s = _Stream(self._default_expression)
                 s.put(d["text"])
                 s.close()
                 self._new_job(s)
@@ -74,23 +106,31 @@ class ChatSpeaker:
         if not self.speak_replies or self.muted():
             return
         if kind == "chunk":
+            profile = d.get("voice_expression") or self._expressions.get(mid) or self._default_expression
             s = self._sessions.get(mid)
             if s is None:
-                s = self._sessions[mid] = _Stream()
+                s = self._sessions[mid] = _Stream(profile)
                 self._new_job(s)
+            elif isinstance(d.get("voice_expression"), dict):
+                s.voice_expression = d["voice_expression"]
             s.put(d.get("text", ""))
         elif kind == "done":
+            profile = d.get("voice_expression") or self._expressions.pop(mid, None) or self._default_expression
             s = self._sessions.pop(mid, None)
             if s is None:                       # tool/answer paths send no chunks
-                s = _Stream()
+                s = _Stream(profile)
                 s.put(d.get("text", ""))
                 s.close()
                 if d.get("text"):
                     self._new_job(s)
             else:
+                if isinstance(profile, dict):
+                    s.voice_expression = profile
                 s.close()
+            self._expressions.pop(mid, None)
         else:                                   # error / cancelled
             s = self._sessions.pop(mid, None)
+            self._expressions.pop(mid, None)
             if s is not None:
                 s.close()
                 self.stop()
@@ -100,6 +140,7 @@ class ChatSpeaker:
         for stream in list(self._sessions.values()):
             stream.close()
         self._sessions.clear()
+        self._expressions.clear()
 
     def cancel_current(self):
         """Used by the wake word: stop reading whatever is being read right now."""
@@ -117,7 +158,10 @@ class ChatSpeaker:
             self._current = stream
             try:
                 print(f"[voice-latency] reply_queue_ms={(time.monotonic()-stream.created_at)*1000:.0f}", flush=True)
-                self.speak(clean_stream(stream.iterate(), self.max_chars))
+                self.speak(
+                    clean_stream(stream.iterate(), self.max_chars),
+                    expression=stream.voice_expression,
+                )
             except Exception as e:
                 print(f"[voice] could not speak chat reply: {e}")
             finally:

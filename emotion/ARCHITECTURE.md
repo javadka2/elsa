@@ -18,6 +18,7 @@
   relational-mode derivation, response profile and JSON-compatible persistence.
 - **integration.py**: narrow synchronous adapter contract.
 - **runtime.py**: asynchronous model-backed appraisal and local persistence.
+- **voice.py**: provider-neutral speech direction and subtle pacing derived from the full emotional snapshot.
 - **prompting.py**: appraisal instructions, appraisal context and response-style context.
 - **tests/**: independent unit, runtime and adapter contract tests.
 
@@ -69,6 +70,8 @@ Current snapshot + stable personality + emotional memories
   Host response-generation prompt
            |
            +----> WebSocket emotion snapshot ---> HUD panel
+           |
+           +----> Voice expression profile ---> Fish Audio / local TTS
 ~~~
 
 EmotionAssessment.changes is already the model's selected direct change in points.
@@ -152,5 +155,10 @@ and memory fields receive defaults.
 - No merge into the Web Search development branch.
 - No new third-party dependency or database schema change.
 
-Voice prosody/TTS control remains a later integration stage; this change adjusts
-the generated response text only.
+Voice expression is derived by emotion/voice.py from the same immutable snapshot.
+It produces a concise natural-language delivery direction and a subtle speed
+multiplier. The host bridge attaches that profile to the matching response turn;
+voice adapters apply it without owning or modifying the emotional state. Fish
+Audio receives a private inline direction tag and speed setting. The macOS
+fallback can apply speed only; it cannot reproduce provider-level emotional
+intonation.

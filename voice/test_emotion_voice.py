@@ -1,0 +1,154 @@
+"""Tests for emotion-to-voice transport and TTS adapter behaviour."""
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+from voice.bridge.listener import ChatSpeaker
+from voice.tts.manager import TTSManager
+from voice.tts.fish import FishTTS
+
+
+class FakeEngine:
+    name = "fake"
+
+    def __init__(self):
+        self.text = ""
+        self.expression = None
+
+    def speak(self, chunks, *, expression=None):
+        self.text = "".join(chunks)
+        self.expression = expression
+
+    def stop(self):
+        pass
+
+
+class FakePlayer:
+    instances = []
+
+    def __init__(self, sample_rate, device):
+        self.sample_rate = sample_rate
+        self.device = device
+        self.stopped = False
+        self.started = False
+        self.audio = []
+        self.__class__.instances.append(self)
+
+    def start(self):
+        self.started = True
+
+    def write(self, audio):
+        self.audio.append(audio)
+
+    def close(self):
+        pass
+
+    def stop(self):
+        self.stopped = True
+
+
+class FakeTTS:
+    def __init__(self):
+        self.kwargs = None
+        self.text = None
+
+    def stream_websocket(self, chunks, **kwargs):
+        self.text = list(chunks)
+        self.kwargs = kwargs
+        return [b"\x00\x00"]
+
+
+class FakeFishAudio:
+    instances = []
+
+    def __init__(self, api_key):
+        self.api_key = api_key
+        self.tts = FakeTTS()
+        self.closed = False
+        self.__class__.instances.append(self)
+
+    def close(self):
+        self.closed = True
+
+
+class EmotionVoiceIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        FakePlayer.instances.clear()
+        FakeFishAudio.instances.clear()
+
+    def test_chat_speaker_attaches_correlated_emotion_to_stream(self):
+        speaker = ChatSpeaker(
+            "ws://localhost", lambda chunks, expression=None: None,
+            lambda: None, {},
+        )
+        profile = {
+            "tone": "reserved",
+            "relational_mode": "sulking",
+            "direction": "slightly hurt and reserved",
+            "speed": 0.97,
+        }
+        speaker.handle({"type": "emotion", "id": "turn-1", "voice_expression": profile})
+        speaker.handle({"type": "chunk", "id": "turn-1", "text": "Hello."})
+        stream = speaker._sessions["turn-1"]
+        self.assertEqual(stream.voice_expression, profile)
+        speaker.handle({"type": "done", "id": "turn-1", "text": "Hello."})
+        self.assertTrue(stream.closed)
+        self.assertEqual(stream.voice_expression, profile)
+
+    def test_hello_seeds_expression_for_announcements(self):
+        speaker = ChatSpeaker(
+            "ws://localhost", lambda chunks, expression=None: None,
+            lambda: None, {},
+        )
+        profile = {"tone": "warm", "relational_mode": "affectionate", "direction": "warm", "speed": 1.02}
+        speaker.handle({"type": "hello", "voice_expression": profile, "emotion": None})
+        speaker.handle({"type": "notice", "text": "Good morning"})
+        queued = speaker._jobs.get_nowait()
+        self.assertEqual(queued.voice_expression, profile)
+
+    def test_tts_manager_passes_turn_expression_without_losing_first_chunk(self):
+        engine = FakeEngine()
+        manager = TTSManager({"engine_order": ["fake"]}, {})
+        manager._build = lambda name: engine
+        profile = {"tone": "upbeat", "direction": "bright and lively", "speed": 1.04}
+        used = manager.speak(["Hello, ", "world."], expression=profile)
+        self.assertEqual(used, "fake")
+        self.assertEqual(engine.text, "Hello, world.")
+        self.assertEqual(engine.expression, profile)
+
+    def test_fish_audio_receives_private_direction_tag_and_speed(self):
+        FakePlayer.instances.clear()
+        FakeFishAudio.instances.clear()
+        fake_sdk = types.ModuleType("fishaudio")
+        fake_sdk.FishAudio = FakeFishAudio
+        fake_player_module = types.ModuleType("voice.audio.player")
+        fake_player_module.PCMPlayer = FakePlayer
+        profile = {
+            "tone": "reserved",
+            "relational_mode": "sulking",
+            "direction": "slightly hurt and reserved, never hostile",
+            "speed": 0.97,
+        }
+        with patch.dict(sys.modules, {
+            "fishaudio": fake_sdk,
+            "voice.audio.player": fake_player_module,
+        }):
+            tts = FishTTS(
+                {"voice_id": "existing-voice-id", "model": "s2.1-pro"},
+                {"output_device": None},
+            )
+            tts.api_key = "test-key"
+            tts.speak(["I am still a little upset."], expression=profile)
+
+        client = FakeFishAudio.instances[-1]
+        self.assertEqual(client.tts.text, ["[slightly hurt and reserved, never hostile] I am still a little upset."])
+        self.assertEqual(client.tts.kwargs["reference_id"], "existing-voice-id")
+        self.assertEqual(client.tts.kwargs["model"], "s2.1-pro")
+        self.assertEqual(client.tts.kwargs["speed"], 0.97)
+        self.assertTrue(client.closed)
+        self.assertEqual(FakePlayer.instances[-1].audio, [b"\x00\x00"])
+
+
+if __name__ == "__main__":
+    unittest.main()

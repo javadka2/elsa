@@ -1,4 +1,4 @@
-fish-audio-sdk
+fish-audio-sdk>=1.15.0,<2.0.0
 sounddevice
 numpy
 pyyaml

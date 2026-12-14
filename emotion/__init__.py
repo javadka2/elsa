@@ -20,6 +20,7 @@ from .prompting import (
     build_response_context,
 )
 from .runtime import EmotionRuntime, LLMEmotionAppraiser, default_state_path
+from .voice import VoiceExpressionProfile, derive_voice_expression, fish_direction_stream
 
 __all__ = [
     "APPRAISAL_SYSTEM_PROMPT",
@@ -39,6 +40,9 @@ __all__ = [
     "PersonalityProfile",
     "PersonalityTrait",
     "ResponseProfile",
+    "VoiceExpressionProfile",
+    "derive_voice_expression",
+    "fish_direction_stream",
     "build_appraisal_context",
     "build_response_context",
     "default_state_path",

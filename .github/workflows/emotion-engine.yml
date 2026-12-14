@@ -8,6 +8,12 @@ on:
       - "emotion/**"
       - "ELSA/conversation/engine.py"
       - "ELSA/bridge.py"
+      - "voice/bridge/**"
+      - "voice/tts/**"
+      - "voice/server.py"
+      - "voice/config.yaml"
+      - "voice/requirements.txt"
+      - "voice/test_emotion_voice.py"
       - "ui/**"
       - ".github/workflows/emotion-engine.yml"
 
@@ -21,8 +27,12 @@ jobs:
           python-version: "3.11"
       - name: Compile Emotion Engine and minimal host seam
         run: python -m py_compile emotion/*.py ELSA/conversation/engine.py ELSA/bridge.py
+      - name: Compile voice adapters
+        run: python -m py_compile voice/server.py voice/bridge/*.py voice/tts/*.py
       - name: Run isolated Emotion Engine tests
         run: python -m unittest discover -s emotion/tests -v
+      - name: Run voice expression integration tests
+        run: python -m unittest voice.test_emotion_voice -v
       - uses: actions/setup-node@v4
         with:
           node-version: 22

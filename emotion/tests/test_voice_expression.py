@@ -1,0 +1,91 @@
+"""Voice expression mapping tests; no TTS provider or audio device required."""
+import unittest
+
+from emotion.voice import (
+    VoiceExpressionProfile,
+    derive_voice_expression,
+    fish_direction_stream,
+)
+
+
+def make_snapshot(mode="open", tone="balanced", **changes):
+    values = {
+        "joy": 52, "excitement": 38, "contentment": 58, "sadness": 8,
+        "loneliness": 6, "disappointment": 7, "anger": 6, "irritation": 7,
+        "anxiety": 10, "stress": 12, "fear": 4, "affection": 62,
+        "trust": 58, "distrust": 6, "frustration": 7, "hurt": 4,
+        "resentment": 3, "jealousy": 4, "pride": 48, "shame": 3,
+        "guilt": 3, "curiosity": 72, "calmness": 62, "hope": 60,
+        "motivation": 60, "boredom": 8, "confusion": 5, "relief": 28,
+        "gratitude": 40, "anticipation": 45, "insecurity": 8,
+        "admiration": 38, "surprise": 20,
+    }
+    values.update(changes)
+    return {
+        "values": values,
+        "relational_mode": mode,
+        "response_profile": {
+            "tone": tone, "relational_mode": mode, "warmth": 65,
+            "playfulness": 60, "directness": 55, "engagement": 70,
+        },
+    }
+
+
+class VoiceExpressionTests(unittest.TestCase):
+    def test_sulking_is_reserved_and_never_hostile(self):
+        profile = derive_voice_expression(make_snapshot(
+            mode="sulking", tone="reserved", hurt=72, resentment=68,
+        ))
+        self.assertIn("hurt and reserved", profile.direction)
+        self.assertIn("never hostile", profile.direction)
+        self.assertLessEqual(profile.speed, 0.985)
+
+    def test_joy_and_excitement_make_delivery_livelier(self):
+        profile = derive_voice_expression(make_snapshot(
+            mode="open", tone="upbeat", joy=92, excitement=96,
+        ))
+        self.assertIn("bright, upbeat and lively", profile.direction)
+        self.assertGreater(profile.speed, 1.0)
+
+    def test_anger_is_firm_but_not_shouted(self):
+        profile = derive_voice_expression(make_snapshot(
+            mode="angry", tone="firm", anger=90, irritation=88,
+        ))
+        self.assertIn("firm, controlled and direct", profile.direction)
+        self.assertIn("do not shout", profile.direction)
+        self.assertLessEqual(profile.speed, 1.015)
+
+    def test_anxiety_is_measured_and_reassuring(self):
+        profile = derive_voice_expression(make_snapshot(
+            mode="anxious", tone="reassuring", anxiety=82, stress=78,
+        ))
+        self.assertIn("calm and reassuring", profile.direction)
+        self.assertLessEqual(profile.speed, 1.0)
+
+    def test_all_speed_values_stay_in_a_subtle_safe_range(self):
+        profile = derive_voice_expression(make_snapshot(
+            mode="open", tone="balanced",
+            joy=100, excitement=100, motivation=100, curiosity=100,
+            sadness=0, stress=0, anxiety=0, hurt=0, calmness=0,
+        ))
+        self.assertGreaterEqual(profile.speed, 0.94)
+        self.assertLessEqual(profile.speed, 1.06)
+
+    def test_profile_round_trip(self):
+        profile = derive_voice_expression(make_snapshot(mode="affectionate", tone="warm"))
+        restored = VoiceExpressionProfile.from_dict(profile.to_dict())
+        self.assertEqual(restored, profile)
+
+    def test_fish_direction_is_added_only_to_first_chunk(self):
+        profile = VoiceExpressionProfile(direction="warm and sincere", speed=1.02)
+        self.assertEqual(
+            list(fish_direction_stream(["Hello, ", "how are you?"], profile)),
+            ["[warm and sincere] Hello, ", "how are you?"],
+        )
+
+    def test_missing_profile_leaves_text_unchanged(self):
+        self.assertEqual(list(fish_direction_stream(["Hello", " there"], None)), ["Hello", " there"])
+
+
+if __name__ == "__main__":
+    unittest.main()

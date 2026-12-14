@@ -1,10 +1,8 @@
-"""Offline fallback using the macOS `say` command (no RAM, no downloads).
-English is fine. macOS has no Persian voice, so Persian text falls back to
-the configured say_voice_fa (empty = skipped with a warning). For real offline
-Persian, add a Piper engine here later."""
+"""Offline fallback using macOS `say`; applies subtle pacing only."""
 import re
 import subprocess
-from typing import Iterable
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from .base import TTSEngine, TTSError
 
@@ -17,34 +15,44 @@ class SayTTS(TTSEngine):
     def __init__(self, cfg: dict):
         self.voice_en = cfg.get("say_voice_en", "Samantha")
         self.voice_fa = cfg.get("say_voice_fa", "")
+        self.base_rate = int(cfg.get("say_rate", 175))
         self._proc = None
         self._stopped = False
 
-    def speak(self, text_chunks: Iterable[str]) -> None:
+    def speak(self, text_chunks: Iterable[str], *, expression: Mapping[str, Any] | None = None) -> None:
         self._stopped = False
+        speed = 1.0
+        if isinstance(expression, Mapping):
+            try:
+                speed = float(expression.get("speed", 1.0))
+            except (TypeError, ValueError):
+                speed = 1.0
+        speed = max(0.94, min(1.06, speed))
+        rate = max(100, min(300, round(self.base_rate * speed)))
+
         buf = ""
         for chunk in text_chunks:
             buf += chunk
-            # speak whole sentences as they complete
+            # Speak whole sentences as they complete.
             while True:
-                m = re.search(r"[.!?؟\n]\s", buf)
-                if not m:
+                match = re.search(r"[.!?؟\n]\s", buf)
+                if not match:
                     break
-                self._say(buf[: m.end()].strip())
-                buf = buf[m.end():]
+                self._say(buf[: match.end()].strip(), rate)
+                buf = buf[match.end():]
                 if self._stopped:
                     return
         if buf.strip() and not self._stopped:
-            self._say(buf.strip())
+            self._say(buf.strip(), rate)
 
-    def _say(self, sentence: str):
+    def _say(self, sentence: str, rate: int):
         if not sentence:
             return
         voice = self.voice_fa if _PERSIAN.search(sentence) else self.voice_en
         if _PERSIAN.search(sentence) and not voice:
             print("[voice] offline Persian TTS not available yet, skipped a sentence")
             return
-        cmd = ["say"] + (["-v", voice] if voice else []) + [sentence]
+        cmd = ["say", "-r", str(rate)] + (["-v", voice] if voice else []) + [sentence]
         try:
             self._proc = subprocess.Popen(cmd)
             self._proc.wait()

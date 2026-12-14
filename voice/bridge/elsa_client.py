@@ -66,6 +66,7 @@ class Reply:
         self.shutdown = False     # user told Alexa to shut down
         self.error = None
         self.done_text = ""
+        self.voice_expression = None
 
     def _recv(self):
         import websocket
@@ -84,10 +85,20 @@ class Reply:
             while True:
                 d = self._recv()
                 kind = d.get("type")
-                if kind == "chunk" and d.get("id") == self.id:
+                if kind == "emotion" and d.get("id") == self.id:
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression = profile
+                elif kind == "chunk" and d.get("id") == self.id:
                     got_stream = True
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression = profile
                     yield d.get("text", "")
                 elif kind == "done" and d.get("id") == self.id:
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression = profile
                     self.done_text = d.get("text", "")
                     if not got_stream and self.done_text:
                         yield self.done_text      # tool/answer paths send no chunks

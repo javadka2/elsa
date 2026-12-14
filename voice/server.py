@@ -113,14 +113,14 @@ def main(with_wake=True):
     wake_ref = {"loop": None}
     mic = Mic(cfg["audio"].get("mic_rate", 16000), device=cfg["audio"].get("input_device"))
 
-    def say(text_or_chunks):
+    def say(text_or_chunks, expression=None):
         refresh_tts_config()                       # edits to config.yaml apply to the next sentence
         chunks = [text_or_chunks] if isinstance(text_or_chunks, str) else text_or_chunks
         spoken_chunks = clean_stream(
             chunks, int((cfg.get("chat") or {}).get("max_spoken_chars", 500))
         )
         try:
-            state["last_engine"] = tts.speak(spoken_chunks)
+            state["last_engine"] = tts.speak(spoken_chunks, expression=expression)
         except Exception as e:
             print(f"[voice] speak failed: {e}")
 
@@ -193,7 +193,9 @@ def main(with_wake=True):
             return
         try:
             elsa.notify(events_url, "speaking_start")
-            say(reply.chunks())
+            # The expression is populated from the correlated emotion frame while
+            # Reply.chunks() is consumed by the streaming TTS manager.
+            say(reply.chunks(), expression=lambda: reply.voice_expression)
             elsa.notify(events_url, "speaking_end")
             if reply.error:
                 print(f"[voice] Alexa error: {reply.error}")
