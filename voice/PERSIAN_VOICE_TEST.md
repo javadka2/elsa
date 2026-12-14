@@ -3,9 +3,10 @@
 ## Goal
 
 Test whether the existing public Fish Audio voice **Invisisble Woman** can speak
-Persian while retaining its recognizable voice identity. This is a validation
-step only: it does not create or clone a new voice, and it does not change the
-production TTS configuration.
+Persian while retaining its recognizable voice identity. The validation confirmed that this exact Fish voice sounds natural in Persian.
+The user approved it for production, so the project now routes Persian speech
+through S3 Pro while keeping the English route unchanged. No new voice is
+created or cloned.
 
 - Fish voice page: https://fish.audio/m/ca3cbbf1948741f5a5b1eccf6acc28ce
 - Voice model ID: `ca3cbbf1948741f5a5b1eccf6acc28ce`
@@ -72,14 +73,15 @@ Listen for:
    exaggerated.
 5. Whether the S3 Pro result is better than S2.1 Pro for this exact voice ID.
 
-## Important boundaries
+## Production decision
 
-- Do not change `voice/config.yaml` or the production model based on the
-  smoke-test result alone.
-- Do not replace the English voice ID.
-- If the public voice model does not preserve the desired identity in Persian,
-  the next experiment is a consented, Persian-language reference recording or a
-  separately created Persian voice. Do not assume a clone is necessary until
-  this direct cross-language test has been heard.
-- This is a real API test and may consume Fish Audio credits. The script asks
-  before sending requests.
+- `voice/config.yaml` now uses the shared existing voice ID for both languages.
+- English continues using its previous `s2.1-pro` model.
+- Persian uses `s3-pro` with `language=fa`.
+- Both languages continue to receive the same Emotion Engine direction and
+  subtle speed profile.
+- The production `s3-pro` endpoint consumes Fish Audio API credits. The
+  `s3-pro-free` endpoint is reserved for smoke tests and fair-use evaluation.
+- Do not replace or clone the voice unless a future test demonstrates that
+  Persian voice identity or pronunciation has regressed.
+- The smoke-test script itself asks for confirmation before sending requests.
