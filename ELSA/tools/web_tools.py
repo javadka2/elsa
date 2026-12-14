@@ -467,20 +467,28 @@ def _possible_release_year_conflicts(sources):
     years = {}
     for row in sources:
         source_id = row.get("id")
+        if not isinstance(source_id, int):
+            continue
         raw = " ".join((str(row.get("title") or ""), str(row.get("snippet") or ""), str(row.get("text") or "")))
         for pattern in _RELEASE_YEAR_PATTERNS:
             for match in pattern.finditer(raw):
                 years.setdefault(match.group(1), set()).add(source_id)
-    if len(years) < 2:
+    values = sorted(years.items())
+    conflicting = []
+    for index, (year, source_ids) in enumerate(values):
+        for other_year, other_ids in values[index + 1:]:
+            # Require different sources to report different values. A single
+            # page mentioning an old and a revised date is not cross-source conflict.
+            if source_ids.isdisjoint(other_ids):
+                conflicting.extend((year, other_year))
+    if not conflicting:
         return []
-    source_ids = set().union(*years.values())
-    if len(source_ids) < 2:
-        return []
+    selected = sorted(set(conflicting))
     return [{
         "field": "release_year",
         "values": [
-            {"value": year, "source_ids": sorted(i for i in ids if isinstance(i, int))}
-            for year, ids in sorted(years.items())
+            {"value": year, "source_ids": sorted(years[year])}
+            for year in selected
         ],
         "status": "possible_conflict",
     }]
