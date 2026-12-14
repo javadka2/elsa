@@ -292,6 +292,7 @@ def _search_existing_script(query: str, session: dict) -> str:
 tell application "Safari"
     try
         set targetWindow to window id {window_id}
+        set windowId to id of targetWindow
         set originalTab to tab {original_index} of targetWindow
         set workTab to tab {work_index} of targetWindow
         if (URL of originalTab) is not {original_url} then return "{{\\\\"error\\\\":\\\\"session_lost\\\\"}}"
