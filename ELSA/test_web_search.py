@@ -434,6 +434,18 @@ def test_fallback_uses_relevant_unique_evidence_not_search_page_chrome():
     assert answer.count("football federation confirmed") == 1
     assert repeated_fact in answer
 
+    persian_fact = (
+        "سازندگان اعلام کردند که فصل دوم این سریال وارد مرحله تولید شده و زمان پخش آن "
+        "هنوز به‌صورت رسمی اعلام نشده است."
+    )
+    persian_answer = web._fallback(
+        [{"id":1,"title":"خبر سریال","read":True,"text":persian_fact,"url":"https://cinema.example/news"}],
+        "fa",
+        query="Search the web: میتونی راجب جدیدترین اخبار فیلم و سریال بهم بگی؟",
+    )
+    assert persian_fact in persian_answer
+    assert "Google Search" not in persian_answer
+
 
 async def test_semantic_synthesis_removes_repeated_supported_claims():
     excerpt = (
