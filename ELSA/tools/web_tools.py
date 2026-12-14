@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlsplit
 
 from tools.result import ToolResult
-from search.web_query import PUBLIC_RESEARCH_PATTERN, requested_site, understand_web_query
+from search.web_query import requested_site, understand_web_query
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_PATTERN = (

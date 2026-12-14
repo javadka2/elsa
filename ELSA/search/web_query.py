@@ -279,7 +279,7 @@ def understand_web_query(text: str) -> WebQueryPlan:
         explicit
         or ranking
         or (current and not weather_only)
-        or (subject_kind and not private)
+        or (subject_kind and not private and not weather_only)
         or (site and not weather_only)
         or (comparison and not weather_only)
     )
