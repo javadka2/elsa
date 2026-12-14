@@ -29,10 +29,10 @@ class FishTTS(TTSEngine):
 
     def __init__(self, cfg: dict, audio_cfg: dict):
         self.voice_id = cfg["voice_id"]
-        # Keep the existing English model unchanged. Persian uses the S3 Pro
-        # model that was validated with this exact shared Fish voice ID.
+        # Keep the existing English model unchanged. Persian uses the free S3 Pro
+        # evaluation tier validated with this exact shared Fish voice ID.
         self.model = str(cfg.get("model", "s2.1-pro"))
-        self.model_fa = str(cfg.get("model_fa", "s3-pro"))
+        self.model_fa = str(cfg.get("model_fa", "s3-pro-free"))
         self.language_fa = str(cfg.get("language_fa", "fa"))
         self.sample_rate = cfg.get("sample_rate", 44100)
         self.latency = cfg.get("latency", "balanced")
@@ -86,9 +86,12 @@ class FishTTS(TTSEngine):
                 "reference_id": self.voice_id,
                 "model": model,
                 "format": "pcm",
-                "latency": self.latency,
                 "speed": profile.speed,
             }
+            # The free S3 Pro evaluation tier requires latency to be omitted.
+            # Paid and existing English routes keep the configured latency.
+            if model != "s3-pro-free":
+                stream_kwargs["latency"] = self.latency
             # English keeps its previous auto-detected path; explicitly set
             # Persian so S3 Pro uses its Persian text normalization.
             if language:
