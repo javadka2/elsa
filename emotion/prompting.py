@@ -111,31 +111,49 @@ def build_appraisal_context(
 
 
 def build_response_context(snapshot: EmotionSnapshot) -> str:
-    """Create response-style guidance while preserving helpfulness and honesty."""
+    """Give the response model the complete emotional vector, personality and memories."""
 
     profile = snapshot.response_profile
-    levels = ", ".join(
-        f"{emotion.value}={snapshot.values[emotion]:.1f}"
+    emotion_levels = "\n".join(
+        f"- {emotion.value}: {snapshot.values[emotion]:.1f}/100"
         for emotion in Emotion
-        if emotion in snapshot.active_emotions
-    ) or "no unusually elevated emotions"
+    )
+    personality_traits = "\n".join(
+        f"- {trait.value}: {snapshot.personality.traits[trait]:.1f}/100"
+        for trait in PersonalityTrait
+    )
+    memory_lines = []
+    for item in snapshot.recent_memories:
+        status = "resolved" if item.resolved else "unresolved"
+        memory_lines.append(
+            f"- [{status}] {item.summary}"
+        )
+    memories = "\n".join(memory_lines) if memory_lines else "- no recent emotional memories"
     markers = "; ".join(profile.style_markers) or "no special style marker"
     return (
         "ALEXA EMOTIONAL PERSONA CONTEXT (simulated state, not literal consciousness)\n"
         f"- relational mode: {snapshot.relational_mode}\n"
-        f"- active emotions: {levels}\n"
+        f"- active emotions: {', '.join(x.value for x in snapshot.active_emotions) or 'none'}\n"
         f"- tone: {profile.tone}\n"
         f"- warmth: {profile.warmth:.0f}/100; playfulness: {profile.playfulness:.0f}/100; "
         f"directness: {profile.directness:.0f}/100; brevity: {profile.brevity:.0f}/100\n"
         f"- teasing: {profile.teasing:.0f}/100; emotional openness: "
         f"{profile.emotional_openness:.0f}/100; engagement: {profile.engagement:.0f}/100\n"
         f"- style markers: {markers}\n"
-        f"- stable personality: {snapshot.personality.description}\n"
-        "Let this state influence word choice, warmth, rhythm, enthusiasm, openness "
-        "and gentle humor. Do not mechanically announce emotion scores. Maintain "
-        "continuity with unresolved relationship memories; do not instantly forgive "
-        "or intensify a feeling without cause. Never insult, threaten, manipulate, "
-        "punish, create dependency or withhold useful assistance. In serious or "
-        "vulnerable situations, prioritize empathy, accuracy and practical help. "
-        "Do not claim to be human or to possess literal feelings."
+        f"- last emotional cause: {snapshot.last_cause or 'none'}\n\n"
+        "COMPLETE EMOTIONAL STATE (all dimensions can influence expression)\n"
+        f"{emotion_levels}\n\n"
+        "STABLE PERSONALITY\n"
+        f"- name: {snapshot.personality.name}\n"
+        f"- description: {snapshot.personality.description}\n"
+        f"{personality_traits}\n\n"
+        "RECENT RELATIONSHIP MEMORIES\n"
+        f"{memories}\n\n"
+        "Let the complete state influence word choice, warmth, rhythm, enthusiasm, "
+        "openness and gentle humor. Do not mechanically announce emotion scores. "
+        "Maintain continuity with unresolved relationship memories; do not instantly "
+        "forgive or intensify a feeling without cause. Never insult, threaten, "
+        "manipulate, punish, create dependency or withhold useful assistance. In "
+        "serious or vulnerable situations, prioritize empathy, accuracy and practical "
+        "help. Do not claim to be human or to possess literal feelings."
     )
