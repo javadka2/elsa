@@ -181,7 +181,10 @@ async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sourc
     assert answer == "Avengers: Doomsday is an upcoming film. It is expected to bring several Marvel characters together."
     with patch("llm.runtime.get_llm", return_value=Fake("This is a supported factual statement [99] https://fabricated.example.org")):
         assert await web._synthesize("Public question", rows, "en") == "This is a supported factual statement"
-    with patch("llm.runtime.get_llm", return_value=Fake("This is a supported factual statement [1].\\n\\nSources:\\n[1] Source A — https://example.com/a")):
+    with patch("llm.runtime.get_llm", return_value=Fake(
+        "This is a supported factual statement [1]." + chr(10) + chr(10)
+        + "Sources:" + chr(10) + "[1] Source A — https://example.com/a"
+    )):
         assert await web._synthesize("Public question", rows, "en") == "This is a supported factual statement."
 
 
