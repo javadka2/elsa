@@ -53,6 +53,12 @@ def test_prepare_and_snapshot_are_local_and_bounded():
         assert rehydrated["documents"][0]["excerpt"] == prepared["documents"][0]["excerpt"]
         path.write_text("Project Atlas is now scheduled for 2029.", encoding="utf-8")
         assert not cross_source.prepared_snapshot_is_current(prepared)
+        try:
+            asyncio.run(cross_source.rehydrate_local_excerpts(manifest, "Project Atlas launch year"))
+        except RuntimeError as error:
+            assert str(error) == "local_file_changed_after_consent"
+        else:
+            raise AssertionError("changed local file must not be rehydrated")
 
 
 def test_global_upload_opt_in_is_required_before_model_access():
