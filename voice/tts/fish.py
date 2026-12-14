@@ -1,13 +1,13 @@
 """Fish Audio streaming TTS with per-turn emotional direction."""
+import itertools
 import os
 import time
 from collections.abc import Iterable, Mapping
 from typing import Any
-import itertools
-import re
 
 from .base import TTSEngine, TTSError
 from emotion.voice import VoiceExpressionProfile, fish_direction_stream
+
 
 def _is_persian_text(text: str) -> bool:
     """Choose the TTS language from the first complete spoken sentence."""
@@ -22,6 +22,7 @@ def _is_persian_text(text: str) -> bool:
     persian_letters = sum(1 for char in text if char.isalpha() and is_persian_letter(char))
     latin_letters = sum(1 for char in text if char.isascii() and char.isalpha())
     return persian_letters > latin_letters
+
 
 class FishTTS(TTSEngine):
     name = "fish"
