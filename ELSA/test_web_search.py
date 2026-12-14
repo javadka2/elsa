@@ -540,7 +540,7 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
     assert audit["source_authority"][0]["tier"] == "unclassified"
     assert len(fake.prompts) == 1
     assert "material disagreements about the same subject" in fake.prompts[0]
-    assert "different versions" in fake.prompts[0]
+    assert "different versions" in fake.prompts[0].lower()
 
     same_publisher = [
         {"id":1,"url":"https://alpha.example.com/a"},
