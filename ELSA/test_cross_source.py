@@ -69,11 +69,21 @@ def test_global_upload_opt_in_is_required_before_model_access():
         with patch.object(cross_source, "GROQ_ALLOW_FILE_CONTENT_UPLOAD", False), \
              patch.object(cross_source, "get_llm") as get_llm:
             try:
-                await cross_source.compare_cross_source("topic", prepared, language="en")
+                await cross_source.compare_cross_source("topic", prepared, language="en", approved=True)
             except PermissionError:
                 pass
             else:
                 raise AssertionError("file upload must remain disabled")
+            get_llm.assert_not_called()
+
+        with patch.object(cross_source, "GROQ_ALLOW_FILE_CONTENT_UPLOAD", True), \
+             patch.object(cross_source, "get_llm") as get_llm:
+            try:
+                await cross_source.compare_cross_source("topic", prepared, language="en")
+            except PermissionError as error:
+                assert str(error) == "one_time_consent_required"
+            else:
+                raise AssertionError("one-time approval must be mandatory")
             get_llm.assert_not_called()
 
     asyncio.run(run())
@@ -132,7 +142,7 @@ def test_model_payload_redacts_local_names_and_paths_and_validates_quotes():
             with patch.object(cross_source, "GROQ_ALLOW_FILE_CONTENT_UPLOAD", True), \
                  patch.object(cross_source, "get_llm", return_value=FakeLLM()):
                 return await cross_source.compare_cross_source(
-                    "Project Atlas launch year", prepared, language="en"
+                    "Project Atlas launch year", prepared, language="en", approved=True
                 )
 
         result = asyncio.run(run())
