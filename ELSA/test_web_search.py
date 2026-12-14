@@ -355,6 +355,17 @@ async def test_context_cache_privacy_and_events():
         web.web_context.reset(token)
 
 
+def test_source_titles_do_not_leak_search_engine_page_titles():
+    assert web._source_display_title({
+        "title":"latest football news latest official updates - Google Search",
+        "url":"https://www.skysports.com/football/news",
+    }) == "www.skysports.com"
+    assert web._source_display_title({
+        "title":"BBC Sport Football",
+        "url":"https://www.bbc.com/sport/football",
+    }) == "BBC Sport Football"
+
+
 def test_fallback_uses_relevant_unique_evidence_not_search_page_chrome():
     repeated_fact = (
         "The football federation confirmed that the national cup final will be played in Berlin "
@@ -976,6 +987,7 @@ def main():
     test_provider_selection_prefers_configured_api_then_safari()
     asyncio.run(test_auto_provider_uses_safari_without_external_configuration())
     asyncio.run(test_context_cache_privacy_and_events())
+    test_source_titles_do_not_leak_search_engine_page_titles()
     test_fallback_uses_relevant_unique_evidence_not_search_page_chrome()
     asyncio.run(test_semantic_synthesis_removes_repeated_supported_claims())
     asyncio.run(test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources())
