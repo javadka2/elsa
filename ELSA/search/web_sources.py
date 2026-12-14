@@ -532,7 +532,7 @@ def rank_and_diversify(rows: list[dict], query: str, *, limit: int = 8, site_res
             if not domain or counts.get(domain, 0) >= per_domain_cap:
                 continue
             if any(
-                source_relationship(item[1], chosen[1])["status"] == "likely_syndicated"
+                source_content_similarity(item[1], chosen[1]) >= _SYNDICATION_SIMILARITY_THRESHOLD
                 for chosen in selected
             ):
                 continue
