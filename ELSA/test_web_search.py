@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from web_search.test_service import main as worker_tests
 from tools import web_tools as web
+from search.web_sources import authority_profile, rank_and_diversify
 from tools.result import ToolResult
 
 
@@ -120,6 +121,21 @@ async def test_auto_provider_uses_safari_without_external_configuration():
         web.web_context.reset(token)
 
 
+def test_source_authority_profiles_are_explicit_heuristic_signals():
+    assert authority_profile({"url":"https://www.gov.uk/guidance"})["tier"] == "government_domain"
+    assert authority_profile({"url":"https://university.edu/research"})["tier"] == "academic_domain"
+    assert authority_profile({"url":"https://example.int/report"})["tier"] == "international_org_domain"
+    assert authority_profile({"url":"https://reddit.com/r/film"})["tier"] == "community_platform"
+    assert authority_profile({"url":"https://example.com/article"})["tier"] == "unclassified"
+    assert authority_profile({"url":"https://example.gov.attacker.com/"})["tier"] == "unclassified"
+    rows = rank_and_diversify([
+        {"url":"https://www.gov.uk/report","title":"Latest public policy","snippet":"public policy report"},
+        {"url":"https://example.com/report","title":"Latest public policy","snippet":"public policy report"},
+    ], "latest public policy", limit=2)
+    assert len(rows) == 2
+    assert {row["authority"]["tier"] for row in rows} == {"government_domain", "unclassified"}
+
+
 def fixture():
     return {"type":"result","provider":"fixture","sources":[
         {"id":9,"url":"https://example.com/a","title":"A","snippet":"Actual snippet",
@@ -142,6 +158,7 @@ async def test_context_cache_privacy_and_events():
             assert worker.call_args.args[0]["query"] == "actual public question"
             assert "https://example.com/a" in result.text and "javascript:" not in result.text
             assert result.data["web_sources"][0]["id"] == 1
+            assert result.data["web_sources"][0]["authority"]["tier"] == "unclassified"
             assert result.data["web_sources"][0]["links"][0]["type"] == "download"
             assert context["next"]["sources"][0]["links"][0]["url"] == "https://cdn.example.com/files/app.zip"
             assert events[1]["sources"][0]["links"][0]["type"] == "download"
@@ -251,6 +268,79 @@ async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
     assert len(fake.prompts) == 2
     assert "complete factual claim" in fake.prompts[1]
     assert "verbatim quote" in fake.prompts[1]
+
+
+async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claims():
+    rows = [
+        {
+            "id":1,"title":"Avengers Doomsday director information","read":False,
+            "snippet":"The film is directed by Alice Brown. Avengers Doomsday is an upcoming Marvel film.",
+            "url":"https://alpha.example.com/movie",
+        },
+        {
+            "id":2,"title":"Avengers Doomsday director information","read":False,
+            "snippet":"The film is directed by Ben Carter. Avengers Doomsday is an upcoming Marvel film.",
+            "url":"https://beta.example.org/movie",
+        },
+    ]
+    draft = "Avengers Doomsday is directed by Alice Brown. It is an upcoming Marvel film."
+    verification = {
+        "claims": [
+            {"index":0,"verdict":"supported","evidence":[
+                {"source_id":1,"quote":"The film is directed by Alice Brown."}
+            ]},
+            {"index":1,"verdict":"supported","evidence":[
+                {"source_id":1,"quote":"Avengers Doomsday is an upcoming Marvel film."}
+            ]},
+        ],
+        "conflicts": [{
+            "topic":"director",
+            "source_a_id":1,
+            "quote_a":"The film is directed by Alice Brown.",
+            "source_b_id":2,
+            "quote_b":"The film is directed by Ben Carter.",
+            "claim_indices":[0],
+        }],
+    }
+    class Fake:
+        def __init__(self):
+            self.responses = [draft, json.dumps(verification)]
+            self.prompts = []
+        async def chat(self, **kw):
+            self.prompts.append(kw["messages"][0]["content"])
+            return self.responses.pop(0)
+    fake, audit = Fake(), {}
+    with patch("llm.runtime.get_llm", return_value=fake):
+        answer = await web._synthesize(
+            "Tell me about Avengers Doomsday", rows, "en", audit_out=audit
+        )
+    assert "Alice Brown" not in answer
+    assert "upcoming Marvel film" in answer
+    assert "disagree on some details" in answer
+    assert audit["verification_status"] == "completed"
+    assert audit["omitted_sentences"] == 1
+    assert any(item["status"] == "model_detected_conflict_with_verbatim_quotes"
+               for item in audit["possible_conflicts"])
+    assert audit["source_authority"][0]["tier"] == "unclassified"
+    assert "material factual disagreements" in fake.prompts[1]
+
+    same_publisher = [
+        {"id":1,"url":"https://alpha.example.com/a"},
+        {"id":2,"url":"https://beta.example.com/b"},
+    ]
+    evidence = [
+        {"id":1,"excerpt":"The film is directed by Alice Brown."},
+        {"id":2,"excerpt":"The film is directed by Ben Carter."},
+    ]
+    invalid_payload = {"conflicts":[{
+        "topic":"director","source_a_id":1,"quote_a":"The film is directed by Alice Brown.",
+        "source_b_id":2,"quote_b":"The film is directed by Ben Carter.","claim_indices":[0]
+    }]}
+    accepted, affected = web._validated_semantic_conflicts(
+        invalid_payload, {row["id"]:row for row in evidence},
+        {row["id"]:row for row in same_publisher}, 1
+    )
+    assert accepted == [] and affected == set()
 
 
 async def test_synthesis_audit_omits_unsupported_details_and_flags_conflicts():
@@ -410,10 +500,12 @@ def main():
     asyncio.run(test_context_cache_privacy_and_events())
     asyncio.run(test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources())
     asyncio.run(test_synthesis_semantically_verifies_claims_with_verbatim_quotes())
+    asyncio.run(test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claims())
     asyncio.run(test_synthesis_audit_omits_unsupported_details_and_flags_conflicts())
+    test_source_authority_profiles_are_explicit_heuristic_signals()
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
-    print("Web adapter and router regression checks passed (9/9)")
+    print("Web adapter and router regression checks passed (11/11)")
 
 
 if __name__ == "__main__":
