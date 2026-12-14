@@ -1614,6 +1614,7 @@ async def _hybrid_compare(
                 "اگر تأیید کنی، فقط همین گزیده‌های محدود از اسناد محلی برای یک‌بار به مدل ابری Groq فرستاده می‌شوند "
                 "تا با شواهد عمومی وب مقایسه شوند. نام و مسیر فایل‌ها به Groq فرستاده نمی‌شوند و هیچ متن محلی "
                 "به Safari یا موتور جست‌وجوی وب ارسال نمی‌شود. این اجازه فقط برای همین مقایسه معتبر است. "
+                "نکته: تنظیم سراسری ارسال فایل با قابلیت پرسش‌وپاسخ فایل‌های محلی هم مشترک است. "
                 "برای ادامه صریحاً بگو «تأیید می‌کنم»؛ در غیر این صورت چیزی ارسال نمی‌شود."
             )
         else:
@@ -1625,7 +1626,8 @@ async def _hybrid_compare(
                 "If you approve, only these bounded local excerpts will be sent once to the configured cloud Groq model "
                 "for comparison with the public web evidence. Local filenames and paths will not be sent to Groq, "
                 "and no local text will be sent to Safari or the web-search provider. This approval applies only to "
-                "this comparison. Say “confirm” explicitly to continue; otherwise no file text is transmitted."
+                "this comparison. Note that the global upload setting is also shared with the existing local-file Q&A "
+                "feature. Say “confirm” explicitly to continue; otherwise no file text is transmitted."
             )
         return ToolResult(
             text=prompt,
