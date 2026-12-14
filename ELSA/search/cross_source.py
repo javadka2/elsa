@@ -376,6 +376,15 @@ async def compare_cross_source(
         }
         for row in prepared.get("sources", [])
     ]
+    if (
+        len(local_documents) > MAX_LOCAL_DOCUMENTS
+        or any(len(row["excerpt"]) > MAX_LOCAL_EXCERPT_CHARS for row in local_documents)
+        or sum(len(row["excerpt"]) for row in local_documents) > MAX_LOCAL_DOCUMENTS * MAX_LOCAL_EXCERPT_CHARS
+        or len(public_sources) > MAX_WEB_SOURCES
+        or any(len(row["excerpt"]) > MAX_WEB_EXCERPT_CHARS for row in public_sources)
+        or sum(len(row["excerpt"]) for row in public_sources) > MAX_WEB_SOURCES * MAX_WEB_EXCERPT_CHARS
+    ):
+        raise ValueError("cross_source_payload_exceeds_limits")
     request = {
         "topic": str(topic or "")[:300],
         "local_documents": local_documents,
