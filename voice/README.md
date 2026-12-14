@@ -31,7 +31,7 @@ changing the emotional state or the visible chat text.
   correlated emotion update arrives, Fish receives a new inline direction tag
   at the next sentence that has not yet been submitted. The first sentence is
   never held back; only the final sentence of a multi-sentence reply may wait
-  briefly (up to 0.65 seconds) for a late appraisal update.
+  briefly (up to 0.65 seconds) when its background appraisal is still in flight.
 - Fish's numeric `speed` parameter is fixed when its WebSocket session starts.
   Mid-stream changes also send a natural-language pacing direction for the next
   sentence; the exact numeric speed takes effect on the next utterance. The
