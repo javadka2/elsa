@@ -11,6 +11,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+from emotion.voice import LiveVoiceExpression
+
 
 # ---- starting Alexa -----------------------------------------------------------
 def is_up(health_url: str, timeout=1.0) -> bool:
@@ -66,7 +68,7 @@ class Reply:
         self.shutdown = False     # user told Alexa to shut down
         self.error = None
         self.done_text = ""
-        self.voice_expression = None
+        self.voice_expression = LiveVoiceExpression()
 
     def _recv(self):
         import websocket
@@ -85,20 +87,24 @@ class Reply:
             while True:
                 d = self._recv()
                 kind = d.get("type")
-                if kind == "emotion" and d.get("id") == self.id:
+                if kind == "hello":
                     profile = d.get("voice_expression")
                     if isinstance(profile, dict):
-                        self.voice_expression = profile
+                        self.voice_expression.update(profile)
+                elif kind == "emotion" and d.get("id") == self.id:
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression.update(profile)
                 elif kind == "chunk" and d.get("id") == self.id:
                     got_stream = True
                     profile = d.get("voice_expression")
                     if isinstance(profile, dict):
-                        self.voice_expression = profile
+                        self.voice_expression.update(profile)
                     yield d.get("text", "")
                 elif kind == "done" and d.get("id") == self.id:
                     profile = d.get("voice_expression")
                     if isinstance(profile, dict):
-                        self.voice_expression = profile
+                        self.voice_expression.update(profile)
                     self.done_text = d.get("text", "")
                     if not got_stream and self.done_text:
                         yield self.done_text      # tool/answer paths send no chunks
@@ -126,6 +132,10 @@ class Reply:
                 d = json.loads(self.ws.recv())
                 if d.get("type") == "confirm" and d.get("id") == self.id:
                     self.confirm = True
+                elif d.get("type") == "emotion" and d.get("id") == self.id:
+                    profile = d.get("voice_expression")
+                    if isinstance(profile, dict):
+                        self.voice_expression.update(profile)
                 elif d.get("type") == "shutdown":
                     self.shutdown = True
         except Exception:
