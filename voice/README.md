@@ -23,9 +23,10 @@ The ELSA bridge attaches a turn-correlated `voice_expression` profile to the
 first streamed chunk and final frame. The voice service applies it without
 changing the emotional state or the visible chat text.
 
-- Fish Audio uses the existing voice ID and the configured `s2.1-pro` model,
-  adding one private natural-language direction tag to the spoken stream and
-  applying a small speed adjustment.
+- Fish Audio uses the same voice ID for both languages. English keeps the
+  configured model (currently `s2.1-pro`); Persian uses `s3-pro` with
+  `language=fa`. Both paths add the same private emotion-direction tag and
+  apply the subtle Emotion Engine speed adjustment.
 - The macOS `say` fallback applies only the speed adjustment. It does not
   provide Fish-level emotional intonation.
 - Voice-originated replies and replies typed in the HUD use the same profile.
@@ -66,10 +67,13 @@ Run from the repository root:
 voice/venv/bin/python -m voice.fish_emotion_smoke --language both
 ```
 
-The script uses the existing Fish voice ID, model and latency settings from
-`voice/config.yaml`. It generates six short samples per language: an untagged
-baseline plus upbeat, gentle, affectionate, sulking and firm delivery. The text
-stays identical within each language so the emotional delivery can be compared.
+The script uses the existing Fish voice ID and sample rate from
+`voice/config.yaml`. It defaults to `s3-pro-free` and Persian (`fa`), and
+generates six short samples: an untagged baseline plus upbeat, gentle,
+affectionate, sulking and firm delivery. Use `--model s3-pro` for the paid
+production endpoint, `--model s2.1-pro` for comparison, or `--language both`
+to generate English control samples too. The text stays identical within each
+language so the emotional delivery can be compared.
 It writes timestamped WAV files and a `manifest.json` under
 `voice/emotion_samples/`; generated audio is git-ignored.
 
