@@ -167,12 +167,14 @@ class Router:
                           and tool_activity[-1].get("status") == "completed")
         recent_hybrid = bool(tool_activity and tool_activity[-1].get("tool") == "hybrid_search"
                              and tool_activity[-1].get("status") in {"completed", "awaiting_confirmation"})
-        direct_compare = direct_hybrid_compare_request(text, recent_hybrid)
-        if direct_compare is not None:
-            return direct_compare
+        # A fresh explicit dual-scope query takes precedence over a comparison
+        # follow-up, even when the previous turn was already a Hybrid Search.
         direct_hybrid = direct_hybrid_request(text)
         if direct_hybrid is not None:
             return direct_hybrid
+        direct_compare = direct_hybrid_compare_request(text, recent_hybrid)
+        if direct_compare is not None:
+            return direct_compare
         # A clearly explicit public web request must not be interpreted as a
         # filesystem query or an installed-app launch. Semantic routing still
         # distinguishes questions, site search and browser interaction.
