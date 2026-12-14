@@ -123,6 +123,11 @@ it does not silently start another search or broaden the selected scope.
 - Before any file text leaves the Mac, Alexa displays the selected local
   filenames, public source titles and the amount of local text proposed for
   transfer. It then waits for a separate, explicit second-turn confirmation.
+- Selected excerpts are screened for known sensitive-looking patterns such as
+  private paths, email addresses, API keys, passwords, private-key blocks and
+  common token formats. A document whose excerpt matches is excluded and
+  identified in the consent prompt; its text is never included in the upload.
+  This heuristic is protective, not a guarantee that every secret is detected.
 - Both the existing global opt-in and the one-time approval are required:
   `GROQ_ALLOW_FILE_CONTENT_UPLOAD=true` must be set in the local
   `ELSA/.env`, and the user must confirm that specific comparison. This
