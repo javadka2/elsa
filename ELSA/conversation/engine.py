@@ -132,23 +132,31 @@ class ConversationEngine:
             print(f"[emotion] snapshot unavailable ({type(error).__name__})", flush=True)
             return None
 
-    async def _update_emotion_state(self, user_text: str) -> None:
-        """Appraise a new user message; failure must never block normal ALEXA chat."""
+    def _schedule_emotion_update(self, user_text: str) -> None:
+        """Queue appraisal only after the user-facing answer has completed."""
         recent = []
         if self.summary:
             recent.append("Earlier conversation summary: " + self.summary[-1800:])
-        for item in self.messages[-9:-1]:
+        # Exclude this turn's user message and assistant reply; the user message
+        # is sent separately and the prior turns are only supporting context.
+        for item in self.messages[-10:-2]:
             role = "User" if item.get("role") == "user" else "ALEXA"
             content = str(item.get("content", "")).strip()
             if content:
                 recent.append(f"{role}: {content[:900]}")
+        task = asyncio.create_task(self._update_emotion_state(user_text, recent))
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _update_emotion_state(self, user_text: str, recent: list[str]) -> None:
+        """Appraise in the background; the live reply never waits for Groq emotion analysis."""
         try:
             snapshot = await self.emotion_runtime.process_user_message(
                 user_text,
                 conversation_context=recent,
             )
         except Exception as error:
-            print(f"[emotion] appraisal skipped ({type(error).__name__}); keeping previous state", flush=True)
+            print(f"[emotion] background appraisal deferred ({type(error).__name__}); keeping pending state", flush=True)
             return
         self._emit({"type": "emotion", "snapshot": snapshot.to_dict()})
 
@@ -172,6 +180,9 @@ class ConversationEngine:
         self._turn_active = True
         try:
             response = await self._process(text, on_chunk=on_chunk)
+            # The current reply already uses the latest committed emotion
+            # profile in _build_context(). Appraise this turn after responding.
+            self._schedule_emotion_update(text)
             self._schedule_summary()
             return response
         except GroqError as error:
@@ -181,6 +192,7 @@ class ConversationEngine:
             print(f"[engine] provider error shown to the user: {type(error).__name__}", flush=True)
             response = self._provider_error_message(error)
             await self._save_assistant_message(response, source="system")
+            self._schedule_emotion_update(text)
             self._schedule_summary()
             return response
         except BaseException:
@@ -225,9 +237,9 @@ class ConversationEngine:
         if message_id is not None:
             user_message["db_id"] = message_id
 
-        # Update mood before routing or response generation so the new state
-        # can shape this very reply. Appraisal failures are deliberately non-fatal.
-        await self._update_emotion_state(text)
+        # The current committed emotional state is included in every response
+        # context. This turn's semantic appraisal is scheduled after the reply
+        # so a separate Groq request can never delay routing or first-token time.
 
         # A pending safety confirmation is handled before normal routing.
         # This keeps confirmation state deterministic instead of asking the LLM
