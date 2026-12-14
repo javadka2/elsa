@@ -219,6 +219,11 @@ async def test_synthesis_audit_omits_unsupported_details_and_flags_conflicts():
     assert audit["omitted_sentences"] == 2
     assert audit["possible_conflicts"][0]["field"] == "release_year"
     assert audit["possible_conflicts"][0]["status"] == "possible_conflict"
+    same_source_mentions = [
+        {"id":1,"snippet":"Avengers Doomsday release year is 2026, then the planned 2027 release date was revised."},
+        {"id":2,"snippet":"Avengers Doomsday release year is 2026."},
+    ]
+    assert web._possible_release_year_conflicts(same_source_mentions) == []
 
 
 async def test_actual_router_dispatch_and_site_scope():
