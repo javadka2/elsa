@@ -49,6 +49,7 @@ def test_prepare_and_snapshot_are_local_and_bounded():
         manifest = cross_source.make_consent_manifest(prepared)
         assert "excerpt" not in manifest["documents"][0]
         assert manifest["documents"][0]["excerpt_chars"] == len(prepared["documents"][0]["excerpt"])
+        assert manifest["documents"][0]["excerpt_sha256"]
         rehydrated = asyncio.run(cross_source.rehydrate_local_excerpts(manifest, "Project Atlas launch year"))
         assert rehydrated["documents"][0]["excerpt"] == prepared["documents"][0]["excerpt"]
         path.write_text("Project Atlas is now scheduled for 2029.", encoding="utf-8")
