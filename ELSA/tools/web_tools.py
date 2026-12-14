@@ -454,6 +454,7 @@ def _clean_synthesis_answer(answer):
     answer = re.sub(r"<https?://[^>]+>", " ", answer)
     answer = re.sub(r"(?i)\b(?:https?://|www\.)[^\s<>]+", " ", answer)
     answer = re.sub(r"[ \t]{2,}", " ", answer)
+    answer = re.sub(r"\s+([.,;:!?])", r"\1", answer)
     return answer.strip()
 
 
