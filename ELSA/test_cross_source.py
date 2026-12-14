@@ -62,6 +62,29 @@ def test_prepare_and_snapshot_are_local_and_bounded():
             raise AssertionError("changed local file must not be rehydrated")
 
 
+
+def test_sensitive_local_excerpt_is_excluded_before_consent():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "private-credentials.txt"
+        path.write_text(
+            "Project Atlas launch plan. API_KEY=gsk_abcdefghijklmnop1234567890",
+            encoding="utf-8",
+        )
+        prepared = asyncio.run(cross_source.prepare_cross_source(
+            [{"path": str(path), "name": path.name}],
+            [{
+                "id": 1,
+                "title": "Project Atlas public notice",
+                "url": "https://example.org/atlas",
+                "read": True,
+                "text": "Project Atlas launch is planned for 2028.",
+            }],
+            "Project Atlas launch",
+        ))
+        assert prepared["documents"] == []
+        assert prepared["blocked_documents"] == [path.name]
+
+
 def test_global_upload_opt_in_is_required_before_model_access():
     prepared = {"documents": [], "sources": []}
 
@@ -159,9 +182,10 @@ def test_model_payload_redacts_local_names_and_paths_and_validates_quotes():
 def main():
     test_excerpt_selection_is_bounded_and_topic_relevant()
     test_prepare_and_snapshot_are_local_and_bounded()
+    test_sensitive_local_excerpt_is_excluded_before_consent()
     test_global_upload_opt_in_is_required_before_model_access()
     test_model_payload_redacts_local_names_and_paths_and_validates_quotes()
-    print("Cross-source verification checks passed (4/4)")
+    print("Cross-source verification checks passed (5/5)")
 
 
 if __name__ == "__main__":
