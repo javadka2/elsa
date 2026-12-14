@@ -1690,15 +1690,18 @@ async def _hybrid_compare(
         if code == "local_file_unavailable_after_consent":
             message = "یکی از فایل‌های انتخاب‌شده بعد از تأیید قابل‌خواندن نیست؛ هیچ متن محلی ارسال نشد." if language == "fa" else "A selected local file could not be re-read after approval; no local excerpt was sent."
             return ToolResult(text=message, ok=False, error="local_file_unavailable")
-        message = "مدل ابری پیش از ارسال متن در دسترس نبود؛ هیچ متن محلی ارسال نشد." if language == "fa" else "The cloud model was unavailable before a request was made; no local excerpt was sent."
-        return ToolResult(text=message, ok=False, error="cloud_model_unavailable")
+        if code == "cloud_model_unavailable":
+            message = "مدل ابری پیش از شروع درخواست در دسترس نبود؛ هیچ متن محلی ارسال نشد." if language == "fa" else "The cloud model was unavailable before the request started; no local excerpt was sent."
+            return ToolResult(text=message, ok=False, error="cloud_model_unavailable")
+        message = "درخواست مقایسه هنگام ارتباط با مدل ابری خطا داد؛ ممکن است گزیده‌های تأییدشده قبلاً به ارائه‌دهنده رسیده باشند، اما نتیجه‌ای تأییدشده نداریم." if language == "fa" else "The cloud comparison request failed after it started; the provider may already have received the approved excerpts, but no verified result is available."
+        return ToolResult(text=message, ok=False, error="cloud_request_failed")
     except (asyncio.TimeoutError, ValueError, TypeError) as error:
         print(f"[cross-source] comparison failed ({type(error).__name__})", flush=True)
-        message = "مقایسه کامل نشد؛ نتیجه‌ای را به‌عنوان تأییدشده گزارش نمی‌کنم." if language == "fa" else "The comparison did not complete; I won't report an unverified result."
+        message = "مقایسه کامل نشد؛ چون درخواست ابری شروع شده بود، ممکن است گزیده‌های تأییدشده به ارائه‌دهنده رسیده باشند؛ نتیجه‌ای را تأییدشده گزارش نمی‌کنم." if language == "fa" else "The cloud request had started, so the provider may already have received the approved excerpts; the comparison did not complete and no result is verified."
         return ToolResult(text=message, ok=False, error="comparison_failed")
     except Exception as error:
         print(f"[cross-source] cloud comparison failed ({type(error).__name__})", flush=True)
-        message = "مقایسه با خطای مدل ابری متوقف شد؛ نتیجه‌ای را تأییدشده گزارش نمی‌کنم." if language == "fa" else "The cloud comparison failed; I won't report an unverified result."
+        message = "مقایسه با خطای مدل ابری متوقف شد؛ ممکن است گزیده‌های تأییدشده به ارائه‌دهنده رسیده باشند، اما نتیجه‌ای تأییدشده نداریم." if language == "fa" else "The cloud comparison failed; the provider may already have received the approved excerpts, but no result is verified."
         return ToolResult(text=message, ok=False, error="comparison_failed")
 
     documents_by_id = {row["id"]: row for row in prepared.get("documents", [])}
