@@ -121,9 +121,9 @@ def collect(query, *, url="", site="", mode="smart", queries=None, search_fn=sea
         progress(stage="searching", mode=mode, total=len(search_queries))
         all_rows = []
         provider = ""
-        for query_index, search_query in enumerate(search_queries):
+        for query_index, term in enumerate(search_queries):
             try:
-                found, current_provider = search_fn(search_query, site, count)
+                found, current_provider = search_fn(term, site, count)
             except WebError:
                 if not all_rows:
                     raise
@@ -136,7 +136,9 @@ def collect(query, *, url="", site="", mode="smart", queries=None, search_fn=sea
                         "_research_query_index": query_index,
                         "_research_rank": search_rank,
                     })
-        rows = rank_and_diversify(all_rows, search_query, limit=count, site_restricted=bool(site))
+        # Relevance must be scored against the user's primary topic, not
+        # whichever secondary query happened to run last.
+        rows = rank_and_diversify(all_rows, search_queries[0], limit=count, site_restricted=bool(site))
         if not rows:
             raise WebError("no_results")
     progress(stage="reading", mode=mode, provider=provider, total=min(len(rows), pages))
