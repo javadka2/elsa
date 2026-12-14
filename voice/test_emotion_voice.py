@@ -128,6 +128,25 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         speaker.handle({"type": "emotion", "id": "turn-2", "voice_expression": updated})
         self.assertEqual(stream.voice_expression.to_dict(), updated)
 
+    def test_pending_emotion_is_cleared_by_an_unchanged_appraisal(self):
+        speaker = ChatSpeaker(
+            "ws://localhost", lambda chunks, expression=None: None,
+            lambda: None, {},
+        )
+        speaker.handle({"type": "chunk", "id": "turn-pending", "text": "First sentence. "})
+        stream = speaker._sessions["turn-pending"]
+        speaker.handle({"type": "done", "id": "turn-pending", "text": "First sentence. "})
+        speaker._current = stream
+        speaker.handle({"type": "emotion_pending", "id": "turn-pending", "pending": True})
+        self.assertTrue(stream.voice_expression.is_pending())
+        unchanged = stream.voice_expression.to_dict()
+        speaker.handle({
+            "type": "emotion",
+            "id": "turn-pending",
+            "voice_expression": unchanged,
+        })
+        self.assertFalse(stream.voice_expression.is_pending())
+
     def test_own_voice_turn_updates_default_without_leaking_turn_state(self):
         speaker = ChatSpeaker(
             "ws://localhost", lambda chunks, expression=None: None,
