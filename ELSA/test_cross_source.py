@@ -113,8 +113,10 @@ def test_model_payload_redacts_local_names_and_paths_and_validates_quotes():
                     "findings": [{
                         "kind": "contradiction",
                         "subject": "Project Atlas",
-                        "relation": "launch_year",
-                        "scope": "global_release",
+                        "relation_local": "launch_year",
+                        "relation_web": "launch_year",
+                        "scope_local": "global_release",
+                        "scope_web": "global_release",
                         "local_document_id": 1,
                         "local_quote": local_quote,
                         "local_value": "2027",
