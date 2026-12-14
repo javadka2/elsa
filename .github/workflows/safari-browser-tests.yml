@@ -31,7 +31,7 @@ jobs:
       - name: Run web adapter and router regression tests
         run: python ELSA/test_web_search.py
       - name: Run semantic router contract tests
-        run: python ELSA/conversation/test_router_intent.py
+        run: cd ELSA && python conversation/test_router_intent.py
       - name: Run Safari adapter fixture tests (no Mac/browser/network)
         run: python ELSA/test_safari_browser.py
       - name: Run voice-safe TTS cleanup tests (no audio device required)
