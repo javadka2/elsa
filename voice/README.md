@@ -24,7 +24,7 @@ first streamed chunk and final frame. The voice service applies it without
 changing the emotional state or the visible chat text.
 
 - Fish Audio uses the same voice ID for both languages. English keeps the
-  configured model (currently `s2.1-pro`); Persian uses `s3-pro` with
+  configured model (currently `s2.1-pro`); Persian uses the free `s3-pro-free` tier with
   `language=fa`. Both paths add the same private emotion-direction tag and
   apply the subtle Emotion Engine speed adjustment.
 - The macOS `say` fallback applies only the speed adjustment. It does not
@@ -48,13 +48,14 @@ The Fish voice ID is shared by both languages:
 - English continues using the existing `tts.fish.model` setting (`s2.1-pro`
   by default), with the previous automatic language handling unchanged.
 - Persian text is detected from the first complete spoken sentence and routed
-  to `tts.fish.model_fa: s3-pro` with `language_fa: fa`.
+  to `tts.fish.model_fa: s3-pro-free` with `language_fa: fa`.
 - Both routes use the same Fish voice ID and the same Emotion Engine profile.
   Emotion direction and subtle speech-speed changes therefore apply to both.
 - The language decision uses the first sentence already primed by the TTS
   manager; it does not buffer the whole reply or make an extra LLM request.
-- The free S3 Pro endpoint is only for evaluation. The production route uses
-  `s3-pro`, which may consume Fish Audio credits according to the account plan.
+- Persian defaults to `s3-pro-free`; the adapter omits the `latency` option
+  required by the free tier. This tier has usage/availability limits and is not
+  a guarantee of unlimited free service.
 
 To change the Persian model or language code, edit only the `fish` section in
 `voice/config.yaml`. The English model and voice ID are not replaced.
@@ -70,8 +71,8 @@ voice/venv/bin/python -m voice.fish_emotion_smoke --language both
 The script uses the existing Fish voice ID and sample rate from
 `voice/config.yaml`. It defaults to `s3-pro-free` and Persian (`fa`), and
 generates six short samples: an untagged baseline plus upbeat, gentle,
-affectionate, sulking and firm delivery. Use `--model s3-pro` for the paid
-production endpoint, `--model s2.1-pro` for comparison, or `--language both`
+affectionate, sulking and firm delivery. Use `--model s3-pro` only if you
+intentionally want the paid endpoint, `--model s2.1-pro` for comparison, or `--language both`
 to generate English control samples too. The text stays identical within each
 language so the emotional delivery can be compared.
 It writes timestamped WAV files and a `manifest.json` under
