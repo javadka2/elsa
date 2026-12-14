@@ -1234,6 +1234,17 @@ def _page_is_blocked(title: str, text: str) -> bool:
     return bool(BLOCKED_PAGE.search(sample))
 
 
+def _is_search_engine_title(title: str) -> bool:
+    """Reject stale search-tab titles accidentally paired with a result URL."""
+    value = str(title or "").strip()
+    return bool(re.search(
+        r"(?:[-–—|]\s*)?(?:Google|Bing|Yahoo|DuckDuckGo)\s+Search\s*$|"
+        r"^(?:Google|Bing|Yahoo|DuckDuckGo)\s+Search$",
+        value,
+        re.I,
+    ))
+
+
 class SafariBrowser:
     def __init__(self, runner: Runner | None = None, cancel_event=None):
         self.runner = runner or Runner()
@@ -1528,9 +1539,18 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", q
                 final_url = row["url"]
                 page = {}
             page_title = _clean(page.get("title"), 180)
+            stale_search_title = _is_search_engine_title(page_title)
             page_text, extraction_method, page_links = _extract_page_content_and_links(
                 page.get("text", ""), page.get("source", ""), final_url
             )
+            if stale_search_title:
+                # A Safari tab can update its URL before its document title and
+                # rendered text settle. Never attach old Google/Bing result-page
+                # chrome to the article URL as if it were article evidence.
+                page_title = ""
+                page_text = ""
+                page_links = []
+                extraction_method = "stale_search_page_rejected"
             readable = bool(page_text) and len(page_text) >= 120 and not _page_is_blocked(page_title, page_text)
             sources.append({
                 "id": len(sources) + 1,
