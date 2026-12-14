@@ -287,6 +287,20 @@ def test_invalid_tool_arguments_fail_closed():
             sys.modules["tools.registry"] = old
 
 
+
+
+def test_hybrid_search_count_followup_uses_local_result_count():
+    text = "How many of them?"
+    result, calls = run_route(
+        {"type":"message","intent":"status","confidence":0.99},
+        text,
+        [{"role":"user","content":text}],
+        activity=[{"tool":"hybrid_search","status":"completed","result_count":3}],
+    )
+    assert result["type"] == "answer"
+    assert result["response"] == "3 مورد."
+    assert calls == []
+
 def test_status_question_with_no_verified_history_is_routed_as_status():
     text = "الان واقعا فایل های درون downloads رو جستجو کردی؟"
     assert Router._matches_any(text.casefold(), Router.TOOL_PATTERNS)
@@ -370,6 +384,7 @@ if __name__ == "__main__":
         test_unregistered_tool_fails_closed,
         test_verified_tool_history_is_supplied_without_tool_result_content,
         test_invalid_tool_arguments_fail_closed,
+        test_hybrid_search_count_followup_uses_local_result_count,
         test_status_question_with_no_verified_history_is_routed_as_status,
         test_pipe_joined_root_without_path_fails_closed,
         test_present_progressive_status_question_routes_without_execution,

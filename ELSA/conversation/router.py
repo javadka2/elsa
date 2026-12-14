@@ -963,7 +963,7 @@ class Router:
             if completed:
                 recent = completed[-1]
                 if recent.get("tool") in {
-                    "ask_computer", "query_files", "deep_search", "search_files",
+                    "ask_computer", "query_files", "deep_search", "hybrid_search", "search_files",
                     "search_contents", "semantic_search", "recent_files",
                     "largest_files", "find_projects",
                 } and type(recent.get("result_count")) is int:
