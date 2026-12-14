@@ -112,6 +112,8 @@ async def test_auto_provider_uses_safari_without_external_configuration():
         assert result.ok
         assert safari_worker.await_count == 1
         assert safari_worker.call_args.args[0]["query"] == "latest public facts"
+        assert len(safari_worker.call_args.args[0]["queries"]) == 2
+        assert safari_worker.call_args.args[0]["queries"][0] == "latest public facts"
         assert synth.await_args.args[0] == context["request"]
         assert events[-1]["provider"] == "fixture"
     finally:
