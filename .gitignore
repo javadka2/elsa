@@ -31,3 +31,6 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# Generated live Fish Audio emotion samples
+voice/emotion_samples/
