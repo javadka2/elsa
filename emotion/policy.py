@@ -22,6 +22,11 @@ _ENGLISH_CUES = (
     "anxious", "afraid", "frustrated", "annoyed", "disappointed", "respect",
     "understand me", "listen to me", "you forgot", "you remembered",
     "good job", "nice of you", "how are you", "how have you been",
+    "i liked", "i love", "i enjoy", "i value", "i admire", "i'm proud",
+    "i am proud", "i'm grateful", "i am grateful", "i'm glad", "i am glad",
+    "i'm excited", "i am excited", "i'm relieved", "i am relieved",
+    "thoughtful", "that was kind", "kind of you", "that means a lot",
+    "talk to you", "talk with you", "between us", "our relationship",
 )
 
 _PERSIAN_CUES = (
@@ -37,13 +42,16 @@ _PERSIAN_CUES = (
     "ازت خوشم", "از حرفت", "از رفتارت", "باعث شدی", "دوستت", "تنهایی",
     "غمگین", "از تو ممنونم", "ازت ممنونم", "از تو دلخورم", "از دستت ناراحتم",
     "تو همیشه", "تو هیچوقت", "بهت افتخار", "عالی بود", "کارت خوب بود",
-    "چطوری", "حالت چطوره", "خوبی؟",
+    "چطوری", "حالت چطوره", "خوبی؟", "لطف کردی", "خیلی لطف کردی",
+    "دستت درد نکنه", "آفرین", "ممنون که", "چه مهربون",
 )
 
 _RELATION_CUES = (
-    "you", "your", "we", "us", "between us", "our relationship",
-    "تو", "تورو", "تو رو", "ما", "بینمون", "باهم", "رابطه", "حرفمون",
-    "رفتارت", "جوابت",
+    "between us", "our relationship", "you said", "you did", "you forgot",
+    "you remembered", "you never", "you always", "talk to you", "talk with you",
+    "with you", "about you", "i need to talk", "تو همیشه", "تو هیچوقت",
+    "بینمون", "باهم", "رابطه", "حرفمون", "رفتارت", "جوابت", "از دستت",
+    "با تو", "دوستت", "دلم برات",
 )
 
 
