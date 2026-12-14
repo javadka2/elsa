@@ -88,30 +88,39 @@ signals such as affection, trust, hurt, resentment and admiration fade much more
 slowly. Half-lives and baselines are configurable; these affect time dynamics,
 not the model's chosen per-message change.
 
-## Groq request budget
+## Groq request budget and response latency
 
-Tone changes derived from the current emotional state are computed locally; they
-do not trigger a separate appraisal request by themselves. A local, conservative
-signal gate skips Groq appraisal for neutral and ordinary utility messages. It
-only decides whether an appraisal is worth requesting; the model still determines
-the actual emotional changes.
+The latest committed emotional state is included in every ordinary answer
+through a compact local response context. Emotion is not switched off for
+neutral questions, utility requests or everyday conversation.
 
-Default request controls:
+Each user turn is also eligible for semantic appraisal, including ordinary
+messages. The appraisal runs only after the current user-facing answer has
+completed, so the extra Groq request is never a prerequisite for routing,
+first-token delivery or the current reply. Its result updates the emotional
+snapshot and HUD asynchronously for subsequent turns.
+
+Emotion appraisal is a low-priority Groq request:
 
 - At most **3 appraisals in a rolling 60-second window**.
 - At least **8 seconds** between appraisal requests.
-- Meaningful events deferred by the budget are coalesced (up to 4 messages) into
-  the next eligible appraisal.
-- A Groq 429 response triggers exponential backoff: 30, 60, 120, 240 and then
-  at most 300 seconds. Deferred events remain queued.
+- Up to 4 deferred messages are coalesced into the next eligible appraisal.
+- Emotion requests use a compact prompt, a **384-token output cap** and low
+  reasoning effort where supported.
+- Emotion requests use Groq's background admission budget and do not retry
+  while foreground work is active.
+- If a foreground request arrives during an emotion appraisal, the background
+  request is cancelled and its messages are returned to the pending queue.
+- A real Groq 429 response triggers exponential backoff: 30, 60, 120, 240 and
+  then at most 300 seconds. Deferred events remain queued.
 - Appraisal context uses compact JSON for the 33 emotion dimensions and 15
   personality traits, up to 4 short memories and the 2 latest conversation turns.
 - The ordinary response prompt receives only the derived style profile, up to
   2 short unresolved memories and safety guidance—not the full emotion vector.
 
-The budget and interval can be tuned through the EmotionRuntime constructor.
-The original user message remains intact in the main conversation; only the
-separate emotional analysis payload is bounded.
+The request budget and interval can be tuned through the EmotionRuntime
+constructor. The original user message remains intact in the main conversation;
+only the separate emotional analysis payload is bounded.
 
 ## Public API
 
