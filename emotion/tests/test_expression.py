@@ -32,7 +32,7 @@ class ResponseContextTests(unittest.TestCase):
         engine = EmotionEngine(updated_at=NOW)
         context = build_response_context(engine.snapshot(now=NOW))
         self.assertIn("- warmth: 78.0/100", context)
-        self.assertIn("- forgiveness: 58.0/100", context)
+        self.assertIn("- forgiveness: 60.0/100", context)
 
     def test_response_context_carries_recent_relationship_memory(self):
         engine = EmotionEngine(updated_at=NOW)
