@@ -89,6 +89,8 @@ def write_wav(path: Path, pcm: bytearray, sample_rate: int) -> None:
 
 def generate(client: Any, text: str, profile: Any, fish_cfg: dict,
              sample_rate: int, output_path: Path) -> dict[str, Any]:
+    from fishaudio.types import TTSConfig
+
     speed = profile.speed if profile is not None else 1.0
     stream = None
     pcm = bytearray()
@@ -161,7 +163,6 @@ def main() -> int:
     run_dir.mkdir(parents=True, exist_ok=False)
 
     from fishaudio import FishAudio
-    from fishaudio.types import TTSConfig
 
     client = FishAudio(api_key=api_key)
     results = []
