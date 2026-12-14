@@ -65,6 +65,7 @@ class BehavioralConsistencyTests(unittest.TestCase):
         self.assertEqual(snapshot.response_profile.tone, "reserved")
         self.assertEqual(snapshot.response_profile.teasing, 0.0)
         self.assertTrue(any("consistently reserved" in marker for marker in snapshot.response_profile.style_markers))
+        self.assertFalse(any("pointed remark" in marker for marker in snapshot.response_profile.style_markers))
         self.assertEqual(snapshot.active_behavioral_memory.memory_id, "unresolved-dismissal")
 
         restored = EmotionEngine.from_state(engine.export_state())

@@ -40,6 +40,7 @@ class VoiceExpressionTests(unittest.TestCase):
         ))
         self.assertIn("hurt and reserved", profile.direction)
         self.assertIn("never hostile", profile.direction)
+        self.assertIn("never hostile or sarcastic", profile.direction)
         self.assertLessEqual(profile.speed, 0.985)
 
     def test_guarded_behavior_stays_cautious_in_voice(self):

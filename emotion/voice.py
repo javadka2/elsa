@@ -231,7 +231,7 @@ def derive_voice_expression(snapshot: Any) -> VoiceExpressionProfile:
     engagement = float(_read(response, "engagement", 50.0) or 0.0)
 
     if mode == "sulking":
-        direction = "slightly hurt and reserved, with restrained warmth and a subtle dry edge; never hostile"
+        direction = "slightly hurt and reserved, with restrained warmth; never hostile or sarcastic"
     elif mode == "guarded":
         direction = "measured, cautious and reserved, with restrained warmth; remain clear and helpful"
     elif mode == "firm":

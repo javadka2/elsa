@@ -564,7 +564,9 @@ class EmotionEngine:
             teasing = min(12.0, teasing)
 
         markers: list[str] = []
-        if relational_mode == "sulking":
+        if relational_mode == "sulking" and not (
+            active_memory is not None and active_memory.behavioral_stance == "reserved"
+        ):
             markers.append(
                 "sound slightly hurt and reserved; when the context naturally invites it, "
                 "a single light, non-cruel pointed remark is okay, but do not insult or punish"
