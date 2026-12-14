@@ -91,6 +91,8 @@ class Reply:
                     profile = d.get("voice_expression")
                     if isinstance(profile, dict):
                         self.voice_expression.update(profile)
+                elif kind == "emotion_pending" and d.get("id") == self.id:
+                    self.voice_expression.set_pending(bool(d.get("pending")))
                 elif kind == "emotion" and d.get("id") == self.id:
                     profile = d.get("voice_expression")
                     if isinstance(profile, dict):
@@ -132,6 +134,8 @@ class Reply:
                 d = json.loads(self.ws.recv())
                 if d.get("type") == "confirm" and d.get("id") == self.id:
                     self.confirm = True
+                elif d.get("type") == "emotion_pending" and d.get("id") == self.id:
+                    self.voice_expression.set_pending(bool(d.get("pending")))
                 elif d.get("type") == "emotion" and d.get("id") == self.id:
                     profile = d.get("voice_expression")
                     if isinstance(profile, dict):
