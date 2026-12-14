@@ -308,6 +308,8 @@ def fixture():
         {"id":9,"url":"https://example.com/a","title":"A","snippet":"Actual snippet",
          "read":True,"text":"Public source evidence", "date":"2026-01-01",
          "links":[{"text":"Download archive","url":"https://cdn.example.com/files/app.zip","type":"download"}]},
+        {"id":10,"url":"https://example.com/a?utm_source=duplicate","title":"A duplicate",
+         "snippet":"Duplicate result for the same canonical page","read":False,"text":""},
         {"url":"javascript:alert(1)","title":"Unsafe","snippet":"Should be ignored"},
     ]}
 
@@ -324,6 +326,8 @@ async def test_context_cache_privacy_and_events():
             assert isinstance(result, ToolResult) and result.ok
             assert worker.call_args.args[0]["query"] == "actual public question"
             assert "https://example.com/a" in result.text and "javascript:" not in result.text
+            assert len(result.data["web_sources"]) == 1
+            assert result.text.count("https://example.com/a") == 1
             assert result.data["web_sources"][0]["id"] == 1
             assert result.data["web_sources"][0]["authority"]["tier"] == "unclassified"
             assert result.data["web_sources"][0]["links"][0]["type"] == "download"
