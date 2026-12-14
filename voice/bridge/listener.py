@@ -53,6 +53,7 @@ class ChatSpeaker:
         self.speak_notices = bool(cfg.get("speak_notices", True))
         self.own_prefix, self.muted = own_prefix, muted
         self._sessions: dict[str, _Stream] = {}
+        self._queued_streams: dict[str, _Stream] = {}
         self._expressions: dict[str, dict] = {}
         self._default_expression = LiveVoiceExpression()
         self._jobs: "queue.Queue" = queue.Queue()
@@ -64,6 +65,8 @@ class ChatSpeaker:
         if self._current is not None:          # a new answer cuts off the old one
             self._current.close()
             self.stop()
+        if stream.message_id:
+            self._queued_streams[stream.message_id] = stream
         self._jobs.put(stream)
 
     @staticmethod
@@ -88,7 +91,7 @@ class ChatSpeaker:
                 self._default_expression.update(profile)
             return
         if kind == "emotion_pending":
-            active = self._sessions.get(mid)
+            active = self._sessions.get(mid) or self._queued_streams.get(mid)
             if active is None and self._current is not None:
                 if not mid or self._current.message_id == mid:
                     active = self._current
@@ -99,7 +102,7 @@ class ChatSpeaker:
             profile = self._expression_from_event(d)
             if profile:
                 self._default_expression.update(profile)
-                active = self._sessions.get(mid)
+                active = self._sessions.get(mid) or self._queued_streams.get(mid)
                 if mid and not mid.startswith(self.own_prefix) and active is not None:
                     self._expressions[mid] = profile
                 if active is None and self._current is not None:
@@ -154,6 +157,9 @@ class ChatSpeaker:
         for stream in list(self._sessions.values()):
             stream.close()
         self._sessions.clear()
+        for stream in self._queued_streams.values():
+            stream.close()
+        self._queued_streams.clear()
         self._expressions.clear()
 
     def cancel_current(self):
@@ -169,6 +175,8 @@ class ChatSpeaker:
                 stream = self._jobs.get(timeout=1)
             except queue.Empty:
                 continue
+            if stream.message_id:
+                self._queued_streams.pop(stream.message_id, None)
             self._current = stream
             try:
                 print(f"[voice-latency] reply_queue_ms={(time.monotonic()-stream.created_at)*1000:.0f}", flush=True)
