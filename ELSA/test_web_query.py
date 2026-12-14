@@ -65,6 +65,10 @@ def test_current_topics_and_explicit_arbitrary_site_restrictions():
     assert imdb.should_search and imdb.site == "imdb.com"
     arbitrary = understand_web_query("Latest AI papers on arxiv.org")
     assert arbitrary.should_search and arbitrary.site == "arxiv.org"
+    nav = web.direct_web_request("Go to IMDb and search Avengers Doomsday")
+    assert nav and nav["arguments"]["site"] == "imdb.com"
+    nav_domain = web.direct_web_request("Visit arxiv.org and search latest AI papers")
+    assert nav_domain and nav_domain["arguments"]["site"] == "arxiv.org"
 
 
 def test_query_planner_does_not_route_personal_or_weather_questions():
@@ -75,10 +79,16 @@ def test_query_planner_does_not_route_personal_or_weather_questions():
         "Tell me about my doctor",
         "What is this error?",
         "What is the weather in Berlin?",
+        "What media is playing right now?",
+        "What is playing right now?",
+        "Show me the text files in the current folder",
+        "What are the latest files?",
     ):
         plan = understand_web_query(value)
         assert not plan.should_search, (value, plan)
     assert web.direct_web_request("Who is my manager?") is None
+    assert web.direct_web_request("What media is playing right now?") is None
+    assert web.direct_web_request("Show me the text files in the current folder") is None
     assert not web.web_candidate("Who is my manager?")
 
 

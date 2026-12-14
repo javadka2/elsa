@@ -157,13 +157,17 @@ def direct_web_request(text):
     # "Go to <site> and search ..." is still read-only research, not a local
     # folder navigation or an interactive browser action.
     navigation_search = re.search(
-        r"\b(?:go to|visit|open)\s+(?:the\s+)?[\w.-]+(?:\s+[\w.-]+)?\s+(?:and|then)\s+(?:search|look up|find)\b",
+        r"\b(?:go to|visit|open)\s+(?:the\s+)?(?P<target>[\w.-]+(?:\s+[\w.-]+)?)\s+(?:and|then)\s+(?:search|look up|find)\b",
         text, re.I,
     )
     if navigation_search:
+        target = navigation_search.group("target").strip()
+        site = requested_site("on " + target)
+        if not site and re.fullmatch(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+", target, re.I):
+            site = target.lower().removeprefix("www.")
         return {
             "type": "tool", "tool": "web_search",
-            "arguments": {"query": text, "site": _requested_web_site(text)},
+            "arguments": {"query": text, "site": site},
         }
 
     if re.search(r"\b(?:play|watch|click|open|visit|go to|download|upload|buy|purchase|sign in|log in|send|post|delete|install)\b|پخش|کلیک|باز کن|دانلود کن|خرید|ارسال|حذف", text, re.I):

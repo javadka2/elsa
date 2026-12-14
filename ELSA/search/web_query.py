@@ -93,8 +93,22 @@ _RANKING = re.compile(
 )
 _CURRENT = re.compile(
     r"\b(?:latest|newest|most recent|recently (?:released|added|updated)|"
-    r"upcoming|current|right now|today(?:'s)?|this week|this month)\b|"
-    r"جدیدترین|تازه.?ترین|آخرین|فعلی|همین الان|امروز|این هفته|این ماه",
+    r"upcoming|current|today(?:'s)?|this week|this month)\b|"
+    r"جدیدترین|تازه.?ترین|آخرین|فعلی|امروز|این هفته|این ماه",
+    re.I,
+)
+_LOCAL_FILE_QUERY = re.compile(
+    r"\b(?:files|folders?|directories|desktop|downloads)\b|"
+    r"\b(?:latest|newest|current|this|that|my)\s+(?:\w+\s+)?file\b|"
+    r"فایل|پوشه|فولدر|دسکتاپ|دانلودها",
+    re.I,
+)
+_LIVE_APP_QUERY = re.compile(
+    r"\b(?:what(?:'s| is)\s+(?:currently\s+)?playing|"
+    r"what media is playing|what song is playing|what track is playing|"
+    r"currently playing|now playing|current (?:song|track|media)|"
+    r"what app is (?:open|running)|what window is active)\b|"
+    r"الان چی پخش|چی داره پخش میشه|چی پخش میشه|آهنگ در حال پخش",
     re.I,
 )
 _WEATHER = re.compile(
@@ -293,10 +307,14 @@ def understand_web_query(text: str) -> WebQueryPlan:
     )
     private = bool(subject and _private_subject(subject))
     personal_query = bool(_PERSONAL_QUERY.search(raw))
+    local_file_query = bool(_LOCAL_FILE_QUERY.search(raw)) and not site
+    live_app_query = bool(_LIVE_APP_QUERY.search(raw))
+    local_context = local_file_query or live_app_query
     should_search = bool(
         explicit
         or (
             not personal_query
+            and not local_context
             and (
                 ranking
                 or (current and not weather_only)
