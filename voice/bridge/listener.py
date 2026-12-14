@@ -10,17 +10,22 @@ import threading
 import time
 
 from ..tts.clean import clean_stream
+from emotion.voice import LiveVoiceExpression
 
 _END = object()
 STREAM_IDLE_SECONDS = 30.0      # a reply with no new text for this long is treated as finished
 
 
 class _Stream:
-    def __init__(self, voice_expression=None):
+    def __init__(self, voice_expression=None, message_id: str = ""):
         self.q: "queue.Queue" = queue.Queue()
         self.closed = False
         self.created_at = time.monotonic()
-        self.voice_expression = voice_expression
+        self.message_id = str(message_id or "")
+        self.voice_expression = (
+            voice_expression if isinstance(voice_expression, LiveVoiceExpression)
+            else LiveVoiceExpression(voice_expression if isinstance(voice_expression, dict) else None)
+        )
 
     def put(self, text):
         if not self.closed:
@@ -51,7 +56,7 @@ class ChatSpeaker:
         self.own_prefix, self.muted = own_prefix, muted
         self._sessions: dict[str, _Stream] = {}
         self._expressions: dict[str, dict] = {}
-        self._default_expression: dict | None = None
+        self._default_expression = LiveVoiceExpression()
         self._jobs: "queue.Queue" = queue.Queue()
         self._current: _Stream | None = None
         self._run = threading.Event()
@@ -82,17 +87,20 @@ class ChatSpeaker:
         if kind == "hello":
             profile = d.get("voice_expression") or self._expression_from_event(d)
             if isinstance(profile, dict):
-                self._default_expression = profile
+                self._default_expression.update(profile)
             return
         if kind == "emotion":
             profile = self._expression_from_event(d)
             if profile:
-                self._default_expression = profile
+                self._default_expression.update(profile)
                 if mid and not mid.startswith(self.own_prefix):
                     self._expressions[mid] = profile
-                    active = self._sessions.get(mid)
-                    if active is not None:
-                        active.voice_expression = profile
+                active = self._sessions.get(mid)
+                if active is None and self._current is not None:
+                    if not mid or self._current.message_id == mid:
+                        active = self._current
+                if active is not None:
+                    active.voice_expression.update(profile)
             return
         if kind == "notice":
             if self.speak_notices and d.get("text") and not self.muted():
@@ -109,23 +117,23 @@ class ChatSpeaker:
             profile = d.get("voice_expression") or self._expressions.get(mid) or self._default_expression
             s = self._sessions.get(mid)
             if s is None:
-                s = self._sessions[mid] = _Stream(profile)
+                s = self._sessions[mid] = _Stream(profile, message_id=mid)
                 self._new_job(s)
             elif isinstance(d.get("voice_expression"), dict):
-                s.voice_expression = d["voice_expression"]
+                s.voice_expression.update(d["voice_expression"])
             s.put(d.get("text", ""))
         elif kind == "done":
             profile = d.get("voice_expression") or self._expressions.pop(mid, None) or self._default_expression
             s = self._sessions.pop(mid, None)
             if s is None:                       # tool/answer paths send no chunks
-                s = _Stream(profile)
+                s = _Stream(profile, message_id=mid)
                 s.put(d.get("text", ""))
                 s.close()
                 if d.get("text"):
                     self._new_job(s)
             else:
                 if isinstance(profile, dict):
-                    s.voice_expression = profile
+                    s.voice_expression.update(profile)
                 s.close()
             self._expressions.pop(mid, None)
         else:                                   # error / cancelled
