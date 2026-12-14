@@ -119,7 +119,7 @@ class RateBudget:
         return {f"{model}:{purpose}": dict(stats) for (model, purpose), stats in self.stats.items()}
 
     @asynccontextmanager
-    async def slot(self, model: str, messages: list[dict], *, background=False, max_wait=60.0, estimated_output=512):
+    async def slot(self, model: str, messages: list[dict], *, background=False, preemptible=False, max_wait=60.0, estimated_output=512):
         lock = self.locks.setdefault(model, asyncio.Lock())
         current_task = asyncio.current_task()
 
@@ -131,7 +131,7 @@ class RateBudget:
             async with lock:
                 if self.active_foreground or self.foreground_waiters[model]:
                     raise AdmissionDeferred("background deferred")
-                if current_task is not None:
+                if preemptible and current_task is not None:
                     self.background_tasks[model] = current_task
                 try:
                     b = self.budgets[model]
@@ -151,9 +151,9 @@ class RateBudget:
                         self.background_tasks.pop(model, None)
             return
 
-        # A foreground request takes priority over an in-flight background
-        # appraisal/summary. Cancelling it releases the shared per-model lock;
-        # the caller is responsible for preserving/re-queuing its work.
+        # A foreground request takes priority over an in-flight preemptible
+        # background appraisal. Cancelling it releases the shared per-model
+        # lock; the caller is responsible for preserving/re-queuing its work.
         self.foreground_waiters[model] += 1
         background_task = self.background_tasks.get(model)
         if background_task is not None and not background_task.done():
