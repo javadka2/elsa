@@ -111,12 +111,12 @@ def test_navigation_search_query_is_normalized_without_a_site_whitelist():
     assert site == "par30games.net"
 
 
-def test_imdb_queries_drop_chatty_wrapper_and_add_useful_metadata_terms():
+def test_safari_query_normalization_is_not_hardcoded_to_imdb():
     query, site = safari._normalise_search_query(
-        "Search the web: tell me about Avengers:Doomsday in IMDB", "imdb.com"
+        "Avengers Doomsday overview background facts", "imdb.com"
     )
     assert site == "imdb.com"
-    assert query == "Avengers Doomsday plot cast release date director runtime rating"
+    assert query == "Avengers Doomsday overview background facts"
 
 
 def test_search_provider_owned_service_hosts_are_filtered():
@@ -594,7 +594,7 @@ def test_open_link_fails_closed_for_private_urls_and_when_safari_is_closed():
 
 def main():
     test_search_parser_filters_engine_and_private_urls()
-    test_imdb_queries_drop_chatty_wrapper_and_add_useful_metadata_terms()
+    test_safari_query_normalization_is_not_hardcoded_to_imdb()
     test_search_provider_owned_service_hosts_are_filtered()
     test_site_scope_and_redirect_unwrap()
     test_page_scripts_use_semantic_dom_and_bounded_html_fallback()

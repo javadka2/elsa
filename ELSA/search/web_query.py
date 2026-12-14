@@ -1,0 +1,342 @@
+"""Deterministic understanding and search-query planning for public web research.
+
+This module classifies the user's research intent without tying the planner to
+one website or content category. It never performs retrieval or invents URLs.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+
+from conversation.normalize import normalize_text
+
+
+_SITE_ALIASES = (
+    ("imdb", "imdb.com"),
+    ("youtube", "youtube.com"),
+    ("reddit", "reddit.com"),
+    ("wikipedia", "wikipedia.org"),
+    ("wiki pedia", "wikipedia.org"),
+    ("github", "github.com"),
+    ("twitch", "twitch.tv"),
+    ("vimeo", "vimeo.com"),
+    ("netflix", "netflix.com"),
+    ("instagram", "instagram.com"),
+    ("facebook", "facebook.com"),
+    ("tiktok", "tiktok.com"),
+    ("ویکی پدیا", "wikipedia.org"),
+    ("یوتیوب", "youtube.com"),
+    ("ردیت", "reddit.com"),
+    ("گیت هاب", "github.com"),
+)
+
+_SITE_CONTEXT = (
+    r"(?:\b(?:on|in|from|at)\s+(?:the\s+)?|"
+    r"(?:در|تو|توی|از|روی)\s+(?:سایت\s+)?|"
+    r"(?:site|website|سایت)\s*[: ]\s*)"
+)
+_DOMAIN = r"((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+)"
+_DOMAIN_CONTEXT = re.compile(_SITE_CONTEXT + _DOMAIN + r"(?![\w.-])", re.I)
+
+_EXPLICIT_PREFIX = re.compile(
+    r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*",
+    re.I,
+)
+_NAVIGATION_SEARCH = re.compile(
+    r"^(?:please\s+)?(?:go to|visit|open)\s+(?:the\s+)?[\w.-]+"
+    r"(?:\s+[\w.-]+)?\s+(?:and|then)\s+(?:search|look up|find)\s*:?\s*(.+)$",
+    re.I,
+)
+
+_PERSON_EN = re.compile(r"^(?:who\s+(?:is|was|are|were))\s+(.+)$", re.I)
+_PERSON_FA_SUFFIX = re.compile(
+    r"^(.+?)\s+(?:کی\s*(?:هست|ه|بود)|کیه|کی\s*بود)\s*[؟?.!]*$",
+    re.I,
+)
+_PERSON_FA_PREFIX = re.compile(r"^(?:چه کسی|کی)\s+(?:هست|بود)\s+(.+)$", re.I)
+_BIO_EN = re.compile(r"^(?:biography|profile)\s+(?:of|for)\s+(.+)$", re.I)
+
+_ABOUT_EN = re.compile(
+    r"^(?:please\s+)?(?:can you\s+)?(?:tell me about|give me "
+    r"(?:some\s+)?(?:information|details|info)\s+about|"
+    r"what do we know about|what is known about|learn about)\s+(.+)$",
+    re.I,
+)
+_ABOUT_FA = re.compile(
+    r"^(?:لطفا\s*)?(?:درباره|راجع به|راجب|در مورد|پیرامون)\s+(.+)$",
+    re.I,
+)
+_ABOUT_FA_SUFFIX = re.compile(
+    r"^(.+?)\s+(?:رو|را)?\s*(?:معرفی کن|توضیح بده|اطلاعات بده|برام بگو|بهم بگو|بگو)\s*[؟?.!]*$",
+    re.I,
+)
+_DEFINITION_EN = re.compile(r"^(?:what is|what are|what was|what were)\s+(.+)$", re.I)
+_DEFINITION_FA = re.compile(r"^(.+?)\s+(?:چیست|چیه|چه هست|چه بود)\s*[؟?.!]*$", re.I)
+_COMPARISON = re.compile(
+    r"\b(?:difference between|compare|versus|vs\.?|compared with|"
+    r"فرق بین|تفاوت بین|مقایسه کن|مقایسه بین)\b",
+    re.I,
+)
+
+_RANKING = re.compile(
+    r"\btop\s+\d+\b|"
+    r"\b(?:most popular|most watched|most streamed|most downloaded|"
+    r"highest[- ]grossing|best[- ]selling|best selling|best rated|top rated|"
+    r"highest rated|highest ranked|ranked|all[- ]time top)\b|"
+    r"\b(?:best|top)\s+(?:movies?|films?|series|shows?|games?|"
+    r"universit(?:y|ies)|companies|phones?|laptops?|books?|artists?|actors?|"
+    r"players?|apps?|tools?|countries|cities|restaurants?)\b|"
+    r"پرفروش(?:ترین)?|محبوب(?:ترین)?|پربیننده(?:ترین)?|پردرآمد(?:ترین)?|"
+    r"بالاترین\s+(?:امتیاز|رتبه)|رتبه.?بندی|برترین|"
+    r"بهترین\s+(?:فیلم|سریال|بازی|دانشگاه|شرکت|گوشی|کتاب|بازیگر|خواننده|کشور|شهر)",
+    re.I,
+)
+_CURRENT = re.compile(
+    r"\b(?:latest|newest|most recent|recently (?:released|added|updated)|"
+    r"upcoming|current|right now|today(?:'s)?|this week|this month)\b|"
+    r"جدیدترین|تازه.?ترین|آخرین|فعلی|همین الان|امروز|این هفته|این ماه",
+    re.I,
+)
+_WEATHER = re.compile(
+    r"\bweather|forecast|temperature|rain|snow\b|آب.?و.?هوا|هوا|دما|باران|برف",
+    re.I,
+)
+_PRIVATE_SUBJECT = re.compile(
+    r"\b(?:my|me|mine|your|you|yours|his|her|hers|their|theirs|"
+    r"this|that|someone|anyone|everybody|myself|yourself)\b|"
+    r"دوستم|رفیقم|برادرم|خواهرم|پدرم|مادرم|همسرم|مدیرم|دکترم|"
+    r"معلمم|همکارم|خودم|خودت|خودتون|من|تو|شما",
+    re.I,
+)
+_GENERIC_PERSON_SUBJECT = re.compile(
+    r"^(?:the\s+)?(?:best|top|greatest|most popular|current|latest)\b",
+    re.I,
+)
+_HONORIFICS = re.compile(r"^(?:سلطان|آقای|خانم|جناب|مرحوم|مرحومه)\s+", re.I)
+_TRAILING_FA_REQUEST = re.compile(
+    r"\s+(?:رو|را)?\s*(?:معرفی کن|توضیح بده|اطلاعات بده|برام بگو|بهم بگو|بگو)$",
+    re.I,
+)
+
+
+@dataclass(frozen=True)
+class WebQueryPlan:
+    should_search: bool
+    intent: str
+    search_query: str
+    site: str = ""
+    subject: str = ""
+    ranking_metric: str = ""
+    time_scope: str = ""
+    language: str = "en"
+
+
+def requested_site(text: str) -> str:
+    """Extract an explicitly requested public website as a domain restriction."""
+    value = normalize_text(str(text or ""))
+    for alias, domain in sorted(_SITE_ALIASES, key=lambda item: len(item[0]), reverse=True):
+        pattern = _SITE_CONTEXT + re.escape(alias) + r"(?![\w.-])"
+        if re.search(pattern, value, re.I):
+            return domain
+    match = _DOMAIN_CONTEXT.search(value)
+    if match:
+        return match.group(1).lower().removeprefix("www.")
+    return ""
+
+
+def _remove_site_qualifier(value: str) -> str:
+    value = _DOMAIN_CONTEXT.sub(" ", value)
+    for alias, _domain in sorted(_SITE_ALIASES, key=lambda item: len(item[0]), reverse=True):
+        value = re.sub(_SITE_CONTEXT + re.escape(alias) + r"(?![\w.-])", " ", value, flags=re.I)
+    return value
+
+
+def _clean_subject(value: str) -> str:
+    value = str(value or "").strip()
+    value = _remove_site_qualifier(value)
+    value = _TRAILING_FA_REQUEST.sub("", value)
+    value = _HONORIFICS.sub("", value)
+    value = re.sub(r"^(?:the|a|an)\s+", "", value, flags=re.I)
+    value = re.sub(r"[:;!?؟،,]+", " ", value)
+    value = re.sub(r"\s+", " ", value).strip(" .")
+    return value[:220]
+
+
+def _private_subject(value: str) -> bool:
+    return not value or bool(_PRIVATE_SUBJECT.search(value))
+
+
+def _extract_subject(value: str):
+    """Return (kind, subject) for common natural-language public fact questions."""
+    for pattern, kind in (
+        (_PERSON_EN, "person"),
+        (_PERSON_FA_SUFFIX, "person"),
+        (_PERSON_FA_PREFIX, "person"),
+        (_BIO_EN, "person"),
+        (_ABOUT_EN, "about"),
+        (_ABOUT_FA, "about"),
+        (_ABOUT_FA_SUFFIX, "about"),
+        (_DEFINITION_EN, "definition"),
+        (_DEFINITION_FA, "definition"),
+    ):
+        match = pattern.match(value)
+        if not match:
+            continue
+        subject = _clean_subject(match.group(1))
+        if not subject or _private_subject(subject):
+            continue
+        if kind == "person" and _GENERIC_PERSON_SUBJECT.search(subject):
+            continue
+        if re.fullmatch(r"[\d\s+\-*/().=]+", subject):
+            continue
+        return kind, subject
+    return "", ""
+
+
+def _ranking_metric(value: str) -> str:
+    if re.search(r"highest[- ]grossing|box office|gross|پرفروش|فروش|گیشه|درآمد", value, re.I):
+        return "revenue"
+    if re.search(r"most popular|popular|محبوب", value, re.I):
+        return "popularity"
+    if re.search(r"most watched|most streamed|viewership|پربیننده", value, re.I):
+        return "viewership"
+    if re.search(r"best rated|top rated|highest rated|rating|امتیاز", value, re.I):
+        return "rating"
+    return "general"
+
+
+def _time_scope(value: str) -> str:
+    if re.search(r"\b(?:all[- ]time|of all time|ever)\b|تاریخ|همه دوران", value, re.I):
+        return "all_time"
+    year = re.search(r"\b(?:19|20)\d{2}\b", value)
+    if year:
+        return year.group(0)
+    if _CURRENT.search(value):
+        return "current"
+    return ""
+
+
+def _clean_search_query(value: str) -> str:
+    value = _EXPLICIT_PREFIX.sub("", value)
+    navigation = _NAVIGATION_SEARCH.match(value)
+    if navigation:
+        value = navigation.group(1)
+    value = _remove_site_qualifier(value)
+    value = re.sub(r"(?i)\b(?:please|can you|could you)\b", " ", value)
+    value = re.sub(
+        r"(?i)^(?:tell me about|give me (?:some )?(?:information|details|info) about|"
+        r"what do we know about|what is known about|learn about|"
+        r"biography of|profile of)\s+",
+        "",
+        value,
+    )
+    value = re.sub(r"^(?:لطفا\s*)?(?:درباره|راجع به|راجب|در مورد|پیرامون)\s+", "", value, flags=re.I)
+    value = re.sub(r"[:;!?؟،,]+", " ", value)
+    value = re.sub(r"\s+", " ", value).strip(" .")
+    return value[:700]
+
+
+def understand_web_query(text: str) -> WebQueryPlan:
+    """Classify a public research request and produce a neutral search-engine query.
+
+    The original wording should still be used for answer synthesis and user-visible
+    context. Only the search_query is sent to the retrieval provider.
+    """
+    raw = normalize_text(str(text or "")).strip()
+    language = "fa" if re.search(r"[\u0600-\u06ff]", raw) else "en"
+    site = requested_site(raw)
+    explicit = bool(_EXPLICIT_PREFIX.match(raw))
+    ranking = bool(_RANKING.search(raw))
+    current = bool(_CURRENT.search(raw))
+    comparison = bool(_COMPARISON.search(raw))
+    subject_kind, subject = _extract_subject(raw)
+
+    if ranking:
+        intent = "ranking"
+    elif comparison:
+        intent = "comparison"
+    elif current:
+        intent = "current"
+    elif subject_kind == "person":
+        intent = "person"
+    elif subject_kind == "definition":
+        intent = "definition"
+    elif subject_kind == "about":
+        intent = "about"
+    elif site:
+        intent = "site_restricted"
+    elif explicit:
+        intent = "explicit"
+    else:
+        intent = "conversation"
+
+    # Weather has a dedicated local integration; do not steal those requests.
+    weather_only = bool(_WEATHER.search(raw)) and not bool(
+        re.search(r"\b(?:news|research|study|report|industry|market)\b|خبر|تحقیق|گزارش", raw, re.I)
+    )
+    private = bool(subject and _private_subject(subject))
+    should_search = bool(
+        explicit
+        or ranking
+        or (current and not weather_only)
+        or (subject_kind and not private)
+        or (site and not weather_only)
+        or (comparison and not weather_only)
+    )
+
+    if subject_kind:
+        query = subject
+    else:
+        query = _clean_search_query(raw)
+
+    if subject_kind == "person" and not re.search(
+        r"\b(?:current|latest|today|now|president|prime minister|ceo|leader)\b|فعلی|امروز|کنونی",
+        raw,
+        re.I,
+    ):
+        query += " biography career notable works" if language == "en" else " زندگی نامه حرفه آثار"
+    elif subject_kind == "definition":
+        query += " definition overview" if language == "en" else " تعریف معرفی"
+    elif subject_kind == "about":
+        query += " overview background facts" if language == "en" else " معرفی پیشینه اطلاعات"
+
+    metric = _ranking_metric(raw) if ranking else ""
+    if ranking:
+        if metric == "revenue":
+            extra = "worldwide box office gross" if language == "en" else "فروش جهانی گیشه"
+        elif metric == "popularity":
+            extra = "popularity ranking" if language == "en" else "رتبه بندی محبوبیت"
+        elif metric == "viewership":
+            extra = "viewership ranking" if language == "en" else "رتبه بندی بینندگان"
+        elif metric == "rating":
+            extra = "ratings ranking" if language == "en" else "رتبه بندی امتیاز"
+        else:
+            extra = "ranking" if language == "en" else "رتبه بندی"
+        if extra.casefold() not in query.casefold():
+            query = (query + " " + extra).strip()
+
+    query = re.sub(r"\s+", " ", query).strip(" .")
+    if not query:
+        query = _clean_search_query(raw)
+    return WebQueryPlan(
+        should_search=should_search,
+        intent=intent,
+        search_query=query[:1000],
+        site=site,
+        subject=subject,
+        ranking_metric=metric,
+        time_scope=_time_scope(raw),
+        language=language,
+    )
+
+
+PUBLIC_RESEARCH_PATTERN = (
+    r"\bwho\s+(?:is|was|are|were)\s+\S+|"
+    r"\b(?:tell me about|what do we know about|biography of|profile of)\s+\S+|"
+    r"\b(?:what is|what are|what was|what were)\s+\S+|"
+    r"\btop\s+\d+\b|\b(?:most popular|highest[- ]grossing|best[- ]selling|"
+    r"most watched|most streamed|best rated|top rated)\b|"
+    r"پرفروش|محبوب(?:ترین)?|پربیننده|پردرآمد|رتبه.?بندی|"
+    r"(?:کیه|کی\s*هست|کی\s*بود|چیست|چیه)|"
+    r"(?:درباره|راجع به|راجب|در مورد)\s+\S+"
+)

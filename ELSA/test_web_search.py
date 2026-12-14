@@ -36,6 +36,11 @@ def test_explicit_and_local_routing_helpers():
     assert explicit_route["arguments"]["site"] == "imdb.com"
     assert web.web_candidate(natural_imdb)
     assert web.direct_web_request("Search the web: latest films on IMDb")["arguments"]["site"] == "imdb.com"
+    assert web.direct_web_request("Who is Robert Downey Jr?")["tool"] == "web_search"
+    assert web.direct_web_request("Tell me about quantum computing")["tool"] == "web_search"
+    assert web.direct_web_request("پرفروش ترین فیلم های تاریخ سینما")["tool"] == "web_search"
+    assert web.direct_web_request("Tell me about Interstellar in IMDb")["arguments"]["site"] == "imdb.com"
+    assert web.direct_web_request("Who is my manager?") is None
     assert web.direct_web_request("Open https://example.com/video") is None
     assert web.direct_web_request("Play a video on https://example.com") is None
     assert not web.web_candidate("What version of macOS is installed on my Mac?")
@@ -216,11 +221,18 @@ async def test_actual_router_dispatch_and_site_scope():
             "Read https://example.com/article",
             "elsa what are newest movies in IMDB?",
             "Search the web: elsa what are newest movies in IMDB?",
+            "Who is Robert Downey Jr?",
+            "Tell me about quantum computing",
+            "پرفروش ترین فیلم های تاریخ سینما",
         ):
             result = await Router(NoLLM()).route(wording,[{"role":"user","content":wording}])
             assert result["tool"] == "web_search" and result["arguments"]["query"] == wording
             if "IMDb" in wording or "IMDB" in wording:
                 assert result["arguments"]["site"] == "imdb.com"
+        personal = await Router(NoLLM()).route(
+            "Who is my manager?", [{"role":"user","content":"Who is my manager?"}]
+        )
+        assert personal["type"] == "message"
         recent = [{"tool":"web_search","status":"completed"}]
         direct = await Router(NoLLM()).route(
             "Open the download link", [{"role":"user","content":"Open the download link"}],

@@ -17,6 +17,7 @@ import time
 from urllib.parse import urlsplit
 
 from tools.result import ToolResult
+from search.web_query import PUBLIC_RESEARCH_PATTERN, requested_site, understand_web_query
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_PATTERN = (
@@ -50,7 +51,9 @@ web_context: ContextVar[dict | None] = ContextVar("web_context", default=None)
 
 
 def web_candidate(text):
-    return bool(re.search(WEB_PATTERN, text, re.I)) and not bool(re.search(LOCAL_PATTERN, text, re.I))
+    if re.search(LOCAL_PATTERN, text, re.I):
+        return False
+    return bool(re.search(WEB_PATTERN, text, re.I)) or understand_web_query(text).should_search
 
 
 def explicit_web_candidate(text):
@@ -157,17 +160,8 @@ _WEB_SITE_ALIASES = (
 
 
 def _requested_web_site(text: str) -> str:
-    """Return a known public site restriction only when the user names it."""
-    for name, domain in _WEB_SITE_ALIASES:
-        if re.search(rf"\b(?:on|in|from|at)\s+(?:the\s+)?{re.escape(name)}\b", text, re.I):
-            return domain
-    match = re.search(
-        r"\b(?:on|in|from|at)\s+(?:the\s+)?((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+)\b",
-        text, re.I,
-    )
-    if match:
-        return match.group(1).lower().removeprefix("www.")
-    return ""
+    """Compatibility wrapper around the universal site's domain extractor."""
+    return requested_site(text)
 
 
 def direct_web_request(text):
@@ -203,19 +197,13 @@ def direct_web_request(text):
                 "arguments": {"query": text, "site": _requested_web_site(query)},
             }
 
-    # Route freshness questions about any public topic, not only films.
-    freshness = re.search(
-        r"\b(?:latest|newest|newst|nesest|most recent|recently (?:released|added|updated)|upcoming|current)\b|جدیدترین|تازه.?ترین|آخرین",
-        text, re.I,
-    )
-    topic = re.search(
-        r"\b(?:movies?|films?|tv shows?|television series|series|games?|software|apps?|applications?|products?|releases?|updates?|episodes?|seasons?|versions?|patches?|news|events?)\b|فیلم(?:ها)?|سریال(?:ها)?|بازی(?:ها)?|نرم.?افزار|برنامه(?:ها)?|به.?روزرسانی",
-        text, re.I,
-    )
-    if freshness and topic:
+    # Universal public-research intent: named people, factual definitions,
+    # topic overviews, rankings, current information and explicit site scopes.
+    plan = understand_web_query(text)
+    if plan.should_search:
         return {
             "type": "tool", "tool": "web_search",
-            "arguments": {"query": text, "site": _requested_web_site(text)},
+            "arguments": {"query": text, "site": plan.site},
         }
     return None
 
@@ -524,9 +512,8 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
     if os.getenv("WEB_SEARCH_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
         return _failure("disabled", language)
     context = web_context.get() or {}
-    # Use exact current user wording; never transmit model-invented queries,
-    # earlier messages, local paths or content. The site is a public-domain
-    # restriction, not a URL generated for execution.
+    # Keep the original question for synthesis and history, but send a
+    # deterministic, site-agnostic query plan to the retrieval provider.
     query = context.get("request", query)
     if not isinstance(query, str) or not query.strip() or len(query) > 1000 or not isinstance(site, str) or not isinstance(url, str) or type(followup) is not bool or mode not in {"quick", "smart", "deep"}:
         return _failure("invalid_request", language)
@@ -534,10 +521,13 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
         return _failure("private_query", language)
     if url and url not in explicit_urls(query):
         return _failure("invalid_request", language)
+    plan = understand_web_query(query)
+    site = site or plan.site
+    search_query = query if url or followup else (plan.search_query or query)
     _event(stage="starting", mode=mode, query=query[:180], sources=[])
     previous = None
     cache = context.get("cache")
-    cache_key = (query, site, url, mode)
+    cache_key = (search_query, site, url, mode)
     cached = cache.get(cache_key) if isinstance(cache, dict) else None
     if followup:
         previous = context.get("previous")
@@ -547,7 +537,7 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
     elif cached and time.monotonic() - cached["at"] < 90 and not re.search(r"\b(?:refresh|again|recheck|now)\b|دوباره|الان|به.?روز کن", query, re.I):
         result = {**cached["result"], "provider": "cache"}
     else:
-        payload = {"query": query, "site": site, "url": url, "mode": mode}
+        payload = {"query": search_query, "site": site, "url": url, "mode": mode}
         try:
             if _selected_provider() == "safari":
                 result = await _safari_worker(payload)

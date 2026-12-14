@@ -1057,16 +1057,6 @@ def _normalise_search_query(query: str, site: str = "") -> tuple[str, str]:
         if not site and re.fullmatch(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+", target, re.I):
             site = target.lower().removeprefix("www.")
 
-    if site == "imdb.com":
-        value = re.sub(
-            r"\b(?:tell me about|give me (?:some )?(?:details|information) (?:about|on)|what do we know about|what is|details about|information about)\b",
-            " ", value, flags=re.I,
-        )
-        value = re.sub(r"\b(?:in|on|from|at)\s+(?:the\s+)?imdb\b", " ", value, flags=re.I)
-        value = re.sub(r"[:?]", " ", value)
-        value = re.sub(r"\s+", " ", value).strip()
-        if value and not re.search(r"\b(?:plot|cast|release|director|runtime|rating|genre|story|trailer)\b", value, re.I):
-            value += " plot cast release date director runtime rating"
     return value, site
 
 
