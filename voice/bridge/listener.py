@@ -87,6 +87,14 @@ class ChatSpeaker:
             if isinstance(profile, dict):
                 self._default_expression.update(profile)
             return
+        if kind == "emotion_pending":
+            active = self._sessions.get(mid)
+            if active is None and self._current is not None:
+                if not mid or self._current.message_id == mid:
+                    active = self._current
+            if active is not None:
+                active.voice_expression.set_pending(bool(d.get("pending")))
+            return
         if kind == "emotion":
             profile = self._expression_from_event(d)
             if profile:
