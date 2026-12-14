@@ -23,6 +23,12 @@ APPRAISAL_SYSTEM_PROMPT = """
 - احساسات شبیه‌سازی‌شده نباید به تهدید، تنبیه، حسادت مالکانه، وابسته‌سازی یا
   دریغ‌کردن کمک تبدیل شوند. ادعای احساس یا آگاهی واقعی نکن.
 
+ابعاد مجاز: joy, excitement, contentment, sadness, loneliness, disappointment,
+anger, irritation, anxiety, stress, fear, affection, trust, distrust, frustration,
+hurt, resentment, jealousy, pride, shame, guilt, curiosity, calmness, hope,
+motivation, boredom, confusion, relief, gratitude, anticipation, insecurity,
+admiration, surprise.
+
 فقط JSON معتبر با این ساختار برگردان:
 {"changes":{"joy":5.0},"confidence":0.8,"cause":"خلاصه کوتاه",
  "memory":null,"resolve_memory_ids":[]}
