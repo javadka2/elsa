@@ -358,10 +358,6 @@ async def compare_cross_source(
     if not prepared_snapshot_is_current(prepared):
         raise RuntimeError("local_file_changed_after_consent")
 
-    llm = get_llm()
-    if llm is None:
-        raise RuntimeError("cloud_model_unavailable")
-
     local_documents = [
         {"id": row["id"], "excerpt": row["excerpt"]}
         for row in prepared.get("documents", [])
@@ -385,6 +381,9 @@ async def compare_cross_source(
         or sum(len(row["excerpt"]) for row in public_sources) > MAX_WEB_SOURCES * MAX_WEB_EXCERPT_CHARS
     ):
         raise ValueError("cross_source_payload_exceeds_limits")
+    llm = get_llm()
+    if llm is None:
+        raise RuntimeError("cloud_model_unavailable")
     request = {
         "topic": str(topic or "")[:300],
         "local_documents": local_documents,
