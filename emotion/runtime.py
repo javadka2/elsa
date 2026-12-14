@@ -1,4 +1,4 @@
-"""Emotion runtime adapter."""
+"""Emotion runtime adapter with compact prompts and bounded Groq usage."""
 from __future__ import annotations
 
 import asyncio
@@ -6,13 +6,16 @@ import json
 import math
 import os
 import sys
+import time
 import uuid
+from collections import deque
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from .engine import EmotionEngine
 from .models import Emotion, EmotionAssessment, EmotionMemoryDraft, EmotionSnapshot, EmotionalMemoryEntry, PersonalityProfile
+from .policy import should_appraise_message
 from .prompting import APPRAISAL_SYSTEM_PROMPT, build_appraisal_context, build_response_context
 
 
@@ -44,6 +47,35 @@ def _decode_json_object(raw: str) -> dict[str, Any]:
     return payload
 
 
+def _compact_conversation_context(context: Sequence[str]) -> list[str]:
+    """Keep only the two latest short turns; old history already exists in chat."""
+    compact: list[str] = []
+    for item in tuple(context)[-2:]:
+        value = str(item or "").strip()
+        if not value:
+            continue
+        if len(value) > 280:
+            value = value[:260].rstrip() + "…"
+        compact.append(value)
+    return compact
+
+
+def _compact_message_batch(messages: Sequence[str]) -> str:
+    """Coalesce deferred meaningful messages without creating a large prompt."""
+    value = "\n---\n".join(str(item).strip() for item in messages[-4:] if str(item).strip())
+    if len(value) > 2200:
+        value = value[:1750].rstrip() + "\n[…میان‌برش برای تحلیل عاطفی…]\n" + value[-350:]
+    return value
+
+
+def _is_rate_limit_error(error: Exception) -> bool:
+    status = getattr(error, "status_code", None) or getattr(error, "status", None)
+    if str(status) == "429":
+        return True
+    message = str(error).casefold()
+    return "429" in message or "rate limit" in message or "rate_limit" in message or "too many requests" in message
+
+
 class LLMEmotionAppraiser:
     def __init__(self, llm: Any, *, model: str, temperature: float = 0.18) -> None:
         self.llm = llm
@@ -56,15 +88,15 @@ class LLMEmotionAppraiser:
                      conversation_context: Sequence[str] = ()) -> EmotionAssessment:
         context = build_appraisal_context(current_state, tuple(emotional_memories))
         request = {
-            "current_emotional_context": context,
-            "recent_conversation": list(conversation_context)[-8:],
-            "new_user_message": message,
+            "context": context,
+            "recent": _compact_conversation_context(conversation_context),
+            "message": message,
         }
         raw = await self.llm.chat(
             model=self.model,
             messages=[
                 {"role": "system", "content": APPRAISAL_SYSTEM_PROMPT},
-                {"role": "user", "content": json.dumps(request, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps(request, ensure_ascii=False, separators=(",", ":"))},
             ],
             json_mode=True,
             temperature=self.temperature,
@@ -124,14 +156,36 @@ class LLMEmotionAppraiser:
 
 
 class EmotionRuntime:
-    def __init__(self, *, llm: Any, model: str, state_path: str | Path | None = None,
-                 engine: EmotionEngine | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        llm: Any,
+        model: str,
+        state_path: str | Path | None = None,
+        engine: EmotionEngine | None = None,
+        max_appraisals_per_minute: int = 3,
+        appraisal_window_seconds: float = 60.0,
+        min_appraisal_interval_seconds: float = 8.0,
+    ) -> None:
+        if max_appraisals_per_minute < 1:
+            raise ValueError("max_appraisals_per_minute must be at least 1")
+        if appraisal_window_seconds <= 0 or min_appraisal_interval_seconds < 0:
+            raise ValueError("appraisal timing values are invalid")
         self.llm = llm
         self.model = model
         self.state_path = Path(state_path).expanduser() if state_path is not None else default_state_path()
         self._lock = asyncio.Lock()
         self.engine = engine or self._load_engine()
         self.appraiser = LLMEmotionAppraiser(llm, model=model)
+        self.max_appraisals_per_minute = int(max_appraisals_per_minute)
+        self.appraisal_window_seconds = float(appraisal_window_seconds)
+        self.min_appraisal_interval_seconds = float(min_appraisal_interval_seconds)
+        self._appraisal_times: deque[float] = deque()
+        self._last_appraisal_at: float | None = None
+        self._pending_messages: deque[str] = deque(maxlen=4)
+        self._rate_limit_until = 0.0
+        self._rate_limit_streak = 0
+        self._clock = time.monotonic
 
     def _load_engine(self) -> EmotionEngine:
         if not self.state_path.is_file():
@@ -162,19 +216,64 @@ class EmotionRuntime:
     def response_context(self) -> str:
         return build_response_context(self.snapshot())
 
+    def _request_budget_available(self, now: float) -> bool:
+        while self._appraisal_times and now - self._appraisal_times[0] >= self.appraisal_window_seconds:
+            self._appraisal_times.popleft()
+        if now < self._rate_limit_until:
+            return False
+        if len(self._appraisal_times) >= self.max_appraisals_per_minute:
+            return False
+        if (
+            self._last_appraisal_at is not None
+            and now - self._last_appraisal_at < self.min_appraisal_interval_seconds
+        ):
+            return False
+        return True
+
     async def process_user_message(self, message: str, *,
-                                   conversation_context: Sequence[str] = ()) -> EmotionSnapshot:
+                                  conversation_context: Sequence[str] = ()) -> EmotionSnapshot:
         if not isinstance(message, str) or not message.strip():
             raise ValueError("message must be a non-empty string")
         async with self._lock:
             current = self.engine.snapshot()
-            assessment = await self.appraiser.assess(
-                message,
-                current_state=current,
-                personality=self.engine.personality,
-                emotional_memories=self.engine.memories,
-                conversation_context=conversation_context,
-            )
+            if not should_appraise_message(message, relational_mode=current.relational_mode):
+                self._save_state()
+                return current
+
+            self._pending_messages.append(message.strip())
+            now = self._clock()
+            if not self._request_budget_available(now):
+                self._save_state()
+                return current
+
+            batch = tuple(self._pending_messages)
+            self._pending_messages.clear()
+            appraisal_message = _compact_message_batch(batch)
+            self._appraisal_times.append(now)
+            self._last_appraisal_at = now
+            try:
+                assessment = await self.appraiser.assess(
+                    appraisal_message,
+                    current_state=current,
+                    personality=self.engine.personality,
+                    emotional_memories=self.engine.memories,
+                    conversation_context=conversation_context,
+                )
+            except Exception as error:
+                for pending in batch:
+                    self._pending_messages.append(pending)
+                if _is_rate_limit_error(error):
+                    self._rate_limit_streak += 1
+                    delay = min(30.0 * (2 ** (self._rate_limit_streak - 1)), 300.0)
+                    self._rate_limit_until = self._clock() + delay
+                    print(
+                        f"[emotion] Groq appraisal rate-limited; retry deferred for {delay:.0f}s",
+                        flush=True,
+                    )
+                raise
+
+            self._rate_limit_streak = 0
+            self._rate_limit_until = 0.0
             updated = self.engine.observe(assessment)
             self._save_state()
             return updated
