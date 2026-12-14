@@ -837,6 +837,9 @@ def test_direct_hybrid_compare_requires_recent_hybrid_result():
     assert web.direct_hybrid_compare_request("مقایسه‌شون کن", True)["arguments"]["action"] == "compare"
     assert web.direct_hybrid_compare_request("Compare them", False) is None
     assert web.direct_hybrid_compare_request("Tell me more", True) is None
+    assert web.direct_hybrid_compare_request("Don't compare them", True) is None
+    assert web.direct_hybrid_compare_request("مقایسه نکن", True) is None
+    assert web.web_followup_candidate("مقایسه نکن", True) is False
 
 
 async def test_router_dispatches_hybrid_comparison_followup():
