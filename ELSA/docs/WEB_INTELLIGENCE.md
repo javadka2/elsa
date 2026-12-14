@@ -106,6 +106,43 @@ identifier in the extracted topic blocks the hybrid request before either
 search runs; a remaining local-resource reference suppresses only the web lane.
 
 This is retrieval orchestration, not automatic document-to-web fact checking.
-Sharing selected local excerpts for content-level comparison is a separate
-capability and must require a distinct, explicit user approval; it is not
-performed by Hybrid Search.
+Hybrid Search itself never shares local excerpts. A separate, explicit
+comparison follow-up is documented below and is never run as part of retrieval.
+
+## Permissioned cross-source verification
+
+A comparison can be requested only as a follow-up to a recent completed
+Hybrid Search. It uses the prior local hits and the prior public web evidence;
+it does not silently start another search or broaden the selected scope.
+
+- Local document extraction and excerpt selection happen on-device. At most
+  three local documents contribute up to 1,800 characters each; at most four
+  public sources contribute up to 1,500 characters each.
+- Before any file text leaves the Mac, Alexa displays the selected local
+  filenames, public source titles and the amount of local text proposed for
+  transfer. It then waits for a separate, explicit second-turn confirmation.
+- Both the existing global opt-in and the one-time approval are required:
+  `GROQ_ALLOW_FILE_CONTENT_UPLOAD=true` must be set in the local
+  `ELSA/.env`, and the user must confirm that specific comparison. Restart
+  Alexa after changing the environment setting. The global setting alone is
+  never treated as consent for an individual comparison.
+- After confirmation, only the bounded local excerpts, opaque local document
+  IDs, the public excerpts, public source titles/URLs and the research topic
+  are sent to the configured Groq model. Local filenames and paths are not
+  included in the model payload. No local text is sent to Safari or the
+  configured web-search provider.
+- Approval is single-use, expires after five minutes and is bound to the
+  selected file snapshots. If a file changes after the consent prompt, the
+  transfer is cancelled. Prepared excerpts remain only in short-lived
+  in-memory follow-up context; they are not written to the index or a file.
+- The verifier requires exact, locally checked quotes from both sides and
+  compares subject, relation, values and scope. It distinguishes a potential
+  contradiction from corroboration and different scope. This is model-assisted
+  evidence analysis, not a proof of truth or a replacement for human review.
+- If the user declines, the request expires, the file changes, the upload
+  setting is off, or the model is unavailable, no local excerpt is sent.
+
+The normal Hybrid Search privacy boundary remains unchanged: the public
+retrieval worker and web synthesis receive only the user-authored topic and
+public web evidence. Local text is shared with Groq only in the separate,
+explicitly approved comparison action.
