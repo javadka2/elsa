@@ -454,6 +454,16 @@ def _safe_source(row):
         return False
 
 
+def _source_display_title(row):
+    title = re.sub(r"\s+", " ", str(row.get("title") or "")).strip()
+    if not title or _FALLBACK_SEARCH_PAGE.search(title) or re.search(r"(?i)\b(?:web results|search results)\b", title):
+        try:
+            title = urlsplit(str(row.get("url") or "")).hostname or "Public source"
+        except ValueError:
+            title = "Public source"
+    return title[:180]
+
+
 def _safe_page_link(row):
     """Keep only bounded public HTTP(S) links emitted by the page extractor."""
     if not isinstance(row, dict):
@@ -1430,7 +1440,7 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
             if safe_link and safe_link["url"] not in seen_links:
                 links.append(safe_link)
                 seen_links.add(safe_link["url"])
-        sources.append({"id": len(sources) + 1, "url": row["url"], "title": str(row.get("title", ""))[:180],
+        sources.append({"id": len(sources) + 1, "url": row["url"], "title": _source_display_title(row),
                         "snippet": str(row.get("snippet", ""))[:450], "date": str(row.get("date", ""))[:60],
                         "text": str(row.get("text", ""))[:9000], "read": row.get("read") is True,
                         "authority": authority_profile(row), "links": links})
