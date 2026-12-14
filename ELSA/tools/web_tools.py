@@ -586,6 +586,29 @@ def _sentence_support(sentence, sources, conflicted_years):
     return distinct_matches
 
 
+def _source_authority_audit(sources):
+    profiles = []
+    for row in sources:
+        if not isinstance(row, dict) or type(row.get("id")) is not int:
+            continue
+        domain_profile = row.get("authority")
+        if not isinstance(domain_profile, dict):
+            domain_profile = authority_profile(row)
+        topic_profile = row.get("topic_authority")
+        if not isinstance(topic_profile, dict):
+            topic_profile = {}
+        profiles.append({
+            "source_id": row["id"],
+            "tier": domain_profile.get("tier", "unclassified"),
+            "signal": domain_profile.get("signal", "none"),
+            "topic": topic_profile.get("topic", "general"),
+            "role": topic_profile.get("role", "unclassified"),
+            "fit": topic_profile.get("fit", "not_assessed"),
+            "basis": topic_profile.get("basis", []),
+        })
+    return profiles
+
+
 def _audit_synthesis_answer(answer, sources, language):
     """Keep only sentences with lexical and numeric support in retrieved evidence."""
     cleaned = _clean_synthesis_answer(answer)
@@ -634,18 +657,7 @@ def _audit_synthesis_answer(answer, sources, language):
         "omitted_sentences": len(omitted),
         "support": support,
         "possible_conflicts": conflicts,
-        "source_authority": [
-            {
-                "source_id": row["id"],
-                "tier": row.get("authority", authority_profile(row)).get("tier", "unclassified"),
-                "signal": row.get("authority", authority_profile(row)).get("signal", "none"),
-                "topic": (row.get("topic_authority") or {}).get("topic", "general"),
-                "role": (row.get("topic_authority") or {}).get("role", "unclassified"),
-                "fit": (row.get("topic_authority") or {}).get("fit", "not_assessed"),
-                "basis": (row.get("topic_authority") or {}).get("basis", []),
-            }
-            for row in sources if isinstance(row.get("id"), int)
-        ],
+        "source_authority": _source_authority_audit(sources),
         "source_independence": source_independence_profiles(sources),
     }
     return result, audit
@@ -872,18 +884,7 @@ def _apply_semantic_verification(answer, evidence, sources, language, payload):
         "omitted_sentences": len(omitted),
         "support": support,
         "possible_conflicts": conflicts,
-        "source_authority": [
-            {
-                "source_id": row["id"],
-                "tier": row.get("authority", authority_profile(row)).get("tier", "unclassified"),
-                "signal": row.get("authority", authority_profile(row)).get("signal", "none"),
-                "topic": (row.get("topic_authority") or {}).get("topic", "general"),
-                "role": (row.get("topic_authority") or {}).get("role", "unclassified"),
-                "fit": (row.get("topic_authority") or {}).get("fit", "not_assessed"),
-                "basis": (row.get("topic_authority") or {}).get("basis", []),
-            }
-            for row in sources if isinstance(row.get("id"), int)
-        ],
+        "source_authority": _source_authority_audit(sources),
         "source_independence": source_independence_profiles(sources),
     }
     return result, audit
@@ -955,6 +956,7 @@ async def _synthesize(query, sources, language, previous=None, audit_out=None):
             audit_out.update({
                 "method": "extractive_fallback",
                 "possible_conflicts": _possible_release_year_conflicts(sources),
+                "source_authority": _source_authority_audit(sources),
                 "source_independence": source_independence_profiles(sources),
             })
         return _fallback(sources, language, "llm_unavailable")
@@ -1014,6 +1016,7 @@ async def _synthesize(query, sources, language, previous=None, audit_out=None):
             audit_out.update({
                 "method": "extractive_fallback",
                 "possible_conflicts": _possible_release_year_conflicts(sources),
+                "source_authority": _source_authority_audit(sources),
                 "source_independence": source_independence_profiles(sources),
             })
         return _fallback(sources, language, type(error).__name__)
@@ -1023,6 +1026,7 @@ async def _synthesize(query, sources, language, previous=None, audit_out=None):
             audit_out.update({
                 "method": "extractive_fallback",
                 "possible_conflicts": _possible_release_year_conflicts(sources),
+                "source_authority": _source_authority_audit(sources),
                 "source_independence": source_independence_profiles(sources),
             })
         return _fallback(sources, language, "non_text_response")
@@ -1033,6 +1037,7 @@ async def _synthesize(query, sources, language, previous=None, audit_out=None):
             audit_out.update({
                 "method": "extractive_fallback",
                 "possible_conflicts": _possible_release_year_conflicts(sources),
+                "source_authority": _source_authority_audit(sources),
                 "source_independence": source_independence_profiles(sources),
             })
         return _fallback(sources, language, "empty_or_short_answer")
