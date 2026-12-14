@@ -109,11 +109,12 @@ class EmotionContractTests(unittest.TestCase):
         for emotion in Emotion:
             self.assertEqual(after.value(emotion), before.value(emotion))
 
-    def test_adapter_exposes_response_context(self):
+    def test_adapter_exposes_compact_response_context(self):
         adapter = EmotionAdapter(EmotionEngine(updated_at=NOW), ContextAwareAppraiser())
         context = adapter.response_context(now=NOW)
-        self.assertIn("ALEXA EMOTIONAL PERSONA CONTEXT", context)
-        self.assertIn("Do not claim to be human", context)
+        self.assertIn("ALEXA EMOTIONAL STYLE", context)
+        self.assertIn("not consciousness", context)
+        self.assertIn("Never manipulate", context)
 
     def test_adapter_rejects_empty_message(self):
         adapter = EmotionAdapter(EmotionEngine(), ContextAwareAppraiser())
