@@ -224,6 +224,39 @@ class BehavioralConsistencyTests(unittest.TestCase):
         self.assertEqual(snapshot.active_behavioral_memory.memory_id, "protected-boundary")
         self.assertEqual(snapshot.response_profile.behavioral_stance, "guarded")
 
+    def test_resolution_evidence_is_scoped_to_latest_message_not_deferred_batch(self):
+        import asyncio
+
+        async def run():
+            old_apology = "I understand I dismissed your concern and I am sorry."
+            latest = "Can you help me with the next task?"
+            llm = FakeLLM({
+                "changes": {},
+                "resolutions": [{
+                    "memory_id": "unresolved-dismissal",
+                    "repair_type": "apology",
+                    "evidence": old_apology,
+                    "confidence": 0.99,
+                }],
+            })
+            engine = self.make_engine()
+            appraiser = LLMEmotionAppraiser(llm, model="test-model")
+            snapshot = engine.snapshot(now=BASE)
+            assessment = await appraiser.assess(
+                old_apology + "\n" + latest,
+                current_state=snapshot,
+                personality=snapshot.personality,
+                emotional_memories=engine.memories,
+                conversation_context=(),
+                source_message=latest,
+            )
+            after = engine.observe(assessment, now=BASE + timedelta(minutes=1))
+            self.assertEqual(assessment.source_message, latest)
+            self.assertFalse(engine.memories[0].resolved)
+            self.assertEqual(after.response_profile.behavioral_stance, "reserved")
+
+        asyncio.run(run())
+
     def test_state_v2_remains_loadable_with_default_open_behavior(self):
         engine = self.make_engine()
         payload = engine.export_state()

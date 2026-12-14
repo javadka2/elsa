@@ -31,7 +31,8 @@ APPRAISAL_SYSTEM_PROMPT = """
   گذشت زمان، عوض شدن موضوع، سلام و احوال‌پرسی، تشکر یا یک پیام خنثی آن را پاک نمی‌کند.
 - خاطره حل‌نشده را در هر نوبت دوباره نساز؛ همان شناسه موجود را دنبال کن.
 - فقط وقتی resolution پیشنهاد بده که پیام فعلی کاربر واقعاً همان مسئله را ترمیم کند.
-  برای هر resolution یک عبارت دقیق و عیناً موجود در پیام فعلی را در evidence نقل کن.
+  برای هر resolution یک عبارت دقیق و عیناً موجود در latest_message را در evidence نقل کن؛
+  از message تجمیع‌شده یا recent برای ساختن evidence استفاده نکن.
 - repair_type فقط یکی از acknowledgement، apology، concrete_follow_through،
   clarification یا mutual_closure باشد.
 - concrete_follow_through فقط برای اقدام انجام‌شده و مشخص است، نه وعده آینده.

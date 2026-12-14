@@ -84,12 +84,15 @@ class LLMEmotionAppraiser:
     async def assess(self, message: str, *, current_state: EmotionSnapshot,
                      personality: PersonalityProfile,
                      emotional_memories: Sequence[EmotionalMemoryEntry] = (),
-                     conversation_context: Sequence[str] = ()) -> EmotionAssessment:
+                     conversation_context: Sequence[str] = (),
+                     source_message: str | None = None) -> EmotionAssessment:
         context = build_appraisal_context(current_state, tuple(emotional_memories))
+        latest_message = message if source_message is None else str(source_message)
         request = {
             "context": context,
             "recent": _compact_conversation_context(conversation_context),
             "message": message,
+            "latest_message": latest_message,
         }
         raw = await self.llm.chat(
             model=self.model,
@@ -166,7 +169,7 @@ class LLMEmotionAppraiser:
             memory=memory,
             interaction_id=uuid.uuid4().hex if memory is not None else None,
             resolutions=tuple(resolutions),
-            source_message=message,
+            source_message=latest_message,
         )
 
 
@@ -272,6 +275,7 @@ class EmotionRuntime:
                     personality=self.engine.personality,
                     emotional_memories=self.engine.memories,
                     conversation_context=conversation_context,
+                    source_message=message.strip(),
                 )
             except asyncio.CancelledError:
                 # A foreground Groq request may preempt this background
