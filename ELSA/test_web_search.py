@@ -99,6 +99,8 @@ def test_explicit_hybrid_scope_and_topic_extraction():
     assert web.hybrid_search_candidate(persian)
     assert web._hybrid_topic_query(english) == "Docker migration"
     assert web._hybrid_topic_query(persian) == "Docker migration"
+    assert web._hybrid_topic_query("Search for Docker migration in my files and on the web") == "Docker migration"
+    assert web._hybrid_topic_query("Docker migration رو هم تو فایل‌هام هم اینترنت جست‌وجو کن") == "Docker migration"
     assert web.direct_hybrid_request(english)["tool"] == "hybrid_search"
     assert web.direct_hybrid_request(english)["arguments"]["mode"] == "smart"
     assert web.direct_hybrid_request("Deep search my files and the web for Docker")["arguments"]["mode"] == "deep"

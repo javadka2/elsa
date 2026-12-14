@@ -104,24 +104,54 @@ def _hybrid_topic_query(query: str) -> str:
     if not value:
         return ""
 
-    matches = []
+    topic = ""
     for pattern in (
+        r"\b(?:for|about|regarding|on the topic of)\s+(.+?)"
+        r"(?:\s+(?:in|inside|across|within)\s+(?:my|local)\s+(?:files?|documents?|folders?)\b.*)$",
         r"\b(?:for|about|regarding|on the topic of)\s+(.+)$",
         r"(?:برای|درباره|راجع\s*به|در\s*مورد)\s+(.+)$",
     ):
-        matches.extend(re.findall(pattern, value, flags=re.I))
-    topic = matches[-1] if matches else value
+        match = re.search(pattern, value, flags=re.I)
+        if match:
+            topic = match.group(1)
+            break
 
-    topic = re.sub(
-        r"\s+(?:(?:and|plus|along with)\s+)?(?:on\s+)?(?:the\s+)?"
-        r"(?:my|local)\s+(?:files?|documents?|folders?)\b.*$",
-        "", topic, flags=re.I,
-    )
-    topic = re.sub(
-        r"\s+(?:(?:and|plus)\s+)?(?:on\s+)?(?:the\s+)?"
-        r"(?:web|internet|online(?:\s+sources?)?)\b.*$",
-        "", topic, flags=re.I,
-    )
+    if not topic:
+        # Persian often puts the topic first: «X رو هم تو فایل‌هام هم اینترنت بگرد».
+        prefix = re.search(
+            r"^(.+?)\s+(?:رو|را)?\s*(?:هم\s+)?(?:توی|داخل|در)\s+"
+            r"(?:فایل(?:‌| )?(?:های?|ها)|اسناد)",
+            value,
+            flags=re.I,
+        )
+        if prefix:
+            topic = re.sub(r"\s+(?:رو|را)?\s*(?:هم)?$", "", prefix.group(1)).strip()
+
+    if not topic:
+        topic = value
+        topic = re.sub(
+            r"^\s*(?:please\s+)?(?:search|look up|find|research|check|compare|"
+            r"cross-check|investigate|look through)\s+",
+            "", topic, flags=re.I,
+        )
+        topic = re.sub(
+            r"\s+(?:(?:in|inside|across|within|on)\s+)?(?:my|local)\s+"
+            r"(?:files?|documents?|folders?)\b.*$",
+            "", topic, flags=re.I,
+        )
+        topic = re.sub(HYBRID_LOCAL_PATTERN, " ", topic, flags=re.I)
+        topic = re.sub(HYBRID_PUBLIC_PATTERN, " ", topic, flags=re.I)
+        topic = re.sub(HYBRID_JOIN_PATTERN, " ", topic, flags=re.I)
+        topic = re.sub(
+            r"\b(?:both|my|the|local|online|public|for|about|in|on|across|within|"
+            r"please|can|you|also)\b",
+            " ", topic, flags=re.I,
+        )
+        topic = re.sub(
+            r"(?<!\w)(?:هم|رو|را|کن|بگرد|جستجو|جست‌وجو|بررسی|مقایسه|توی|تو|داخل|در)(?!\w)",
+            " ", topic,
+        )
+
     topic = re.sub(
         r"\s+(?:و|همزمان|به\s*همراه)\s*"
         r"(?:فایل(?:‌| )?(?:های?|ها)|اسناد|وب(?:‌| )?سرچ|اینترنت|منابع\s+آنلاین).*$",
@@ -136,36 +166,12 @@ def _hybrid_topic_query(query: str) -> str:
         r"\s+(?:رو|را)?\s*(?:(?:جست.?وجو|سرچ|بررسی|مقایسه)\s*(?:کن|کنید)?|بگرد|پیدا\s*کن|کن)\s*$",
         "", topic, flags=re.I,
     )
-
-    if not matches:
-        topic = re.sub(
-            r"^\s*(?:please\s+)?(?:search|look up|find|research|check|compare|"
-            r"cross-check|investigate|look through)\s+",
-            "", topic, flags=re.I,
-        )
-        topic = re.sub(HYBRID_LOCAL_PATTERN, " ", topic, flags=re.I)
-        topic = re.sub(HYBRID_PUBLIC_PATTERN, " ", topic, flags=re.I)
-        topic = re.sub(HYBRID_JOIN_PATTERN, " ", topic, flags=re.I)
-        topic = re.sub(
-            r"\b(?:both|my|the|local|online|public|for|about|in|on|across|within|"
-            r"please|can|you|also)\b",
-            " ", topic, flags=re.I,
-        )
-        topic = re.sub(
-            r"(?<!\w)(?:هم|رو|را|کن|بگرد|جستجو|جست‌وجو|بررسی|مقایسه)(?!\w)",
-            " ", topic,
-        )
-        topic = re.sub(
-            r"\s+(?:رو|را)?\s*(?:(?:جست.?وجو|سرچ|بررسی|مقایسه)\s*(?:کن|کنید)?|بگرد|پیدا\s*کن|کن)\s*$",
-            "", topic, flags=re.I,
-        )
-
     topic = re.sub(
         r"\s+(?:and|then)\s+(?:compare|cross-check|check|search|look up)\b.*$",
         "", topic, flags=re.I,
     )
     topic = re.sub(r"\s+", " ", topic).strip(" \t\r\n.,;:!?؟،؛'\"")
-    topic = re.sub(r"\s+(?:رو|را)$", "", topic).strip()
+    topic = re.sub(r"\s+(?:in|inside|across|within|on|and|plus|رو|را|هم|تو|توی|داخل|در|و)$", "", topic, flags=re.I)
     return topic[:300] if len(topic) >= 2 else ""
 
 
