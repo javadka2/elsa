@@ -112,6 +112,34 @@ def test_global_upload_opt_in_is_required_before_model_access():
     asyncio.run(run())
 
 
+
+def test_payload_limits_are_enforced_before_model_access():
+    prepared = {
+        "documents": [
+            {"id": index, "excerpt": "x" * (cross_source.MAX_LOCAL_EXCERPT_CHARS + 1)}
+            for index in range(1, cross_source.MAX_LOCAL_DOCUMENTS + 1)
+        ],
+        "sources": [],
+    }
+
+    async def run():
+        with patch.object(cross_source, "GROQ_ALLOW_FILE_CONTENT_UPLOAD", True), \
+             patch.object(cross_source, "prepared_snapshot_is_current", return_value=True), \
+             patch.object(cross_source, "get_llm") as get_llm:
+            try:
+                await cross_source.compare_cross_source(
+                    "topic", prepared, language="en", approved=True
+                )
+            except ValueError as error:
+                assert str(error) == "cross_source_payload_exceeds_limits"
+            else:
+                raise AssertionError("oversized local excerpts must be rejected")
+            get_llm.assert_not_called()
+
+
+    asyncio.run(run())
+
+
 def test_model_payload_redacts_local_names_and_paths_and_validates_quotes():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "confidential-plan.txt"
@@ -184,8 +212,9 @@ def main():
     test_prepare_and_snapshot_are_local_and_bounded()
     test_sensitive_local_excerpt_is_excluded_before_consent()
     test_global_upload_opt_in_is_required_before_model_access()
+    test_payload_limits_are_enforced_before_model_access()
     test_model_payload_redacts_local_names_and_paths_and_validates_quotes()
-    print("Cross-source verification checks passed (5/5)")
+    print("Cross-source verification checks passed (6/6)")
 
 
 if __name__ == "__main__":
