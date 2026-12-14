@@ -622,6 +622,7 @@ class GroqProvider:
                 started = time.monotonic()
                 fitted, output_cap = self._fit_budget(model, messages, purpose)
                 async with budget.slot(model, fitted, background=background,
+                                       preemptible=(purpose == "emotion"),
                                        max_wait=max(0.0, self.AUTO_RETRY_MAX_WAIT_SECONDS - wait_spent),
                                        estimated_output=output_cap):
                     wait_spent += time.monotonic() - started
