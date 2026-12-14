@@ -115,6 +115,15 @@ class VoiceExpressionTests(unittest.TestCase):
         self.assertEqual(yielded, ["first"])
         self.assertEqual(output, ["First sentence. ", "Final sentence. "])
 
+    def test_unchanged_appraisal_clears_pending_without_changing_revision(self):
+        live = LiveVoiceExpression({"direction": "balanced"})
+        live.set_pending(True)
+        _, before = live.snapshot()
+        self.assertFalse(live.update({"direction": "balanced"}))
+        _, after = live.snapshot()
+        self.assertEqual(after, before)
+        self.assertFalse(live.is_pending())
+
     def test_single_sentence_is_not_held_for_a_live_update(self):
         live = LiveVoiceExpression({"direction": "balanced"})
         self.assertEqual(
