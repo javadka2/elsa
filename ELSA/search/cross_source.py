@@ -412,6 +412,11 @@ async def compare_cross_source(
         '"web_value":"exact value from web quote","explanation":"short evidence-based explanation"}]}. '
         "If no defensible finding exists, return an empty findings array. Do not add Markdown or prose."
     )
+    system += (
+        " Write the explanation in natural Persian; keep evidence quotes verbatim and relation/scope keys concise."
+        if language == "fa" else
+        " Write the explanation in natural English; keep evidence quotes verbatim and relation/scope keys concise."
+    )
     raw = await asyncio.wait_for(llm.chat(
         model=CHAT_MODEL,
         messages=[
