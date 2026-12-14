@@ -27,9 +27,9 @@ MAX_WEB_SOURCES = 4
 MAX_WEB_EXCERPT_CHARS = 1500
 PREPARED_TTL_SECONDS = 300
 SENSITIVE_CONTENT_PATTERN = re.compile(
-    r"(?:/Users/|/home/|/Volumes/|file://|~/|[a-z]:\\\\|-----BEGIN .*PRIVATE KEY|"
-    r"(?:api[_ -]?key|password|secret|token)\\s*[:=]\\s*\\S+|"
-    r"(?:gsk_|sk-|ghp_)[A-Za-z0-9_-]{12,}|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,})",
+    r"(?:/Users/|/home/|/Volumes/|file://|~/|[a-z]:\\|-----BEGIN .*PRIVATE KEY|"
+    r"(?:api[_ -]?key|password|secret|token)\s*[:=]\s*\S+|"
+    r"(?:gsk_|sk-|ghp_)[A-Za-z0-9_-]{12,}|[\w.+-]+@[\w.-]+\.[a-z]{2,})",
     re.I,
 )
 
