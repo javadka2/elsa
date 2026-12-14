@@ -7,6 +7,7 @@ from typing import Any, Iterable, List
 
 from .base import TTSEngine, TTSError
 from .pronounce import pronounce_stream
+from emotion.voice import LiveVoiceExpression, hold_final_sentence
 
 
 class _ReplayStream:
@@ -41,9 +42,11 @@ class _ReplayStream:
             self._seen.append(chunk)
 
 
-def _normalise_expression(expression: Any) -> Mapping[str, Any] | None:
+def _normalise_expression(expression: Any) -> Mapping[str, Any] | LiveVoiceExpression | None:
     if callable(expression):
         expression = expression()
+    if isinstance(expression, LiveVoiceExpression):
+        return expression
     if hasattr(expression, "to_dict"):
         expression = expression.to_dict()
     return expression if isinstance(expression, Mapping) else None
@@ -85,18 +88,19 @@ class TTSManager:
             return self._speak(text_chunks, expression=expression)
 
     def _speak(self, text_chunks: Iterable[str], *, expression: Any = None) -> str:
-        stream = _ReplayStream(
-            pronounce_stream(text_chunks, self.cfg.get("pronunciations"))
-        )
-        first = stream.prime()
-        if first is None:
-            return "silent"
-
-        # Priming consumes the first spoken sentence, which also lets a live
-        # Reply object receive its correlated emotion frame before TTS starts.
+        # Resolve the expression source before priming. A LiveVoiceExpression
+        # remains shared with the bridge so updates can reach the active TTS.
         if expression is None:
             expression = getattr(text_chunks, "voice_expression", None)
         profile = _normalise_expression(expression)
+        spoken_chunks = hold_final_sentence(
+            pronounce_stream(text_chunks, self.cfg.get("pronunciations")),
+            profile if isinstance(profile, LiveVoiceExpression) else None,
+        )
+        stream = _ReplayStream(spoken_chunks)
+        first = stream.prime()
+        if first is None:
+            return "silent"
 
         order = list(self.cfg.get("engine_order", ["fish", "local"]))
         self.speaking.set()
