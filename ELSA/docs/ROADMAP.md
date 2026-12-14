@@ -71,7 +71,8 @@ Implementation progress (feature/web-search):
 - [x] Short-lived per-engine source context/cache and top-left HUD module, source opening and cancellation events.
 - [x] Offline worker contracts; integrated router/adapter and HUD build/live acceptance pending.
 - [ ] Dedicated verified browser automation for JavaScript-only pages and playback; existing named-browser App Agent remains available.
-- [ ] Multi-query research planning, evidence ranking and permissioned local/web hybrid comparison.
+- [x] Bounded multi-query research planning, cross-query URL deduplication, relevance ranking and domain-diverse source selection.
+- [ ] Stronger evidence/authority validation and permissioned local/web hybrid comparison.
 
 - Add live web search and page retrieval.
 - Cite sources and distinguish retrieved facts from inference.
