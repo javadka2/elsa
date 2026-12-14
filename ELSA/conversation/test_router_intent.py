@@ -343,7 +343,7 @@ def test_pipe_joined_root_without_path_fails_closed():
             "list the files in a folder",
             [{"role": "user", "content": "list the files in a folder"}],
         )
-        assert result == {"type": "message"}
+        assert result == {"type": "message"}, f"unexpected route result: {result!r}"
     finally:
         if old is None:
             sys.modules.pop("tools.registry", None)
