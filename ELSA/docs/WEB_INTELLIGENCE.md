@@ -85,6 +85,8 @@ Live cases (run after configuring a provider):
 14. For a general interactive site request such as “Open YouTube” or “Play a video on YouTube”, verify that the App Agent uses Safari; a read-only IMDb latest-films question should remain on web_search.
 15. Test the equivalent Persian request (for example, «برو تو یوتیوب و یه ویدیو پلی کن») and verify it routes to Safari rather than treating YouTube as a previously extracted video link.
 16. General account actions, sign-in and form submission remain out of scope; do not mark unrestricted browser automation accepted.
+17. Run Hybrid Search, request content comparison, and verify that no model call or file-text transfer occurs before the separate second-turn approval.
+18. Confirm once and inspect the Groq request contract: only bounded excerpts and opaque local IDs are sent, never local filenames or paths. Verify that cancellation, expiry, a changed file snapshot and the default-off upload setting all block transfer.
 
 The standalone worker's eight mock-transport/security tests, web adapter/router regressions, Safari adapter fake-runner/content-extraction/open-link checks, full integrated offline suite and HUD build run in CI. Live Safari, actual RAM delta, macOS permissions and real browser acceptance still require testing on the user's Mac. The feature branch is a development branch, not a merged release.
 
