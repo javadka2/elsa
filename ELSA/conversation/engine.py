@@ -152,6 +152,10 @@ class ConversationEngine:
         # Capture the ID now; the background appraisal may finish after the
         # bridge has already sent the reply's done frame.
         turn_id = self._bridge_turn_id
+        pending_event = {"type": "emotion_pending", "pending": True}
+        if turn_id:
+            pending_event["id"] = turn_id
+        self._emit(pending_event)
         task = asyncio.create_task(self._update_emotion_state(user_text, recent, turn_id))
         self._background.add(task)
         task.add_done_callback(self._background.discard)
@@ -167,6 +171,10 @@ class ConversationEngine:
             )
         except Exception as error:
             print(f"[emotion] background appraisal deferred ({type(error).__name__}); keeping pending state", flush=True)
+            pending_event = {"type": "emotion_pending", "pending": False}
+            if turn_id:
+                pending_event["id"] = turn_id
+            self._emit(pending_event)
             return
         event = {"type": "emotion", "snapshot": snapshot.to_dict()}
         if turn_id:
