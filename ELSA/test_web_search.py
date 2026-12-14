@@ -198,6 +198,58 @@ async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sourc
         assert await web._synthesize("Public question", rows, "en") == "This is a supported factual statement."
 
 
+async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
+    rows = [{
+        "id":1,
+        "title":"Avengers Doomsday information",
+        "read":False,
+        "snippet":"Avengers Doomsday is an upcoming Marvel film. The film is scheduled for release in 2026.",
+        "url":"https://example.com/avengers",
+    }]
+    draft = (
+        "Avengers Doomsday is an upcoming Marvel film. "
+        "It is scheduled for release in 2026. "
+        "Robert Downey Jr returns as Doctor Doom."
+    )
+    verification = {
+        "claims": [
+            {"index":0,"verdict":"supported","evidence":[
+                {"source_id":1,"quote":"Avengers Doomsday is an upcoming Marvel film."}
+            ]},
+            {"index":1,"verdict":"supported","evidence":[
+                {"source_id":1,"quote":"The film is scheduled for release in 2026."}
+            ]},
+            {"index":2,"verdict":"supported","evidence":[
+                {"source_id":1,"quote":"Robert Downey Jr returns as Doctor Doom."}
+            ]},
+        ]
+    }
+    class Fake:
+        def __init__(self):
+            self.responses = [draft, json.dumps(verification)]
+            self.prompts = []
+        async def chat(self, **kw):
+            self.prompts.append(kw["messages"][0]["content"])
+            return self.responses.pop(0)
+    fake = Fake()
+    audit = {}
+    with patch("llm.runtime.get_llm", return_value=fake):
+        answer = await web._synthesize(
+            "Tell me about Avengers Doomsday", rows, "en", audit_out=audit
+        )
+    assert "upcoming Marvel film" in answer
+    assert "release in 2026" in answer
+    assert "Robert Downey Jr" not in answer
+    assert audit["verification_status"] == "completed"
+    assert audit["method"] == "model_claim_verification_with_verbatim_quotes"
+    assert audit["supported_sentences"] == 2
+    assert audit["omitted_sentences"] == 1
+    assert audit["support"][0]["source_ids"] == [1]
+    assert len(fake.prompts) == 2
+    assert "complete factual claim" in fake.prompts[1]
+    assert "verbatim quote" in fake.prompts[1]
+
+
 async def test_synthesis_audit_omits_unsupported_details_and_flags_conflicts():
     rows = [
         {"id":1,"title":"Avengers Doomsday release update","read":False,
@@ -354,10 +406,11 @@ def main():
     asyncio.run(test_auto_provider_uses_safari_without_external_configuration())
     asyncio.run(test_context_cache_privacy_and_events())
     asyncio.run(test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources())
+    asyncio.run(test_synthesis_semantically_verifies_claims_with_verbatim_quotes())
     asyncio.run(test_synthesis_audit_omits_unsupported_details_and_flags_conflicts())
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
-    print("Web adapter and router regression checks passed (8/8)")
+    print("Web adapter and router regression checks passed (9/9)")
 
 
 if __name__ == "__main__":
