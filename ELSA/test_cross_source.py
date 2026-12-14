@@ -11,6 +11,10 @@ from search import cross_source
 
 
 def test_excerpt_selection_is_bounded_and_topic_relevant():
+    assert cross_source.MAX_LOCAL_DOCUMENTS <= 3
+    assert cross_source.MAX_LOCAL_EXCERPT_CHARS <= 1000
+    assert cross_source.MAX_WEB_SOURCES <= 3
+    assert cross_source.MAX_WEB_EXCERPT_CHARS <= 900
     text = (
         "General introduction with unrelated background information.\n\n"
         "Project Atlas is scheduled to launch in 2027 after the final review.\n\n"
