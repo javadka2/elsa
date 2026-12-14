@@ -95,6 +95,34 @@ def test_ranking_and_person_routes_are_not_tied_to_movie_titles():
         assert route and route["tool"] == "web_search", value
 
 
+def test_latest_news_requests_extract_the_subject_in_english_and_persian():
+    football_request = "Search the web: what are latest news about football"
+    football = understand_web_query(football_request)
+    assert football.should_search
+    assert football.intent == "news"
+    assert football.subject == "football"
+    assert football.search_query == "football latest news today"
+    assert football.time_scope == "current"
+    football_queries = research_queries(football_request, mode="smart")
+    assert football_queries[0] == "football latest news today"
+    assert "official announcements" in football_queries[1]
+
+    film_request = "Search the web: میتونی راجب جدیدترین اخبار فیلم و سریال بهم بگی؟"
+    films = understand_web_query(film_request)
+    assert films.should_search
+    assert films.intent == "news"
+    assert films.subject == "فیلم و سریال"
+    assert films.search_query == "فیلم و سریال آخرین اخبار امروز"
+    assert films.language == "fa"
+    film_queries = research_queries(film_request, mode="smart")
+    assert film_queries[0] == films.search_query
+    assert "اطلاعیه های رسمی" in film_queries[1]
+
+    natural_persian = "میتونی راجب جدیدترین اخبار فیلم و سریال بهم بگی؟"
+    route = web.direct_web_request(natural_persian)
+    assert route and route["tool"] == "web_search"
+
+
 def test_multi_query_planning_is_bounded_and_intent_aware():
     person = research_queries("Who is Robert Downey Jr?", mode="smart")
     assert len(person) == 2 and person[0] == "Robert Downey Jr biography career notable works"
