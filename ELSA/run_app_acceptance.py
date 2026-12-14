@@ -77,7 +77,7 @@ def snapshot(destination):
     emotion_root = repo / "emotion"
     if (emotion_root / "__init__.py").is_file():
         emotion_files = subprocess.check_output(["git", "ls-files", "-z", "--", "emotion"], cwd=repo)
-        for name in emotion_files.split(b"\\0"):
+        for name in emotion_files.split(b"\0"):
             if not name:
                 continue
             relative = Path(os.fsdecode(name))
