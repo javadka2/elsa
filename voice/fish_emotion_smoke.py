@@ -1,9 +1,10 @@
 """Generate real Fish Audio samples to validate ELSA's emotion-to-voice mapping.
 
 Run from the repository root:
-    voice/venv/bin/python -m voice.fish_emotion_smoke --language both
+    voice/venv/bin/python -m voice.fish_emotion_smoke
 
-Uses the existing voice/model in voice/config.yaml. Writes WAV files and a manifest.
+Tests the configured Fish voice ID with S3 Pro and Persian (fa) by default.
+Writes WAV files and a manifest without changing the production TTS settings.
 """
 from __future__ import annotations
 
@@ -87,8 +88,9 @@ def write_wav(path: Path, pcm: bytearray, sample_rate: int) -> None:
         wav.writeframes(pcm)
 
 
-def generate(client: Any, text: str, profile: Any, fish_cfg: dict,
-             sample_rate: int, output_path: Path) -> dict[str, Any]:
+def generate(client: Any, text: str, profile: Any, voice_id: str, model: str,
+             language: str, fish_cfg: dict, sample_rate: int,
+             output_path: Path) -> dict[str, Any]:
     from fishaudio.types import TTSConfig
 
     speed = profile.speed if profile is not None else 1.0
@@ -99,8 +101,9 @@ def generate(client: Any, text: str, profile: Any, fish_cfg: dict,
     try:
         stream = client.tts.stream_websocket(
             fish_direction_stream([text], profile),
-            reference_id=fish_cfg["voice_id"],
-            model=fish_cfg.get("model", "s2.1-pro"),
+            reference_id=voice_id,
+            model=model,
+            language=language,
             format="pcm",
             latency=fish_cfg.get("latency", "balanced"),
             speed=speed,
@@ -121,6 +124,9 @@ def generate(client: Any, text: str, profile: Any, fish_cfg: dict,
     return {
         "file": output_path.name,
         "direction": profile.direction if profile is not None else "untagged baseline",
+        "model": model,
+        "language": language,
+        "voice_id": voice_id,
         "speed": speed,
         "first_audio_ms": round(first_audio_ms, 1) if first_audio_ms is not None else None,
         "total_ms": round(total_ms, 1),
@@ -130,7 +136,11 @@ def generate(client: Any, text: str, profile: Any, fish_cfg: dict,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--language", choices=("fa", "en", "both"), default="both")
+    parser.add_argument("--language", choices=("fa", "en", "both"), default="fa")
+    parser.add_argument("--model", choices=("s3-pro", "s2.1-pro"), default="s3-pro",
+                        help="S3 Pro matches the model shown on the linked Fish voice page.")
+    parser.add_argument("--voice-id", default=None,
+                        help="Optional Fish voice ID override; defaults to voice/config.yaml.")
     parser.add_argument("--output", type=Path, default=HERE / "emotion_samples")
     parser.add_argument("--yes", action="store_true", help="Skip the API-request confirmation.")
     args = parser.parse_args()
@@ -142,14 +152,15 @@ def main() -> int:
 
     cfg = yaml.safe_load((HERE / "config.yaml").read_text(encoding="utf-8"))
     fish_cfg = (cfg.get("tts") or {}).get("fish") or {}
-    if not fish_cfg.get("voice_id"):
+    voice_id = args.voice_id or fish_cfg.get("voice_id")
+    if not voice_id:
         parser.error("voice/config.yaml is missing tts.fish.voice_id.")
 
     sample_rate = int(fish_cfg.get("sample_rate", 44100))
     languages = ("fa", "en") if args.language == "both" else (args.language,)
     request_count = len(languages) * len(CASES)
     print(f"This will make {request_count} short Fish Audio streaming requests "
-          f"using the configured {fish_cfg.get('model', 's2.1-pro')} voice.")
+          f"using voice {voice_id}, model {args.model}, language(s) {'/'.join(languages)}.")
     if not args.yes:
         try:
             confirmed = input("Continue? [y/N] ").strip().lower() in {"y", "yes"}
@@ -173,7 +184,8 @@ def main() -> int:
                 profile = derive_voice_expression(snapshot) if snapshot is not None else None
                 filename = f"{language}_{index:02d}_{case_name}.wav"
                 print(f"[{language}] {case_name}: generating {filename} ...", flush=True)
-                result = generate(client, text, profile, fish_cfg, sample_rate, run_dir / filename)
+                result = generate(client, text, profile, voice_id, args.model,
+                                  language, fish_cfg, sample_rate, run_dir / filename)
                 results.append({"language": language, "case": case_name, "text": text, **result})
                 print(f"  first audio: {result['first_audio_ms']} ms | "
                       f"total: {result['total_ms']} ms", flush=True)
@@ -182,7 +194,9 @@ def main() -> int:
 
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "model": fish_cfg.get("model", "s2.1-pro"),
+        "model": args.model,
+        "voice_id": voice_id,
+        "languages": list(languages),
         "latency": fish_cfg.get("latency", "balanced"),
         "sample_rate": sample_rate,
         "format": "16-bit mono PCM in WAV containers",
@@ -193,6 +207,7 @@ def main() -> int:
     )
     print(f"\nDone. Listen to the samples in: {run_dir}")
     print("Compare each language's baseline with its five emotional versions.")
+    print("The production voice/config.yaml model and voice routing were not changed.")
     return 0
 
 
