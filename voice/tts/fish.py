@@ -61,7 +61,9 @@ class FishTTS(TTSEngine):
         except ImportError as error:
             raise TTSError(f"audio playback dependencies are missing: {error}") from error
 
-        profile = self._profile(expression if isinstance(expression, Mapping) else None)
+        profile = self._profile(
+            expression if isinstance(expression, (Mapping, LiveVoiceExpression)) else None
+        )
 
         # Peek only the first complete sentence (the manager primes this stream
         # before calling the engine), then replay it into Fish unchanged. This
