@@ -35,7 +35,7 @@ voice/venv/bin/python -m voice.fish_emotion_smoke
 The script defaults to:
 
 - Existing configured Fish voice ID (the Invisisble Woman ID above)
-- Model `s3-pro`, matching the model shown on the Fish voice page
+- Model `s3-pro-free` by default, the free test tier serving the same S3 Pro model
 - Language `fa`
 - Six short requests, with an explicit confirmation prompt
 
@@ -55,7 +55,10 @@ voice/venv/bin/python -m voice.fish_emotion_smoke --language both
 ```
 
 The model, voice ID, language, first-audio latency and total generation time are
-recorded in the manifest.
+recorded in the manifest. The free tier has no latency or uptime guarantee; it is
+for evaluation, not production. Fish currently lists the free S3 Pro tier through
+December 31, 2026. Use `--model s3-pro` for the paid production endpoint or
+`--model s2.1-pro` for comparison.
 
 ## Evaluation checklist
 
