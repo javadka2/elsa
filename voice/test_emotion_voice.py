@@ -11,6 +11,7 @@ from voice.bridge.listener import ChatSpeaker
 from voice.bridge.elsa_client import Reply
 from voice.tts.manager import TTSManager
 from voice.tts.fish import FishTTS
+from voice.tts.pronounce import pronounce_stream
 
 
 class FakeEngine:
@@ -191,6 +192,14 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         self.assertEqual(used, "fake")
         self.assertEqual(engine.text, "Hello, world.")
         self.assertEqual(engine.expression, profile)
+
+    def test_pronunciation_repair_keeps_live_sentence_boundaries(self):
+        chunks = pronounce_stream(
+            ["Javad, first sentence ", "second sentence "],
+            {"Javad": "Javadka"},
+            preserve_chunks=True,
+        )
+        self.assertEqual(list(chunks), ["Javadka, first sentence ", "second sentence "])
 
     def test_tts_manager_preserves_the_shared_live_expression_object(self):
         engine = FakeEngine()
