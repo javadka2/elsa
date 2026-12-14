@@ -9,15 +9,19 @@ import re
 from .base import TTSEngine, TTSError
 from emotion.voice import VoiceExpressionProfile, fish_direction_stream
 
-_PERSIAN_SCRIPT = re.compile(r"[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]")
-
-
 def _is_persian_text(text: str) -> bool:
     """Choose the TTS language from the first complete spoken sentence."""
-    persian_letters = sum(1 for char in text if char.isalpha() and _PERSIAN_SCRIPT.fullmatch(char))
+    def is_persian_letter(char: str) -> bool:
+        codepoint = ord(char)
+        return (
+            0x0600 <= codepoint <= 0x06FF
+            or 0x0750 <= codepoint <= 0x077F
+            or 0x08A0 <= codepoint <= 0x08FF
+        )
+
+    persian_letters = sum(1 for char in text if char.isalpha() and is_persian_letter(char))
     latin_letters = sum(1 for char in text if char.isascii() and char.isalpha())
     return persian_letters > latin_letters
-
 
 class FishTTS(TTSEngine):
     name = "fish"
