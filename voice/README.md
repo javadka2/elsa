@@ -36,3 +36,24 @@ Install/update the current SDK after pulling the branch:
 ```bash
 voice/venv/bin/python -m pip install -r voice/requirements.txt
 ```
+
+
+## Live Fish emotion smoke test
+
+Run from the repository root:
+
+```bash
+voice/venv/bin/python -m voice.fish_emotion_smoke --language both
+```
+
+The script uses the existing Fish voice ID, model and latency settings from
+`voice/config.yaml`. It generates six short samples per language: an untagged
+baseline plus upbeat, gentle, affectionate, sulking and firm delivery. The text
+stays identical within each language so the emotional delivery can be compared.
+It writes timestamped WAV files and a `manifest.json` under
+`voice/emotion_samples/`; generated audio is git-ignored.
+
+Use `--language fa` or `--language en` for six requests only. The script asks
+for confirmation before sending requests to Fish Audio. Add `--yes` only when
+you intentionally want to skip that prompt. This is a live API test, separate
+from the mocked integration tests in CI.
