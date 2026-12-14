@@ -157,6 +157,67 @@ def test_multi_query_collect_deduplicates_and_selects_relevant_diverse_sources()
     assert all("_research_rank" not in row for row in result["sources"])
 
 
+def test_multi_query_ranks_against_the_primary_topic_not_the_last_variant():
+    primary = "football latest news today"
+    secondary = "official transfer market announcements"
+    def search(query, site, count):
+        if query == primary:
+            return [{
+                "url":"https://sports.example/football",
+                "title":"Football latest news",
+                "snippet":"Football league officials confirmed a new match schedule and team update.",
+                "date":"",
+                "provider":"fixture",
+            }], "fixture"
+        return [{
+            "url":"https://policy.example/updates",
+            "title":"Official transfer market announcements",
+            "snippet":"Official transfer market announcements and administrative updates.",
+            "date":"",
+            "provider":"fixture",
+        }], "fixture"
+
+    result = service.collect(
+        primary,
+        queries=[primary, secondary],
+        mode="quick",
+        search_fn=search,
+    )
+    assert result["sources"][0]["url"] == "https://sports.example/football"
+
+
+def test_syndicated_near_duplicates_are_not_readded_to_fill_the_source_limit():
+    syndicated = (
+        "The football federation announced that the national cup final will move to Berlin after "
+        "stadium officials completed a safety review. The revised schedule gives both clubs an "
+        "additional recovery day, and the federation said ticket holders can use their existing "
+        "passes. Organizers will publish travel information before the match and confirm the "
+        "broadcast arrangements through the official competition channels."
+    )
+    independent = (
+        "A separate football finance report examines club wage budgets, academy spending and "
+        "the effect of European qualification on next season's accounts. The report uses audited "
+        "annual statements and does not discuss the national cup final schedule."
+    )
+    rows = [
+        {"url":"https://alpha.example/final","title":"Cup final schedule",
+         "snippet":syndicated,"date":"","provider":"fixture"},
+        {"url":"https://beta.example/final","title":"Cup final schedule republished",
+         "snippet":"Republished: " + syndicated,"date":"","provider":"fixture"},
+        {"url":"https://gamma.example/finance","title":"Football finance report",
+         "snippet":independent,"date":"","provider":"fixture"},
+    ]
+    result = service.collect(
+        "football national cup final",
+        mode="quick",
+        search_fn=lambda query, site, count: (rows, "fixture"),
+    )
+    urls = {row["url"] for row in result["sources"]}
+    assert "https://alpha.example/final" in urls
+    assert "https://gamma.example/finance" in urls
+    assert "https://beta.example/final" not in urls
+
+
 def test_multi_query_prefers_non_syndicated_content_when_alternatives_exist():
     syndicated_text = (
         "The space telescope launch has entered its final commissioning stage. Engineers are aligning the mirrors, "
