@@ -8,6 +8,7 @@ calling compare_cross_source.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import unicodedata
@@ -171,6 +172,7 @@ def make_consent_manifest(prepared: dict) -> dict:
             "mtime_ns": row["mtime_ns"],
             "inode": row["inode"],
             "excerpt_chars": len(row["excerpt"]),
+            "excerpt_sha256": hashlib.sha256(row["excerpt"].encode("utf-8")).hexdigest(),
         })
     return {
         "documents": documents,
@@ -196,6 +198,7 @@ async def rehydrate_local_excerpts(manifest: dict, topic: str) -> dict:
         if (
             not excerpt
             or len(excerpt) != row.get("excerpt_chars")
+            or hashlib.sha256(excerpt.encode("utf-8")).hexdigest() != row.get("excerpt_sha256")
             or stat.st_size != row.get("size")
             or stat.st_mtime_ns != row.get("mtime_ns")
             or getattr(stat, "st_ino", 0) != row.get("inode")
