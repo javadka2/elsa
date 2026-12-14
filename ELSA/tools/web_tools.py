@@ -446,21 +446,21 @@ more many several expected details information
 چه کدام را و این آن یک هم همه بعضی بیشتر کمتر درباره
 """.split())
 _RELEASE_YEAR_PATTERNS = (
-    re.compile(r"(?i)(?:release(?:d)?(?: date| year)?|premiere(?:d)?|launch(?:ed)?|coming out|theatrical release|اکران|انتشار|منتشر(?:شد|شده)?|عرضه)[^.\\n]{0,90}\\b((?:19|20)\\d{2})\\b"),
-    re.compile(r"(?i)\\b((?:19|20)\\d{2})\\b[^.\\n]{0,55}(?:release|premiere|launch|اکران|انتشار|عرضه)"),
+    re.compile(r"(?i)(?:release(?:d)?(?: date| year)?|premiere(?:d)?|launch(?:ed)?|coming out|theatrical release|اکران|انتشار|منتشر(?:شد|شده)?|عرضه)[^.\n]{0,90}\b((?:19|20)\d{2})\b"),
+    re.compile(r"(?i)\b((?:19|20)\d{2})\b[^.\n]{0,55}(?:release|premiere|launch|اکران|انتشار|عرضه)"),
 )
 
 
 def _evidence_tokens(value):
     return {
-        token for token in re.findall(r"[a-z0-9\\u0600-\\u06ff]{2,}", str(value or "").casefold())
+        token for token in re.findall(r"[a-z0-9\u0600-\u06ff]{2,}", str(value or "").casefold())
         if token not in _EVIDENCE_STOP
     }
 
 
 def _evidence_numbers(value):
     folded = str(value or "").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
-    return set(re.findall(r"(?<!\\w)\\d+(?:[.,]\\d+)?%?(?!\\w)", folded))
+    return set(re.findall(r"(?<!\w)\d+(?:[.,]\d+)?%?(?!\w)", folded))
 
 
 def _possible_release_year_conflicts(sources):
@@ -521,9 +521,9 @@ def _audit_synthesis_answer(answer, sources, language):
     """Keep only sentences with lexical and numeric support in retrieved evidence."""
     cleaned = _clean_synthesis_answer(answer)
     sentences = [
-        part.strip(" •-*\\t")
-        for part in re.split(r"(?<=[.!?؟])\\s+(?=[A-Zآ-ی0-9])|\\n+", cleaned)
-        if part.strip(" •-*\\t")
+        part.strip(" •-*\t")
+        for part in re.split(r"(?<=[.!?؟])\s+(?=[A-Zآ-ی0-9])|\n+", cleaned)
+        if part.strip(" •-*\t")
     ]
     conflicts = _possible_release_year_conflicts(sources)
     conflicted_years = {
