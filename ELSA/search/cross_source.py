@@ -164,7 +164,7 @@ def _parse_json(raw: object) -> dict | None:
         return None
     candidate = raw.strip()
     if candidate.startswith("```"):
-        candidate = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", candidate, flags=re.I)
+        candidate = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate, flags=re.I)
     try:
         value = json.loads(candidate)
     except (ValueError, TypeError):
@@ -318,7 +318,6 @@ async def compare_cross_source(topic: str, prepared: dict, language: str = "fa")
         '"web_value":"exact value from web quote","explanation":"short evidence-based explanation"}]}. '
         "If no defensible finding exists, return an empty findings array. Do not add Markdown or prose."
     )
-    from llm.groq_provider import GroqProvider
     raw = await asyncio.wait_for(llm.chat(
         model=CHAT_MODEL,
         messages=[
