@@ -100,7 +100,7 @@ def collect(query, *, url="", site="", mode="smart", queries=None, search_fn=sea
     else:
         # Strip only a known dispatch wrapper; never rewrite names or constraints.
         search_query = re.sub(
-            r"^(?:please\\s+)?(?:search (?:the )?web|web search|search online)\\s*:\\s*",
+            r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*",
             "", query, flags=re.I,
         )
         if queries is None:
