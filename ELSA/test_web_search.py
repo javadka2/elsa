@@ -823,6 +823,7 @@ async def test_hybrid_comparison_requires_separate_one_time_consent():
         assert completed.ok
         rehydrate.assert_awaited_once()
         compare.assert_awaited_once()
+        assert compare.await_args.kwargs["approved"] is True
         assert "No direct agreement or contradiction" in completed.text
         assert completed.data["cross_source"]["one_time_user_approval"] is True
         assert "pending_cross_source" not in second_context["next"]
