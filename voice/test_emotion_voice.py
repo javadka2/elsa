@@ -111,15 +111,14 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         self.assertEqual(stream.voice_expression.to_dict(), profile)
         speaker.handle({"type": "done", "id": "turn-1", "text": "Hello."})
         self.assertTrue(stream.closed)
-        self.assertEqual(stream.voice_expression, profile)
+        self.assertEqual(stream.voice_expression.to_dict(), profile)
 
     def test_late_emotion_event_updates_a_reply_that_is_still_speaking(self):
         speaker = ChatSpeaker(
             "ws://localhost", lambda chunks, expression=None: None,
             lambda: None, {},
         )
-        initial = {"tone": "balanced", "direction": "natural", "speed": 1.0}
-        updated = {"tone": "gentle", "direction": "soft and gentle", "speed": 0.97}
+        updated = {"tone": "gentle", "relational_mode": "open", "direction": "soft and gentle", "speed": 0.97}
         speaker.handle({"type": "chunk", "id": "turn-2", "text": "First sentence. "})
         stream = speaker._sessions["turn-2"]
         speaker.handle({"type": "done", "id": "turn-2", "text": "First sentence. "})
@@ -132,7 +131,7 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
             "ws://localhost", lambda chunks, expression=None: None,
             lambda: None, {},
         )
-        profile = {"tone": "gentle", "direction": "soft and caring", "speed": 0.98}
+        profile = {"tone": "gentle", "relational_mode": "open", "direction": "soft and caring", "speed": 0.98}
         speaker.handle({"type": "emotion", "id": "voice-42", "voice_expression": profile})
         self.assertEqual(speaker._default_expression.to_dict(), profile)
         self.assertNotIn("voice-42", speaker._expressions)
@@ -169,7 +168,7 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
 
     def test_voice_reply_accepts_late_emotion_update_after_done(self):
         initial = {"tone": "balanced", "direction": "natural", "speed": 1.0}
-        updated = {"tone": "reserved", "direction": "slightly hurt and reserved", "speed": 0.97}
+        updated = {"tone": "reserved", "relational_mode": "open", "direction": "slightly hurt and reserved", "speed": 0.97}
         frames = [
             {"type": "hello", "voice_expression": initial},
             {"type": "chunk", "id": "voice-late", "text": "I am here. "},
