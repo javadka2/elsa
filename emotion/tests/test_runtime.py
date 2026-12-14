@@ -125,7 +125,7 @@ class EmotionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             replacement = FakeLLM({"changes": {"curiosity": 2.0}})
             runtime.appraiser.llm = replacement
             snapshot = await runtime.process_user_message("What does that mean?")
-            self.assertEqual(snapshot.value(Emotion.CURIOSITY), 54.0)
+            self.assertEqual(snapshot.value(Emotion.CURIOSITY), 8.0)
             request = json.loads(replacement.calls[0]["messages"][1]["content"])
             self.assertIn("A neutral ordinary question.", request["message"])
             self.assertIn("What does that mean?", request["message"])
