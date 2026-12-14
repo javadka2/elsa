@@ -3,9 +3,20 @@ import os
 import time
 from collections.abc import Iterable, Mapping
 from typing import Any
+import itertools
+import re
 
 from .base import TTSEngine, TTSError
 from emotion.voice import VoiceExpressionProfile, fish_direction_stream
+
+_PERSIAN_SCRIPT = re.compile(r"[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]")
+
+
+def _is_persian_text(text: str) -> bool:
+    """Choose the TTS language from the first complete spoken sentence."""
+    persian_letters = sum(1 for char in text if char.isalpha() and _PERSIAN_SCRIPT.fullmatch(char))
+    latin_letters = sum(1 for char in text if char.isascii() and char.isalpha())
+    return persian_letters > latin_letters
 
 
 class FishTTS(TTSEngine):
@@ -13,7 +24,11 @@ class FishTTS(TTSEngine):
 
     def __init__(self, cfg: dict, audio_cfg: dict):
         self.voice_id = cfg["voice_id"]
+        # Keep the existing English model unchanged. Persian uses the S3 Pro
+        # model that was validated with this exact shared Fish voice ID.
         self.model = str(cfg.get("model", "s2.1-pro"))
+        self.model_fa = str(cfg.get("model_fa", "s3-pro"))
+        self.language_fa = str(cfg.get("language_fa", "fa"))
         self.sample_rate = cfg.get("sample_rate", 44100)
         self.latency = cfg.get("latency", "balanced")
         self.device = audio_cfg.get("output_device")
@@ -39,7 +54,22 @@ class FishTTS(TTSEngine):
             raise TTSError(f"audio playback dependencies are missing: {error}") from error
 
         profile = self._profile(expression if isinstance(expression, Mapping) else None)
-        tagged_chunks = fish_direction_stream(text_chunks, profile)
+
+        # Peek only the first complete sentence (the manager primes this stream
+        # before calling the engine), then replay it into Fish unchanged. This
+        # keeps language selection from buffering the full reply or adding an
+        # extra model request/LLM latency.
+        chunks = iter(text_chunks)
+        try:
+            first_chunk = next(chunks)
+        except StopIteration:
+            return
+        is_persian = _is_persian_text(str(first_chunk or ""))
+        language = self.language_fa if is_persian else None
+        model = self.model_fa if is_persian else self.model
+        tagged_chunks = fish_direction_stream(
+            itertools.chain((first_chunk,), chunks), profile
+        )
         client = None
         player = PCMPlayer(self.sample_rate, self.device)
         self._player = player
@@ -47,14 +77,22 @@ class FishTTS(TTSEngine):
         begin = time.monotonic()
         try:
             client = FishAudio(api_key=self.api_key)
-            stream = client.tts.stream_websocket(
-                tagged_chunks,
-                reference_id=self.voice_id,
-                model=self.model,
-                format="pcm",
-                latency=self.latency,
-                speed=profile.speed,
+            stream_kwargs = {
+                "reference_id": self.voice_id,
+                "model": model,
+                "format": "pcm",
+                "latency": self.latency,
+                "speed": profile.speed,
+            }
+            # English keeps its previous auto-detected path; explicitly set
+            # Persian so S3 Pro uses its Persian text normalization.
+            if language:
+                stream_kwargs["language"] = language
+            print(
+                f"[voice] fish_language={'fa' if is_persian else 'auto'} model={model}",
+                flush=True,
             )
+            stream = client.tts.stream_websocket(tagged_chunks, **stream_kwargs)
             self._stream = stream
             for audio in stream:
                 if player.stopped:
