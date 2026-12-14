@@ -672,7 +672,10 @@ def _fallback(sources, language, reason="unavailable", query=""):
         prefix = "Based on readable page text and relevant search snippets: "
     else:
         prefix = "Based on search-result snippets, not full-page text: "
-    return prefix + excerptsdef _clean_synthesis_answer(answer):
+    return prefix + excerpts
+
+
+def _clean_synthesis_answer(answer):
     """Keep only answer prose; source cards are attached separately by the tool."""
     answer = re.split(
         r"(?im)^\s*(?:#{1,6}\s*)?(?:sources?|references?|citations?|منابع|مراجع)\s*:?.*$",
