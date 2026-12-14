@@ -98,8 +98,13 @@ def collect(query, *, url="", site="", mode="smart", queries=None, search_fn=sea
         provider = "direct"
         pages = 1
     else:
+        # Strip only a known dispatch wrapper; never rewrite names or constraints.
+        search_query = re.sub(
+            r"^(?:please\\s+)?(?:search (?:the )?web|web search|search online)\\s*:\\s*",
+            "", query, flags=re.I,
+        )
         if queries is None:
-            search_queries = [query]
+            search_queries = [search_query]
         else:
             if not isinstance(queries, list) or not queries or len(queries) > 3:
                 raise WebError("invalid_request")
@@ -110,8 +115,8 @@ def collect(query, *, url="", site="", mode="smart", queries=None, search_fn=sea
                 term = safe_query(item)
                 if term and term not in search_queries:
                     search_queries.append(term)
-            if query not in search_queries:
-                search_queries.insert(0, query)
+            if search_query not in search_queries:
+                search_queries.insert(0, search_query)
             search_queries = search_queries[:3]
         progress(stage="searching", mode=mode, total=len(search_queries))
         all_rows = []
@@ -131,7 +136,7 @@ def collect(query, *, url="", site="", mode="smart", queries=None, search_fn=sea
                         "_research_query_index": query_index,
                         "_research_rank": search_rank,
                     })
-        rows = rank_and_diversify(all_rows, query, limit=count, site_restricted=bool(site))
+        rows = rank_and_diversify(all_rows, search_query, limit=count, site_restricted=bool(site))
         if not rows:
             raise WebError("no_results")
     progress(stage="reading", mode=mode, provider=provider, total=min(len(rows), pages))
