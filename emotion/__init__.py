@@ -19,6 +19,7 @@ from .prompting import (
     build_appraisal_context,
     build_response_context,
 )
+from .runtime import EmotionRuntime, LLMEmotionAppraiser, default_state_path
 
 __all__ = [
     "APPRAISAL_SYSTEM_PROMPT",
@@ -31,11 +32,14 @@ __all__ = [
     "EmotionConfig",
     "EmotionEngine",
     "EmotionMemoryDraft",
+    "EmotionRuntime",
     "EmotionSnapshot",
+    "LLMEmotionAppraiser",
     "EmotionalMemoryEntry",
     "PersonalityProfile",
     "PersonalityTrait",
     "ResponseProfile",
     "build_appraisal_context",
     "build_response_context",
+    "default_state_path",
 ]

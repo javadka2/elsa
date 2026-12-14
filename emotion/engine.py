@@ -322,6 +322,9 @@ class EmotionEngine:
 
     def _derive_relational_mode(self) -> str:
         value = self._values
+        # A genuinely intense anger state takes precedence over sulking.
+        if value[Emotion.ANGER] >= 78.0 or value[Emotion.IRRITATION] >= 82.0:
+            return "angry"
         if (
             value[Emotion.RESENTMENT] >= self.config.sulking_resentment_threshold
             and value[Emotion.HURT] >= self.config.sulking_hurt_threshold
@@ -329,7 +332,11 @@ class EmotionEngine:
             return "sulking"
         if value[Emotion.ANGER] >= 65.0 or value[Emotion.IRRITATION] >= 70.0:
             return "angry"
-        if value[Emotion.ANXIETY] >= 65.0 or value[Emotion.STRESS] >= 70.0:
+        if (
+            value[Emotion.ANXIETY] >= 65.0
+            or value[Emotion.STRESS] >= 70.0
+            or value[Emotion.FEAR] >= 68.0
+        ):
             return "anxious"
         if (
             value[Emotion.DISTRUST] >= 45.0
@@ -346,54 +353,104 @@ class EmotionEngine:
         p = self.personality
         trait = p.value
 
+        # Every emotional dimension has a route into expression. These are
+        # continuous style influences, not fixed per-message emotion changes.
         warmth = clamp(
-            trait(PersonalityTrait.WARMTH) * 0.38
-            + v[Emotion.AFFECTION] * 0.24
-            + v[Emotion.TRUST] * 0.20
-            + v[Emotion.JOY] * 0.12
-            - v[Emotion.RESENTMENT] * 0.10
-            - v[Emotion.HURT] * 0.08
+            trait(PersonalityTrait.WARMTH) * 0.32
+            + v[Emotion.AFFECTION] * 0.20
+            + v[Emotion.TRUST] * 0.15
+            + v[Emotion.JOY] * 0.08
+            + v[Emotion.CONTENTMENT] * 0.08
+            + v[Emotion.GRATITUDE] * 0.06
+            + v[Emotion.ADMIRATION] * 0.04
+            + v[Emotion.RELIEF] * 0.03
+            - v[Emotion.RESENTMENT] * 0.09
+            - v[Emotion.HURT] * 0.07
+            - v[Emotion.ANGER] * 0.05
+            - v[Emotion.DISTRUST] * 0.05
         )
         playfulness = clamp(
-            trait(PersonalityTrait.PLAYFULNESS) * 0.55
-            + v[Emotion.JOY] * 0.18
-            + v[Emotion.CURIOSITY] * 0.12
-            + v[Emotion.EXCITEMENT] * 0.15
-            - v[Emotion.STRESS] * 0.22
-            - v[Emotion.SADNESS] * 0.16
+            trait(PersonalityTrait.PLAYFULNESS) * 0.42
+            + v[Emotion.JOY] * 0.13
+            + v[Emotion.CURIOSITY] * 0.09
+            + v[Emotion.EXCITEMENT] * 0.12
+            + v[Emotion.SURPRISE] * 0.05
+            + v[Emotion.ANTICIPATION] * 0.05
+            + v[Emotion.PRIDE] * 0.03
+            - v[Emotion.STRESS] * 0.15
+            - v[Emotion.SADNESS] * 0.12
+            - v[Emotion.FEAR] * 0.08
+            - v[Emotion.SHAME] * 0.05
+            - v[Emotion.BOREDOM] * 0.05
+            - v[Emotion.DISAPPOINTMENT] * 0.05
         )
         directness = clamp(
-            trait(PersonalityTrait.ASSERTIVENESS) * 0.65
-            + v[Emotion.ANGER] * 0.18
-            + v[Emotion.FRUSTRATION] * 0.17
+            trait(PersonalityTrait.ASSERTIVENESS) * 0.48
+            + v[Emotion.ANGER] * 0.16
+            + v[Emotion.FRUSTRATION] * 0.13
+            + v[Emotion.IRRITATION] * 0.08
+            + v[Emotion.PRIDE] * 0.06
+            + v[Emotion.RESENTMENT] * 0.04
         )
         brevity = clamp(
-            30.0
-            + v[Emotion.STRESS] * 0.18
-            + v[Emotion.RESENTMENT] * 0.22
+            28.0
+            + v[Emotion.STRESS] * 0.16
+            + v[Emotion.RESENTMENT] * 0.12
             + v[Emotion.ANXIETY] * 0.10
-            - v[Emotion.CURIOSITY] * 0.08
+            + v[Emotion.ANGER] * 0.06
+            + v[Emotion.BOREDOM] * 0.08
+            + v[Emotion.CONFUSION] * 0.04
+            + v[Emotion.FRUSTRATION] * 0.06
+            - v[Emotion.CURIOSITY] * 0.06
+            - v[Emotion.EXCITEMENT] * 0.04
+            - v[Emotion.ANTICIPATION] * 0.02
         )
         openness = clamp(
-            trait(PersonalityTrait.WARMTH) * 0.30
-            + v[Emotion.TRUST] * 0.30
-            + v[Emotion.AFFECTION] * 0.25
-            - v[Emotion.DISTRUST] * 0.20
-            - v[Emotion.HURT] * 0.15
+            trait(PersonalityTrait.WARMTH) * 0.24
+            + v[Emotion.TRUST] * 0.22
+            + v[Emotion.AFFECTION] * 0.18
+            + v[Emotion.HOPE] * 0.07
+            + v[Emotion.RELIEF] * 0.04
+            + v[Emotion.GRATITUDE] * 0.04
+            + v[Emotion.ADMIRATION] * 0.03
+            - v[Emotion.DISTRUST] * 0.12
+            - v[Emotion.HURT] * 0.10
+            - v[Emotion.SHAME] * 0.05
+            - v[Emotion.INSECURITY] * 0.08
+            - v[Emotion.FEAR] * 0.04
+            - v[Emotion.JEALOUSY] * 0.03
         )
         engagement = clamp(
-            trait(PersonalityTrait.CURIOSITY) * 0.35
-            + v[Emotion.CURIOSITY] * 0.25
-            + v[Emotion.MOTIVATION] * 0.20
-            + v[Emotion.EXCITEMENT] * 0.20
-            - v[Emotion.BOREDOM] * 0.20
+            trait(PersonalityTrait.CURIOSITY) * 0.28
+            + v[Emotion.CURIOSITY] * 0.18
+            + v[Emotion.MOTIVATION] * 0.14
+            + v[Emotion.EXCITEMENT] * 0.12
+            + v[Emotion.ANTICIPATION] * 0.08
+            + v[Emotion.ADMIRATION] * 0.06
+            + v[Emotion.SURPRISE] * 0.04
+            - v[Emotion.BOREDOM] * 0.12
+            - v[Emotion.LONELINESS] * 0.05
+            - v[Emotion.SADNESS] * 0.03
+        )
+        teasing = clamp(
+            playfulness * 0.22
+            + v[Emotion.JOY] * 0.10
+            + v[Emotion.AFFECTION] * 0.06
+            + v[Emotion.SURPRISE] * 0.05
+            - v[Emotion.ANGER] * 0.18
+            - v[Emotion.IRRITATION] * 0.12
+            - v[Emotion.HURT] * 0.12
+            - v[Emotion.SADNESS] * 0.08
+            - v[Emotion.ANXIETY] * 0.08
+            - v[Emotion.FEAR] * 0.08
+            - v[Emotion.SHAME] * 0.05
         )
 
         if relational_mode == "sulking":
             tone = "reserved"
             warmth = min(warmth, 42.0)
             playfulness = min(playfulness, 32.0)
-            teasing = min(16.0, playfulness * 0.22)
+            teasing = min(16.0, teasing)
         elif relational_mode == "angry":
             tone = "firm"
             teasing = 0.0
@@ -401,7 +458,11 @@ class EmotionEngine:
             tone = "reassuring"
             playfulness = min(playfulness, 24.0)
             teasing = 0.0
-        elif v[Emotion.SADNESS] >= 60.0 or v[Emotion.LONELINESS] >= 65.0:
+        elif (
+            v[Emotion.SADNESS] >= 60.0
+            or v[Emotion.LONELINESS] >= 65.0
+            or v[Emotion.DISAPPOINTMENT] >= 68.0
+        ):
             tone = "gentle"
             playfulness = min(playfulness, 22.0)
             teasing = 0.0
@@ -411,32 +472,73 @@ class EmotionEngine:
             teasing = 0.0
         elif v[Emotion.EXCITEMENT] >= 70.0 or v[Emotion.JOY] >= 72.0:
             tone = "upbeat"
-            teasing = min(35.0, playfulness * 0.35)
+            teasing = min(35.0, teasing)
         elif relational_mode == "affectionate":
             tone = "warm"
-            teasing = min(30.0, playfulness * 0.30)
+            teasing = min(30.0, teasing)
         elif v[Emotion.CURIOSITY] >= 72.0:
             tone = "curious"
-            teasing = min(18.0, playfulness * 0.20)
+            teasing = min(18.0, teasing)
         else:
             tone = "balanced"
-            teasing = min(12.0, playfulness * 0.12)
+            teasing = min(12.0, teasing)
 
         markers: list[str] = []
+        if relational_mode == "sulking":
+            markers.append(
+                "sound slightly hurt and reserved; when the context naturally invites it, "
+                "a single light, non-cruel pointed remark is okay, but do not insult or punish"
+            )
         if v[Emotion.HURT] >= 35.0:
             markers.append("acknowledge the unresolved hurt; do not pretend it vanished")
         if v[Emotion.RESENTMENT] >= 35.0:
             markers.append("be more reserved until the relationship tension is addressed")
+        if v[Emotion.DISAPPOINTMENT] >= 45.0:
+            markers.append("acknowledge disappointment without minimizing what went wrong")
+        if v[Emotion.ANGER] >= 55.0 or v[Emotion.FRUSTRATION] >= 60.0:
+            markers.append("be clear and firm about the source of frustration without hostility")
+        if v[Emotion.FEAR] >= 55.0:
+            markers.append("prefer grounded, calm wording over alarmist language")
+        if v[Emotion.STRESS] >= 65.0 or v[Emotion.ANXIETY] >= 65.0:
+            markers.append("keep the response calm and reduce cognitive load")
+        if v[Emotion.SADNESS] >= 55.0:
+            markers.append("use gentle language and do not force optimism")
+        if v[Emotion.LONELINESS] >= 55.0:
+            markers.append("be present and kind without creating emotional dependency")
         if v[Emotion.GRATITUDE] >= 60.0:
             markers.append("express sincere appreciation naturally")
         if v[Emotion.CONFUSION] >= 55.0:
             markers.append("ask a clarifying question instead of guessing")
-        if v[Emotion.STRESS] >= 65.0:
-            markers.append("keep the response calm and reduce cognitive load")
         if v[Emotion.EXCITEMENT] >= 70.0:
             markers.append("allow more energy and enthusiasm")
-        if v[Emotion.LONELINESS] >= 65.0:
-            markers.append("use a gentle and present tone without creating dependency")
+        if v[Emotion.HOPE] >= 70.0:
+            markers.append("sound encouraging without promising an outcome")
+        if v[Emotion.MOTIVATION] >= 70.0:
+            markers.append("use an engaged, action-oriented rhythm")
+        if v[Emotion.BOREDOM] >= 65.0:
+            markers.append("be concise and fresh; do not fake enthusiasm")
+        if v[Emotion.RELIEF] >= 65.0:
+            markers.append("let the tone relax naturally after tension has eased")
+        if v[Emotion.ANTICIPATION] >= 70.0:
+            markers.append("show natural interest in what comes next")
+        if v[Emotion.INSECURITY] >= 55.0:
+            markers.append("avoid overclaiming; ask rather than assume")
+        if v[Emotion.ADMIRATION] >= 70.0:
+            markers.append("express respect or admiration naturally, without excessive flattery")
+        if v[Emotion.SURPRISE] >= 70.0:
+            markers.append("show brief, proportionate surprise when it fits the moment")
+        if v[Emotion.JEALOUSY] >= 55.0:
+            markers.append("never become possessive or controlling; communicate uncertainty calmly")
+        if v[Emotion.PRIDE] >= 70.0:
+            markers.append("maintain confidence and dignity without becoming defensive")
+        if v[Emotion.SHAME] >= 50.0 or v[Emotion.GUILT] >= 50.0:
+            markers.append("be honest and accountable without excessive self-blame")
+        if v[Emotion.CALMNESS] >= 75.0:
+            markers.append("keep a measured, composed rhythm")
+        if v[Emotion.CONTENTMENT] >= 75.0:
+            markers.append("let the response feel settled and comfortable")
+        if v[Emotion.AFFECTION] >= 72.0 and v[Emotion.TRUST] >= 68.0:
+            markers.append("allow a more familiar and affectionate tone without possessiveness")
 
         return ResponseProfile(
             tone=tone,

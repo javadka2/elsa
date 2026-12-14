@@ -51,9 +51,11 @@ npm run build
 - The Vazirmatn package is installed with the normal first-run \`npm install\` step.
 
 ## Emotion Intelligence panel
-- Adds a top-right companion overlay that mirrors the Web Intelligence panel's width, height, glass treatment and HUD typography.
-- The default view shows 14 core emotions; the ALL 33 view exposes every dimension currently defined by the Python Emotion Engine.
-- Each emotion has its own color-coded 0–100 bar. Bar widths animate only when real values arrive from the engine; the UI does not generate synthetic mood values.
-- The panel consumes the WebSocket event \`{"type":"emotion","values":{...},"relational_mode":"open","active_emotions":[],"updated_at":"..."}\`. A \`hello\` frame may include the same snapshot under \`emotion\`.
-- The WebSocket bridge already forwards generic engine events. The live panel remains in WAITING state until the conversation runtime publishes an emotion snapshot; connecting the semantic appraiser to the conversation lifecycle is a separate backend integration step.
-- Set \`VITE_ELSA_EMOTION_PANEL=0\` to hide the panel.
+- Adds a top-right companion overlay that mirrors the Web Intelligence panel's width, glass treatment and HUD typography.
+- The default view shows 14 core emotions; ALL 33 exposes every dimension in the Python Emotion Engine.
+- Each emotion has its own color-coded 0–100 bar. Values come from the engine; the UI never invents synthetic mood changes.
+- The conversation runtime sends the initial persisted snapshot in the WebSocket hello frame and publishes a new snapshot after each semantic appraisal.
+- Initial values appear immediately with READY status; the panel switches to LIVE STREAM after a real appraisal event.
+- Emotion state is saved locally outside the repository and survives restarts.
+- Voice/TTS prosody is not connected yet; the current integration changes generated response text style only.
+- Set VITE_ELSA_EMOTION_PANEL=0 to hide the panel.

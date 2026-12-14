@@ -5,7 +5,8 @@
 Protocol (JSON text frames)
   UI -> ELSA   {"type":"chat","id":"...","text":"..."}   send a message
                 {"type":"cancel"}                           stop the current answer
-  ELSA -> UI   {"type":"hello","history":[...],"stats":{...}}
+  ELSA -> UI   {"type":"hello","history":[...],"stats":{...},"emotion":{...}}
+                {"type":"emotion","snapshot":{...}}             current emotional state
                 {"type":"chunk","id":"...","text":"..."}    streamed reply text
                 {"type":"done","id":"...","text":"..."}     final reply text
                 {"type":"error","id":"...","message":"..."}
@@ -179,12 +180,14 @@ class Bridge:
 
     async def hello(self) -> dict:
         history = await get_recent_messages_timed(limit=12)
+        emotion = self.elsa.emotion_snapshot() if hasattr(self.elsa, "emotion_snapshot") else None
         return {
             "type": "hello",
             "assistant": "ELSA",
             "language": self.elsa.last_language,
             "history": history,
             "stats": read_stats(self.latency_ms, self.models),
+            "emotion": emotion,
         }
 
     async def on_message(self, send, raw: str) -> None:

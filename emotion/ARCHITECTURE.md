@@ -2,13 +2,13 @@
 
 ## Design goals
 
-1. Keep all source code, tests and documentation within **emotion/**.
+1. Keep all Emotion implementation, tests and documentation within **emotion/**.
 2. Model stable personality separately from changing emotional state.
 3. Let semantic appraisal choose whether a message changes anything and how much.
 4. Appraise emotions jointly with relationship context, not as keyword scores.
 5. Preserve important relational events without turning every message into memory.
 6. Produce response-style guidance without taking ownership of response content.
-7. Require explicit host integration; do not import ALEXA internals.
+7. Keep host integration narrow and dependency-injected; do not couple the module to ALEXA internals.
 
 ## Components
 
@@ -16,9 +16,10 @@
   emotional memories, immutable snapshots and response profile contracts.
 - **engine.py**: direct model-selected state changes, time decay, memory storage,
   relational-mode derivation, response profile and JSON-compatible persistence.
-- **integration.py**: narrow adapter and context-aware EmotionAppraiser protocol.
+- **integration.py**: narrow synchronous adapter contract.
+- **runtime.py**: asynchronous model-backed appraisal and local persistence.
 - **prompting.py**: appraisal instructions, appraisal context and response-style context.
-- **tests/**: independent unit and adapter contract tests.
+- **tests/**: independent unit, runtime and adapter contract tests.
 
 ## Two-layer state
 
@@ -66,6 +67,8 @@ Current snapshot + stable personality + emotional memories
            |
            v
   Host response-generation prompt
+           |
+           +----> WebSocket emotion snapshot ---> HUD panel
 ~~~
 
 EmotionAssessment.changes is already the model's selected direct change in points.
@@ -126,12 +129,28 @@ last cause. from_state() reads the current version and remains compatible with
 version 1 state created by the initial isolated prototype; missing personality
 and memory fields receive defaults.
 
-## Explicit non-goals for this branch
+## Current host integration
 
-- No UI or Emotion indicator.
-- No edits to ALEXA core, launchers, settings, **web_search/** or **voice/**.
-- No automatic wiring into the conversation loop.
+- The host injects its existing Groq chat client into EmotionRuntime; the runtime
+  does not create another client or connection.
+- Before routing each user turn, the host asks the appraiser to evaluate the new
+  message against the complete current state, personality and recent context.
+- The appraiser's direct point changes are applied without a fixed delta or
+  confidence multiplier. An empty changes map leaves the mood unchanged.
+- The resulting response context is added to the ordinary chat system prompt,
+  so it affects phrasing, warmth, humor, directness and engagement.
+- The host emits a structured emotion event after appraisal. The bridge includes
+  the saved snapshot in the initial hello frame for the HUD.
+- State is persisted locally outside the repository; no emotion state is committed.
+
+## Isolation boundaries
+
+- No edits to **web_search/** or **voice/**.
+- No launcher or primary settings changes.
+- The only ELSA host changes are the minimal conversation lifecycle seam and
+  bridge handshake/event publication.
 - No merge into the Web Search development branch.
-- No external model/API or database dependency.
+- No new third-party dependency or database schema change.
 
-Those activities require a later, separately approved integration step.
+Voice prosody/TTS control remains a later integration stage; this change adjusts
+the generated response text only.

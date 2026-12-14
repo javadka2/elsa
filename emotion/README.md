@@ -2,17 +2,18 @@
 
 A standalone, personality-driven affect simulation module. It models a stable
 conversational persona, a changing multi-dimensional emotional state, relationship
-history and response-style guidance without importing or modifying the ALEXA runtime.
+history and response-style guidance. A narrow, dependency-injected adapter connects the standalone package to the ALEXA conversation lifecycle.
 
 > This is a simulation of a consistent emotional persona, not literal human
 > feelings, consciousness or sentience.
 
 ## Scope and isolation
 
-- All implementation, tests and documentation live under **emotion/**.
-- No changes are made to **ELSA/**, **web_search/**, **voice/**, launchers, settings or UI.
-- There is no UI component and no automatic connection to the ALEXA conversation loop.
-- The host integration is an explicit adapter contract for a later approved stage.
+- Emotion models, appraisal, runtime, persistence, tests and documentation live under **emotion/**.
+- A minimal host seam in **ELSA/conversation/engine.py** calls the runtime and adds its response context.
+- **ELSA/bridge.py** publishes snapshots to the existing HUD event channel.
+- **web_search/**, **voice/**, launchers and primary settings remain untouched.
+- The Emotion HUD is a separate UI component; it displays initial state and receives live snapshots.
 
 ## Two connected layers
 
@@ -114,15 +115,20 @@ payload = engine.export_state()
 restored = EmotionEngine.from_state(payload)
 ~~~
 
-## Host adapter contract
+## Host adapter and runtime
 
 EmotionAppraiser.assess receives the message, current snapshot, stable personality,
 emotional memories and conversation context. It returns EmotionAssessment.
-EmotionAdapter passes the appraiser's chosen changes into the engine and exposes
-response_context() for the next response-generation call.
+EmotionAdapter remains available for independent synchronous integrations.
 
-No model provider, database, network client, UI, voice service or ALEXA singleton
-is created by this package.
+EmotionRuntime is the asynchronous host facade. It injects the existing chat
+client into LLMEmotionAppraiser, loads and saves the emotional state locally, and
+returns a fresh snapshot after each appraisal. The host adds response_context()
+to the ordinary chat prompt before generating the reply.
+
+The runtime does not create another provider, database, network client, voice
+service or ALEXA singleton. State is stored outside the repository in the user's
+Application Support/data directory (override with ALEXA_EMOTION_STATE_PATH).
 
 ## Tests
 

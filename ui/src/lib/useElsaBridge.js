@@ -21,7 +21,7 @@ function normaliseEmotionSnapshot(payload) {
   if (!snapshot || typeof snapshot !== 'object') return null;
   const values = snapshot.values ?? snapshot.emotions;
   if (!values || typeof values !== 'object' || Array.isArray(values)) return null;
-  return { ...snapshot, values };
+  return { ...snapshot, values, live: payload.type === 'emotion' || Boolean(snapshot.live) };
 }
 
 export function useElsaBridge({ enabled = true } = {}) {

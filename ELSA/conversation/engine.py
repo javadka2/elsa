@@ -2,9 +2,17 @@ import asyncio
 import logging
 import json
 import re
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
+
+# The Emotion Engine is a sibling package at the repository root, outside ELSA/.
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+from emotion.runtime import EmotionRuntime
 
 from config import (
     CHAT_KEEP_ALIVE,
@@ -72,6 +80,7 @@ class ConversationEngine:
     def __init__(self, *, proxy_url: str | None = None):
         self.llm = GroqProvider(proxy_url=proxy_url)
         self.router = Router(self.llm)
+        self.emotion_runtime = EmotionRuntime(llm=self.llm, model=CHAT_MODEL)
         self.messages: list[dict[str, str]] = []
         self.last_language = "fa"
         # Destructive/sensitive actions always require a real second-turn
@@ -114,6 +123,34 @@ class ConversationEngine:
                 callback(event)
             except Exception:
                 pass
+
+    def emotion_snapshot(self) -> dict | None:
+        """Return the current UI-safe emotion snapshot for the initial HUD handshake."""
+        try:
+            return self.emotion_runtime.snapshot().to_dict()
+        except Exception as error:
+            print(f"[emotion] snapshot unavailable ({type(error).__name__})", flush=True)
+            return None
+
+    async def _update_emotion_state(self, user_text: str) -> None:
+        """Appraise a new user message; failure must never block normal ALEXA chat."""
+        recent = []
+        if self.summary:
+            recent.append("Earlier conversation summary: " + self.summary[-1800:])
+        for item in self.messages[-9:-1]:
+            role = "User" if item.get("role") == "user" else "ALEXA"
+            content = str(item.get("content", "")).strip()
+            if content:
+                recent.append(f"{role}: {content[:900]}")
+        try:
+            snapshot = await self.emotion_runtime.process_user_message(
+                user_text,
+                conversation_context=recent,
+            )
+        except Exception as error:
+            print(f"[emotion] appraisal skipped ({type(error).__name__}); keeping previous state", flush=True)
+            return
+        self._emit({"type": "emotion", "snapshot": snapshot.to_dict()})
 
     async def close(self, *, unload_models: bool = False):
         # Do not let an idle conversation-summary task keep using Ollama while
@@ -187,6 +224,10 @@ class ConversationEngine:
         print(f"[latency] user_save_ms={(time.monotonic()-persistence_started)*1000:.0f}", flush=True)
         if message_id is not None:
             user_message["db_id"] = message_id
+
+        # Update mood before routing or response generation so the new state
+        # can shape this very reply. Appraisal failures are deliberately non-fatal.
+        await self._update_emotion_state(text)
 
         # A pending safety confirmation is handled before normal routing.
         # This keeps confirmation state deterministic instead of asking the LLM
@@ -962,6 +1003,12 @@ class ConversationEngine:
         tone_hint = style_hint(self._last_user_message(), self.last_language)
         if tone_hint:
             sections.append(tone_hint)
+
+        # Emotion changes expression only; it never changes facts, permissions or tool safety.
+        try:
+            sections.append(self.emotion_runtime.response_context())
+        except Exception as error:
+            print(f"[emotion] response context unavailable ({type(error).__name__})", flush=True)
 
         if self.summary:
             sections.append(

@@ -55,8 +55,17 @@ export default function EmotionIntelligence({ state, connection }) {
   const [showAll, setShowAll] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const values = state?.values && typeof state.values === 'object' ? state.values : null;
-  const hasStream = Boolean(values && Object.values(values).some((value) => typeof value === 'number' && Number.isFinite(value)));
-  const status = connection !== 'online' ? 'OFFLINE' : hasStream ? 'LIVE STREAM' : 'WAITING';
+  const hasValues = Boolean(values && Object.values(values).some((value) => typeof value === 'number' && Number.isFinite(value)));
+  const isLive = Boolean(state?.live && connection === 'online');
+  const status = connection === 'offline'
+    ? 'OFFLINE'
+    : connection !== 'online'
+      ? 'CONNECTING'
+      : isLive
+        ? 'LIVE STREAM'
+        : hasValues
+          ? 'READY'
+          : 'WAITING';
   const mode = state?.relational_mode
     ? String(state.relational_mode).replace(/[_-]+/g, ' ').toUpperCase()
     : '—';
@@ -73,7 +82,7 @@ export default function EmotionIntelligence({ state, connection }) {
       <header className="emotion-intelligence-header">
         <BrainCircuit size={21} />
         <h2>EMOTIONAL INTELLIGENCE</h2>
-        <span className={'emotion-intelligence-status' + (hasStream && connection === 'online' ? ' is-live' : '')} role="status">
+        <span className={'emotion-intelligence-status' + (isLive ? ' is-live' : '')} role="status">
           <i />{status}
         </span>
         <button
@@ -101,11 +110,6 @@ export default function EmotionIntelligence({ state, connection }) {
         </div>
 
         <div className="emotion-intelligence-body" aria-live="polite">
-          {!hasStream && (
-            <div className="emotion-intelligence-empty">
-              {connection === 'online' ? 'AWAITING LIVE EMOTION STREAM FROM ENGINE' : 'CONNECT ENGINE TO RECEIVE EMOTION DATA'}
-            </div>
-          )}
           {emotions.map((emotion) => {
             const rawValue = values?.[emotion.id];
             const hasValue = typeof rawValue === 'number' && Number.isFinite(rawValue);
@@ -133,7 +137,7 @@ export default function EmotionIntelligence({ state, connection }) {
 
         <footer className="emotion-intelligence-footer">
           <span><Layers size={12} /><b>ACTIVE</b> {activeCount}</span>
-          <span><Activity size={12} /><b>DIMENSIONS</b> {hasStream ? Object.keys(values).length : '—'}</span>
+          <span><Activity size={12} /><b>DIMENSIONS</b> {hasValues ? Object.keys(values).length : '—'}</span>
           <span><Timer size={12} /><b>UPDATED</b> {updatedAt}</span>
         </footer>
       </>}

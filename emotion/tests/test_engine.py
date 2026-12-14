@@ -25,8 +25,8 @@ class EmotionEngineTests(unittest.TestCase):
             ),
             now=BASE_TIME,
         )
-        self.assertEqual(snapshot.value(Emotion.JOY), 58.0)
-        self.assertEqual(snapshot.value(Emotion.AFFECTION), 58.5)
+        self.assertEqual(snapshot.value(Emotion.JOY), 62.0)
+        self.assertEqual(snapshot.value(Emotion.AFFECTION), 65.5)
 
     def test_no_change_is_a_valid_appraisal(self):
         engine = EmotionEngine(updated_at=BASE_TIME)
@@ -53,10 +53,10 @@ class EmotionEngineTests(unittest.TestCase):
             ),
             now=BASE_TIME,
         )
-        self.assertEqual(snapshot.value(Emotion.HURT), 12.0)
-        self.assertEqual(snapshot.value(Emotion.ANGER), 10.5)
-        self.assertEqual(snapshot.value(Emotion.TRUST), 49.0)
-        self.assertEqual(snapshot.value(Emotion.HOPE), 59.0)
+        self.assertEqual(snapshot.value(Emotion.HURT), 11.0)
+        self.assertEqual(snapshot.value(Emotion.ANGER), 8.5)
+        self.assertEqual(snapshot.value(Emotion.TRUST), 52.0)
+        self.assertEqual(snapshot.value(Emotion.HOPE), 64.0)
 
     def test_values_are_bounded_even_for_large_model_selected_change(self):
         engine = EmotionEngine(
@@ -78,7 +78,7 @@ class EmotionEngineTests(unittest.TestCase):
             updated_at=BASE_TIME,
         )
         snapshot = engine.snapshot(now=BASE_TIME + timedelta(hours=10))
-        self.assertAlmostEqual(snapshot.value(Emotion.JOY), 68.0, delta=0.1)
+        self.assertAlmostEqual(snapshot.value(Emotion.JOY), 70.0, delta=0.1)
 
     def test_time_cannot_move_backwards(self):
         engine = EmotionEngine(updated_at=BASE_TIME)
@@ -132,6 +132,18 @@ class EmotionEngineTests(unittest.TestCase):
         self.assertEqual(snapshot.relational_mode, "sulking")
         self.assertEqual(snapshot.response_profile.tone, "reserved")
         self.assertLessEqual(snapshot.response_profile.teasing, 16.0)
+        self.assertTrue(any("pointed remark" in marker for marker in snapshot.response_profile.style_markers))
+
+    def test_intense_anger_overrides_sulking_mode(self):
+        engine = EmotionEngine(
+            initial_values={
+                Emotion.HURT: 70.0,
+                Emotion.RESENTMENT: 80.0,
+                Emotion.ANGER: 85.0,
+            },
+            updated_at=BASE_TIME,
+        )
+        self.assertEqual(engine.snapshot(now=BASE_TIME).relational_mode, "angry")
 
     def test_personality_is_stable_when_mood_changes(self):
         personality = PersonalityProfile(
@@ -163,7 +175,7 @@ class EmotionEngineTests(unittest.TestCase):
             now=BASE_TIME,
         )
         restored = EmotionEngine.from_state(engine.export_state())
-        self.assertEqual(restored.snapshot(now=BASE_TIME).value(Emotion.JOY), 60.0)
+        self.assertEqual(restored.snapshot(now=BASE_TIME).value(Emotion.JOY), 64.0)
         self.assertEqual(len(restored.memories), 1)
         self.assertEqual(restored.memories[0].memory_id, "shared-success")
         self.assertEqual(

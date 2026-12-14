@@ -84,11 +84,11 @@ class EmotionContractTests(unittest.TestCase):
         )
 
         self.assertEqual(appraiser.received_state.relational_mode, "sulking")
-        self.assertEqual(appraiser.received_personality.value(PersonalityTrait.WARMTH), 72.0)
+        self.assertEqual(appraiser.received_personality.value(PersonalityTrait.WARMTH), 78.0)
         self.assertEqual(appraiser.received_context, ("Earlier disagreement",))
         self.assertEqual(snapshot.value(Emotion.HURT), 65.0)
-        self.assertEqual(snapshot.value(Emotion.ANGER), 12.0)
-        self.assertEqual(snapshot.value(Emotion.TRUST), 52.0)
+        self.assertEqual(snapshot.value(Emotion.ANGER), 10.0)
+        self.assertEqual(snapshot.value(Emotion.TRUST), 55.0)
 
     def test_same_message_can_have_different_effect_in_different_states(self):
         appraiser = ContextAwareAppraiser()

@@ -1,0 +1,32 @@
+name: Emotion Engine and HUD validation
+
+on:
+  push:
+    branches:
+      - feature/emotion-engine
+    paths:
+      - "emotion/**"
+      - "ELSA/conversation/engine.py"
+      - "ELSA/bridge.py"
+      - "ui/**"
+      - ".github/workflows/emotion-engine.yml"
+
+jobs:
+  emotion-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Emotion Engine and minimal host seam
+        run: python -m py_compile emotion/*.py ELSA/conversation/engine.py ELSA/bridge.py
+      - name: Run isolated Emotion Engine tests
+        run: python -m unittest discover -s emotion/tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build HUD
+        run: cd ui && npm ci --ignore-scripts && npm run build
