@@ -697,7 +697,9 @@ def _quote_matches_excerpt(quote, excerpt):
 
 def _quoted_value_matches(value, quote):
     """Check that a short competing value is copied verbatim from its quote."""
-    if not isinstance(value, str) or not 2 <= len(value.strip()) <= 100:
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 100:
+        return False
+    if len(value.strip()) == 1 and not value.strip().isalnum():
         return False
     normalized_value = re.sub(r"\s+", " ", value).strip().casefold()
     normalized_quote = re.sub(r"\s+", " ", str(quote or "")).strip().casefold()
@@ -785,6 +787,8 @@ def _validated_semantic_conflicts(payload, evidence_by_id, source_by_id, sentenc
             continue
         value_a, value_b = item.get("value_a"), item.get("value_b")
         if not _quoted_value_matches(value_a, quote_a) or not _quoted_value_matches(value_b, quote_b):
+            continue
+        if _conflict_value_key(value_a) == _conflict_value_key(value_b):
             continue
         normalized_value_a = _conflict_value_key(item.get("normalized_value_a"))
         normalized_value_b = _conflict_value_key(item.get("normalized_value_b"))

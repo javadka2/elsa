@@ -501,6 +501,17 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
         {row["id"]:row for row in unrelated}, 1
     )
     assert accepted == [] and affected == set()
+    assert web._quoted_value_matches("1", "The series has 1 season.")
+    assert not web._quoted_value_matches("", "The series has no seasons.")
+    same_raw_values = dict(
+        valid_shape, value_a="Alice Brown", value_b="Alice Brown",
+        normalized_value_a="alice_brown", normalized_value_b="ben_carter",
+    )
+    accepted, affected = web._validated_semantic_conflicts(
+        {"conflicts":[same_raw_values]}, {row["id"]:row for row in evidence},
+        {row["id"]:row for row in unrelated}, 1
+    )
+    assert accepted == [] and affected == set()
 
 
 async def test_synthesis_audit_omits_unsupported_details_and_flags_conflicts():
