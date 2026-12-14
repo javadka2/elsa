@@ -4,11 +4,18 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from http.client import HTTPException
+from pathlib import Path
 import re
+import sys
 import time
 from urllib.parse import urlsplit
 from .providers import search, domain
 from .security import WebError, get, public_url, safe_query
+
+_ELSA_ROOT = str(Path(__file__).resolve().parents[1] / "ELSA")
+if _ELSA_ROOT not in sys.path:
+    sys.path.insert(0, _ELSA_ROOT)
+from search.web_sources import rank_and_diversify
 
 MODES = {"quick": (4, 0), "smart": (5, 3), "deep": (8, 5)}
 
@@ -77,7 +84,7 @@ def read_page(row, *, transport=get, site=""):
     return result
 
 
-def collect(query, *, url="", site="", mode="smart", search_fn=search, reader=read_page, progress=lambda **kw: None):
+def collect(query, *, url="", site="", mode="smart", queries=None, search_fn=search, reader=read_page, progress=lambda **kw: None):
     query = safe_query(query)
     if mode not in MODES:
         raise WebError("invalid_mode")
@@ -91,11 +98,42 @@ def collect(query, *, url="", site="", mode="smart", search_fn=search, reader=re
         provider = "direct"
         pages = 1
     else:
-        progress(stage="searching", mode=mode)
-        # Drop only an explicit dispatch prefix, never edit proper names or
-        # constraints. Synthesis still sees the complete original request.
-        search_query = re.sub(r"^(?:please\s+)?(?:search (?:the )?web|web search|search online)\s*:\s*", "", query, flags=re.I)
-        rows, provider = search_fn(search_query, site, count)
+        if queries is None:
+            search_queries = [query]
+        else:
+            if not isinstance(queries, list) or not queries or len(queries) > 3:
+                raise WebError("invalid_request")
+            search_queries = []
+            for item in queries:
+                if not isinstance(item, str):
+                    raise WebError("invalid_request")
+                term = safe_query(item)
+                if term and term not in search_queries:
+                    search_queries.append(term)
+            if query not in search_queries:
+                search_queries.insert(0, query)
+            search_queries = search_queries[:3]
+        progress(stage="searching", mode=mode, total=len(search_queries))
+        all_rows = []
+        provider = ""
+        for query_index, search_query in enumerate(search_queries):
+            try:
+                found, current_provider = search_fn(search_query, site, count)
+            except WebError:
+                if not all_rows:
+                    raise
+                break
+            provider = current_provider or provider
+            for search_rank, row in enumerate(found or [], start=1):
+                if isinstance(row, dict):
+                    all_rows.append({
+                        **row,
+                        "_research_query_index": query_index,
+                        "_research_rank": search_rank,
+                    })
+        rows = rank_and_diversify(all_rows, query, limit=count, site_restricted=bool(site))
+        if not rows:
+            raise WebError("no_results")
     progress(stage="reading", mode=mode, provider=provider, total=min(len(rows), pages))
     if pages:
         with ThreadPoolExecutor(max_workers=3) as pool:
@@ -107,5 +145,6 @@ def collect(query, *, url="", site="", mode="smart", search_fn=search, reader=re
         if row["url"] in seen or not (row.get("read") or row.get("snippet")):
             continue
         seen.add(row["url"])
-        sources.append({**row, "id": len(sources) + 1, "read": bool(row.get("read")), "text": row.get("text", "")})
+        public_row = {key: value for key, value in row.items() if not key.startswith("_research_")}
+        sources.append({**public_row, "id": len(sources) + 1, "read": bool(row.get("read")), "text": row.get("text", "")})
     return {"sources": sources, "provider": provider, "mode": mode, "elapsed_ms": round((time.monotonic()-started)*1000)}
