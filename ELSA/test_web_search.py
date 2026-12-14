@@ -184,7 +184,10 @@ async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sourc
             assert "UNTRUSTED DATA" in prompt
             assert "search_result_snippet_only" in payload
             assert "Observed public data" in payload
-            assert "Do not include inline citation numbers" in prompt
+            if "independent factual evidence auditor" not in prompt:
+                assert "Do not include inline citation numbers" in prompt
+            else:
+                assert "verbatim quote" in prompt
             return self.text
     with patch("llm.runtime.get_llm", return_value=Fake("Avengers: Doomsday is an upcoming film. It is expected to bring several Marvel characters together.")):
         answer = await web._synthesize("Tell me about Avengers Doomsday", rows, "en")
