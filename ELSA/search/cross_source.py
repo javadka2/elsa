@@ -101,7 +101,7 @@ async def prepare_cross_source(
                 continue
             stat = path.stat()
             text = await asyncio.to_thread(extract_text, path, max_chars=60_000)
-        except (OSError, RuntimeError, ValueError):
+        except Exception:
             continue
         excerpt = select_relevant_excerpt(text, topic, MAX_LOCAL_EXCERPT_CHARS)
         if not excerpt:
@@ -157,6 +157,52 @@ def prepared_snapshot_is_current(prepared: dict) -> bool:
         ):
             return False
     return True
+
+
+def make_consent_manifest(prepared: dict) -> dict:
+    """Keep only local identity and snapshot metadata while waiting for consent."""
+    documents = []
+    for row in prepared.get("documents", []):
+        documents.append({
+            "id": row["id"],
+            "name": row["name"],
+            "path": row["path"],
+            "size": row["size"],
+            "mtime_ns": row["mtime_ns"],
+            "inode": row["inode"],
+            "excerpt_chars": len(row["excerpt"]),
+        })
+    return {
+        "documents": documents,
+        # Web evidence is public and is already retained in the hybrid result.
+        "sources": list(prepared.get("sources") or []),
+    }
+
+
+async def rehydrate_local_excerpts(manifest: dict, topic: str) -> dict:
+    """Re-read local excerpts only after approval and verify the consented snapshot."""
+    if not prepared_snapshot_is_current(manifest):
+        raise RuntimeError("local_file_changed_after_consent")
+
+    documents = []
+    for row in manifest.get("documents", []):
+        path = Path(str(row["path"])).resolve(strict=True)
+        text = await asyncio.to_thread(extract_text, path, max_chars=60_000)
+        excerpt = select_relevant_excerpt(text, topic, MAX_LOCAL_EXCERPT_CHARS)
+        try:
+            stat = path.stat()
+        except OSError as error:
+            raise RuntimeError("local_file_changed_after_consent") from error
+        if (
+            not excerpt
+            or len(excerpt) != row.get("excerpt_chars")
+            or stat.st_size != row.get("size")
+            or stat.st_mtime_ns != row.get("mtime_ns")
+            or getattr(stat, "st_ino", 0) != row.get("inode")
+        ):
+            raise RuntimeError("local_file_changed_after_consent")
+        documents.append({**row, "excerpt": excerpt})
+    return {"documents": documents, "sources": list(manifest.get("sources") or [])}
 
 
 def _parse_json(raw: object) -> dict | None:
