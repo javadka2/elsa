@@ -249,6 +249,8 @@ class GroqProvider:
             output = GROQ_EXPERT_MAX_COMPLETION_TOKENS
         if purpose == "app_agent":
             output = min(output, GROQ_APP_MAX_COMPLETION_TOKENS)
+        elif purpose == "emotion":
+            output = min(output, 384)
         elif purpose == "summary":
             output = min(output, GROQ_SUMMARY_MAX_COMPLETION_TOKENS)
         elif purpose == "web_search":
@@ -287,7 +289,7 @@ class GroqProvider:
         payload["messages"] = self._normalize_messages(fitted, allow_image_upload=self.allow_image_upload)
         payload["max_completion_tokens"] = cap
         effort = self._reasoning_effort(model)
-        if effort and purpose in {"app_agent", "summary", "web_search"}:
+        if effort and purpose in {"app_agent", "emotion", "summary", "web_search"}:
             effort = "low"
         if effort:
             payload["reasoning_effort"] = effort
@@ -603,13 +605,13 @@ class GroqProvider:
 
     def _purpose(self, model: str, purpose: str | None) -> str:
         # Explicit role labels avoid confusing Chat and Expert sharing a model.
-        if purpose in {"router", "chat", "expert", "vision", "app_agent", "summary", "search", "web_search"}:
+        if purpose in {"router", "chat", "expert", "vision", "app_agent", "emotion", "summary", "search", "web_search"}:
             return purpose
         return "router" if model == ROUTER_MODEL else "vision" if model == VISION_MODEL else "chat"
 
     async def chat(self, model, messages, **kwargs) -> str:
         purpose = self._purpose(model, kwargs.pop("purpose", None))
-        background = purpose == "summary"
+        background = purpose in {"emotion", "summary"}
         budget = self._rate_budget()
         attempt = 0
         wait_spent = 0.0
