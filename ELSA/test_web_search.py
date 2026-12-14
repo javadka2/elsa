@@ -359,30 +359,60 @@ async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sourc
     rows = [{"id":1,"title":"Source A","read":False,
              "snippet":"Observed public data. Avengers Doomsday is an upcoming film and is expected to bring several Marvel characters together. This is a supported factual statement based on the observed public data.",
              "url":"https://example.com/a"}]
+
+    def response(answer, claims):
+        return json.dumps({"answer":answer,"claims":claims,"conflicts":[]})
+
     class Fake:
         def __init__(self, text):
             self.text = text
+            self.calls = 0
+            self.prompts = []
         async def chat(self, **kw):
-            prompt = kw["messages"][0]["content"]
-            payload = kw["messages"][1]["content"]
-            assert "UNTRUSTED DATA" in prompt
-            assert "search_result_snippet_only" in payload
-            assert "Observed public data" in payload
-            if "independent factual evidence auditor" not in prompt:
-                assert "Do not include inline citation numbers" in prompt
-            else:
-                assert "verbatim quote" in prompt
+            self.calls += 1
+            self.prompts.append("\n".join(str(m.get("content", "")) for m in kw["messages"]))
             return self.text
-    with patch("llm.runtime.get_llm", return_value=Fake("Avengers: Doomsday is an upcoming film. It is expected to bring several Marvel characters together.")):
+
+    answer_text = "Avengers: Doomsday is an upcoming film. It is expected to bring several Marvel characters together."
+    quote = "Avengers Doomsday is an upcoming film and is expected to bring several Marvel characters together."
+    fake = Fake(response(answer_text, [
+        {"index":0,"verdict":"supported","evidence":[{"source_id":1,"quote":quote}]},
+        {"index":1,"verdict":"supported","evidence":[{"source_id":1,"quote":quote}]},
+    ]))
+    with patch("llm.runtime.get_llm", return_value=fake):
         answer = await web._synthesize("Tell me about Avengers Doomsday", rows, "en")
-    assert answer == "Avengers: Doomsday is an upcoming film. It is expected to bring several Marvel characters together."
-    with patch("llm.runtime.get_llm", return_value=Fake("This is a supported factual statement [99] https://fabricated.example.org")):
-        assert await web._synthesize("Public question", rows, "en") == "This is a supported factual statement"
-    with patch("llm.runtime.get_llm", return_value=Fake(
-        "This is a supported factual statement [1]." + chr(10) + chr(10)
-        + "Sources:" + chr(10) + "[1] Source A — https://example.com/a"
-    )):
-        assert await web._synthesize("Public question", rows, "en") == "This is a supported factual statement."
+    assert answer == answer_text
+    assert fake.calls == 1
+    assert "UNTRUSTED DATA" in fake.prompts[0]
+    assert "search_result_snippet_only" in fake.prompts[0]
+    assert "Observed public data" in fake.prompts[0]
+    assert "Return only JSON" in fake.prompts[0]
+
+    cleaned_response = response(
+        "This is a supported factual statement [99] https://fabricated.example.org",
+        [{"index":0,"verdict":"supported","evidence":[{
+            "source_id":1,
+            "quote":"This is a supported factual statement based on the observed public data.",
+        }]}],
+    )
+    fake = Fake(cleaned_response)
+    with patch("llm.runtime.get_llm", return_value=fake):
+        cleaned = await web._synthesize("Public question", rows, "en")
+    assert cleaned == "This is a supported factual statement"
+    assert fake.calls == 1
+
+    source_block_response = response(
+        "This is a supported factual statement [1].\n\nSources:\n[1] Source A — https://example.com/a",
+        [{"index":0,"verdict":"supported","evidence":[{
+            "source_id":1,
+            "quote":"This is a supported factual statement based on the observed public data.",
+        }]}],
+    )
+    fake = Fake(source_block_response)
+    with patch("llm.runtime.get_llm", return_value=fake):
+        cleaned = await web._synthesize("Public question", rows, "en")
+    assert cleaned == "This is a supported factual statement."
+    assert fake.calls == 1
 
 
 async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
@@ -398,7 +428,8 @@ async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
         "It is scheduled for release in 2026. "
         "Robert Downey Jr returns as Doctor Doom."
     )
-    verification = {
+    payload = {
+        "answer": draft,
         "claims": [
             {"index":0,"verdict":"supported","evidence":[
                 {"source_id":1,"quote":"Avengers Doomsday is an upcoming Marvel film."},
@@ -410,15 +441,16 @@ async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
             {"index":2,"verdict":"supported","evidence":[
                 {"source_id":1,"quote":"Robert Downey Jr returns as Doctor Doom."}
             ]},
-        ]
+        ],
+        "conflicts": [],
     }
     class Fake:
         def __init__(self):
-            self.responses = [draft, json.dumps(verification)]
+            self.response = json.dumps(payload)
             self.prompts = []
         async def chat(self, **kw):
             self.prompts.append("\n".join(str(message.get("content", "")) for message in kw["messages"]))
-            return self.responses.pop(0)
+            return self.response
     fake = Fake()
     audit = {}
     with patch("llm.runtime.get_llm", return_value=fake):
@@ -435,11 +467,11 @@ async def test_synthesis_semantically_verifies_claims_with_verbatim_quotes():
     assert audit["support"][0]["source_ids"] == [1]
     assert audit["source_independence"][0]["status"] == "likely_syndicated"
     assert audit["source_independence"][1]["status"] == "likely_syndicated"
-    assert "publisher_domain" in fake.prompts[1]
-    assert "likely_syndicated" in fake.prompts[1]
-    assert len(fake.prompts) == 2
-    assert "complete factual claim" in fake.prompts[1]
-    assert "verbatim quote" in fake.prompts[1]
+    assert "publisher_domain" in fake.prompts[0]
+    assert "likely_syndicated" in fake.prompts[0]
+    assert len(fake.prompts) == 1
+    assert "complete sentence" in fake.prompts[0]
+    assert "exact contiguous quote" in fake.prompts[0]
 
 
 async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claims():
@@ -484,11 +516,11 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
     }
     class Fake:
         def __init__(self):
-            self.responses = [draft, json.dumps(verification)]
+            self.response = json.dumps({"answer": draft, **verification})
             self.prompts = []
         async def chat(self, **kw):
-            self.prompts.append(kw["messages"][0]["content"])
-            return self.responses.pop(0)
+            self.prompts.append("\n".join(str(message.get("content", "")) for message in kw["messages"]))
+            return self.response
     fake, audit = Fake(), {}
     with patch("llm.runtime.get_llm", return_value=fake):
         answer = await web._synthesize(
@@ -506,8 +538,9 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
                and item["values"] == ["Alice Brown", "Ben Carter"]
                for item in audit["possible_conflicts"])
     assert audit["source_authority"][0]["tier"] == "unclassified"
-    assert "material disagreements about the same real-world subject" in fake.prompts[1]
-    assert "do not require a shared verbatim proposition phrase" in fake.prompts[1]
+    assert len(fake.prompts) == 1
+    assert "material disagreements about the same subject" in fake.prompts[0]
+    assert "different versions" in fake.prompts[0]
 
     same_publisher = [
         {"id":1,"url":"https://alpha.example.com/a"},
