@@ -120,6 +120,43 @@ def test_retrieval_modes_direct_and_progress():
     rejects(lambda: service.collect("test", mode="unbounded"), "invalid_mode")
 
 
+def test_multi_query_collect_deduplicates_and_selects_relevant_diverse_sources():
+    calls = []
+    read = []
+
+    def search(query, site, count):
+        calls.append(query)
+        if query == "main research query":
+            return [
+                {"url":"https://alpha.example/a?utm_source=one","title":"Main research query Alpha","snippet":"Main research query facts","date":"","provider":"fixture"},
+                {"url":"https://beta.example/b","title":"Main research query Beta","snippet":"Main research query facts","date":"","provider":"fixture"},
+            ], "fixture"
+        return [
+            {"url":"https://www.alpha.example/a#copy","title":"Duplicate Alpha","snippet":"Duplicate","date":"","provider":"fixture"},
+            {"url":"https://gamma.example/c","title":"Main research query Gamma","snippet":"Main research query facts","date":"","provider":"fixture"},
+            {"url":"https://beta.example/d","title":"Main research query Beta follow-up","snippet":"Main research query facts","date":"","provider":"fixture"},
+        ], "fixture"
+
+    def reader(row, *, site):
+        read.append(row["url"])
+        return {**row, "read":True, "text":("Verified " + row["title"] + " ") * 20}
+
+    result = service.collect(
+        "main research query",
+        queries=["main research query", "independent research query"],
+        mode="smart",
+        search_fn=search,
+        reader=reader,
+    )
+    assert calls == ["main research query", "independent research query"]
+    assert len(result["sources"]) == 4
+    hosts = [urlsplit(row["url"]).hostname.replace("www.", "") for row in result["sources"]]
+    assert len(set(hosts)) == 3, hosts
+    assert len(read) == 3
+    assert all(row["read"] for row in result["sources"][:3])
+    assert all("_research_rank" not in row for row in result["sources"])
+
+
 def test_redirect_policy_and_body_limit():
     class Response:
         def __init__(self, status, headers, body=b""):
