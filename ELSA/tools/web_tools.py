@@ -1641,10 +1641,10 @@ async def _hybrid_compare(
             )
         if blocked_documents:
             prompt += (
-                "\\n\\nاسناد حذف‌شده به‌دلیل الگوهای حساس (متن آن‌ها ارسال نمی‌شود): "
+                "\n\nاسناد حذف‌شده به‌دلیل الگوهای حساس (متن آن‌ها ارسال نمی‌شود): "
                 + "، ".join(blocked_documents)
                 if language == "fa" else
-                "\\n\\nExcluded for sensitive-looking content (their text will not be sent): "
+                "\n\nExcluded for sensitive-looking content (their text will not be sent): "
                 + ", ".join(blocked_documents)
             )
         return ToolResult(
