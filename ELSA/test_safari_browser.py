@@ -127,6 +127,38 @@ def test_stale_search_engine_titles_are_not_article_evidence():
     assert not safari._is_search_engine_title("Google Pixel news and reviews")
 
 
+def test_collect_rejects_stale_google_title_and_uses_the_result_title():
+    article_text = (
+        "The football federation confirmed that the national cup final will be played in Berlin "
+        "after stadium officials approved the revised schedule. Organizers said the match-day "
+        "transport plan will be published before tickets go on general sale."
+    )
+    runner = FakeRunner([
+        search_response(),
+        page_response(
+            "https://example.com/a",
+            "https://example.com/a",
+            "latest football news - Google Search",
+            article_text,
+        ),
+        page_response(
+            "https://example.org/b",
+            "https://example.org/b",
+            "Example B article",
+            article_text,
+        ),
+        "{}",
+    ])
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        result = safari.collect("latest football news", mode="smart", runner=runner)
+    first, second = result["sources"]
+    assert first["title"] == "Example A"
+    assert first["read"] is False
+    assert first["text"] == ""
+    assert second["title"] == "Example B article"
+    assert second["read"] is True
+
+
 def test_search_provider_owned_service_hosts_are_filtered():
     assert safari._is_search_engine_owned_host("support.google.com", "www.google.com")
     assert safari._is_search_engine_owned_host("accounts.google.com", "www.google.com")
@@ -650,6 +682,7 @@ def main():
     test_search_parser_filters_engine_and_private_urls()
     test_safari_query_normalization_is_not_hardcoded_to_imdb()
     test_stale_search_engine_titles_are_not_article_evidence()
+    test_collect_rejects_stale_google_title_and_uses_the_result_title()
     test_search_provider_owned_service_hosts_are_filtered()
     test_site_scope_and_redirect_unwrap()
     test_page_scripts_use_semantic_dom_and_bounded_html_fallback()
@@ -671,7 +704,7 @@ def main():
     test_cancelled_request_stops_before_touching_safari()
     test_open_link_uses_new_safari_tab_and_keeps_it_open()
     test_open_link_fails_closed_for_private_urls_and_when_safari_is_closed()
-    print("Safari browser adapter offline checks passed (23/23)")
+    print("Safari browser adapter offline checks passed (24/24)")
 
 
 if __name__ == "__main__":
