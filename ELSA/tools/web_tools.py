@@ -20,8 +20,8 @@ from urllib.parse import urlsplit
 from tools.result import ToolResult
 from search.web_query import requested_site, understand_web_query, research_queries
 from search.web_sources import (
-    authority_profile, domain_key, source_independence_profiles,
-    source_relationship, topic_authority_profile,
+    authority_profile, canonical_url, domain_key, source_content_similarity,
+    source_independence_profiles, source_relationship, topic_authority_profile,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1430,9 +1430,12 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
             return _failure("network_or_provider_error", language)
         if result.get("type") == "error":
             return _failure(result.get("code", "network_or_provider_error"), language)
-    sources = []
+    source_by_url = {}
     for row in result.get("sources", [])[:8]:
         if not _safe_source(row):
+            continue
+        canonical = canonical_url(row["url"])
+        if not canonical:
             continue
         links = []
         seen_links = set()
@@ -1441,10 +1444,33 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
             if safe_link and safe_link["url"] not in seen_links:
                 links.append(safe_link)
                 seen_links.add(safe_link["url"])
-        sources.append({"id": len(sources) + 1, "url": row["url"], "title": _source_display_title(row),
-                        "snippet": str(row.get("snippet", ""))[:450], "date": str(row.get("date", ""))[:60],
-                        "text": str(row.get("text", ""))[:9000], "read": row.get("read") is True,
-                        "authority": authority_profile(row), "links": links})
+        candidate = {
+            "url": row["url"],
+            "title": _source_display_title(row),
+            "snippet": str(row.get("snippet", ""))[:450],
+            "date": str(row.get("date", ""))[:60],
+            "text": str(row.get("text", ""))[:9000],
+            "read": row.get("read") is True,
+            "authority": authority_profile(row),
+            "links": links,
+        }
+        existing = source_by_url.get(canonical)
+        quality = (bool(candidate["read"]), len(candidate["text"]), len(candidate["snippet"]))
+        existing_quality = (
+            (bool(existing["read"]), len(existing["text"]), len(existing["snippet"]))
+            if existing else None
+        )
+        if existing is None or quality > existing_quality:
+            source_by_url[canonical] = candidate
+
+    sources = []
+    for candidate in source_by_url.values():
+        # A redirect can make distinct result URLs resolve to the same article.
+        # Re-check content after reading, before exposing source cards or evidence.
+        if any(source_content_similarity(candidate, chosen) >= 0.90 for chosen in sources):
+            continue
+        candidate["id"] = len(sources) + 1
+        sources.append(candidate)
     if not sources:
         return _failure("no_sources", language)
     if not followup and isinstance(cache, dict) and result.get("provider") != "cache":
