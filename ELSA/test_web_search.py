@@ -782,6 +782,7 @@ async def test_hybrid_comparison_requires_separate_one_time_consent():
     }
     with patch("config.GROQ_ALLOW_FILE_CONTENT_UPLOAD", True), \
          patch.object(cross_source, "prepare_cross_source", new=AsyncMock(return_value=prepared)) as prepare, \
+         patch.object(cross_source, "rehydrate_local_excerpts", new=AsyncMock(return_value=prepared)) as rehydrate, \
          patch.object(cross_source, "compare_cross_source", new=AsyncMock(return_value={
              "findings": [], "local_excerpt_chars": 45, "web_excerpt_chars": 45,
              "model_verification": "quote_validated",
@@ -800,6 +801,8 @@ async def test_hybrid_comparison_requires_separate_one_time_consent():
         args = consent.data["confirm_action"]["arguments"]
         assert args["action"] == "compare" and args["confirm"] is False
         assert args["approval_id"]
+        pending_manifest = first_context["next"]["pending_cross_source"]["prepared"]
+        assert "excerpt" not in pending_manifest["documents"][0]
         assert "private-plan.txt" in consent.text
         assert "no local text will be sent to Safari" in consent.text
         prepare.assert_awaited_once()
@@ -816,6 +819,7 @@ async def test_hybrid_comparison_requires_separate_one_time_consent():
             web.web_context.reset(token)
 
         assert completed.ok
+        rehydrate.assert_awaited_once()
         compare.assert_awaited_once()
         assert "No direct agreement or contradiction" in completed.text
         assert completed.data["cross_source"]["one_time_user_approval"] is True
@@ -840,6 +844,14 @@ async def test_router_dispatches_hybrid_comparison_followup():
     )
     assert action["tool"] == "hybrid_search"
     assert action["arguments"]["action"] == "compare"
+
+    fresh_search = await router.route(
+        "Compare my files and the web for a new Docker migration plan",
+        messages=[{"role": "user", "content": "Compare my files and the web for a new Docker migration plan"}],
+        tool_activity=[{"tool": "hybrid_search", "status": "completed"}],
+    )
+    assert fresh_search["tool"] == "hybrid_search"
+    assert fresh_search["arguments"].get("action", "search") == "search"
 
 
 def main():
