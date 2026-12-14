@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .base import TTSEngine, TTSError
-from emotion.voice import VoiceExpressionProfile, fish_direction_stream
+from emotion.voice import LiveVoiceExpression, VoiceExpressionProfile, fish_direction_stream
 
 
 def _is_persian_text(text: str) -> bool:
@@ -44,7 +44,10 @@ class FishTTS(TTSEngine):
             raise TTSError("FISH_API_KEY is not set")
 
     @staticmethod
-    def _profile(expression: Mapping[str, Any] | None) -> VoiceExpressionProfile:
+    def _profile(expression: Mapping[str, Any] | LiveVoiceExpression | None) -> VoiceExpressionProfile:
+        if isinstance(expression, LiveVoiceExpression):
+            profile, _ = expression.snapshot()
+            return profile
         return VoiceExpressionProfile.from_dict(expression)
 
     def speak(self, text_chunks: Iterable[str], *, expression=None) -> None:
@@ -72,8 +75,11 @@ class FishTTS(TTSEngine):
         is_persian = _is_persian_text(str(first_chunk or ""))
         language = self.language_fa if is_persian else None
         model = self.model_fa if is_persian else self.model
+        # Keep the live source connected: later sentence chunks can carry
+        # a new direction tag if the bridge updates the emotional state mid-reply.
+        direction_source = expression if isinstance(expression, LiveVoiceExpression) else profile
         tagged_chunks = fish_direction_stream(
-            itertools.chain((first_chunk,), chunks), profile
+            itertools.chain((first_chunk,), chunks), direction_source
         )
         client = None
         player = PCMPlayer(self.sample_rate, self.device)
