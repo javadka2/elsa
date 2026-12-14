@@ -72,7 +72,14 @@ def main(with_wake=True):
 
     def describe_voice(tcfg: dict) -> str:
         fish = tcfg.get("fish", {})
-        return f"voice {str(fish.get('voice_id', ''))[:8]}…, Persian voice {str(fish.get('voice_id_fa') or 'same')[:8]}, model {fish.get('model', 's2.1-pro')}"
+        voice_en = str(fish.get("voice_id", ""))[:8]
+        voice_fa = str(fish.get("voice_id_fa") or fish.get("voice_id", ""))[:8]
+        model_en = fish.get("model", "s2.1-pro")
+        model_fa = fish.get("model_fa", model_en)
+        return (
+            f"English voice {voice_en}… / model {model_en}; "
+            f"Persian voice {voice_fa}… / model {model_fa}"
+        )
 
     print(f"[voice] speaking with {describe_voice(tts.cfg)}", flush=True)
 
