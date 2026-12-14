@@ -10,7 +10,12 @@ from typing import Iterable, Iterator
 _TAIL_WORD = re.compile(r"\w+$", re.UNICODE)
 
 
-def pronounce_stream(chunks: Iterable[str], mapping: dict | None) -> Iterator[str]:
+def pronounce_stream(
+    chunks: Iterable[str],
+    mapping: dict | None,
+    *,
+    preserve_chunks: bool = False,
+) -> Iterator[str]:
     if not mapping:
         yield from chunks
         return
@@ -25,6 +30,14 @@ def pronounce_stream(chunks: Iterable[str], mapping: dict | None) -> Iterator[st
 
     def fix(text: str) -> str:
         return pattern.sub(lambda m: lowered[m.group(0).casefold()], text)
+
+    # Live emotion-aware TTS receives sentence-sized chunks from clean_stream.
+    # Preserve those boundaries so direction updates can be applied only between
+    # sentences; the ordinary path retains cross-chunk word repair.
+    if preserve_chunks:
+        for chunk in chunks:
+            yield fix(str(chunk or ""))
+        return
 
     pending = ""
     for chunk in chunks:
