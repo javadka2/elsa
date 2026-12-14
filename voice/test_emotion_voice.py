@@ -6,6 +6,7 @@ import types
 import unittest
 from unittest.mock import patch
 
+from emotion.voice import LiveVoiceExpression
 from voice.bridge.listener import ChatSpeaker
 from voice.bridge.elsa_client import Reply
 from voice.tts.manager import TTSManager
@@ -107,10 +108,24 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         speaker.handle({"type": "emotion", "id": "turn-1", "voice_expression": profile})
         speaker.handle({"type": "chunk", "id": "turn-1", "text": "Hello."})
         stream = speaker._sessions["turn-1"]
-        self.assertEqual(stream.voice_expression, profile)
+        self.assertEqual(stream.voice_expression.to_dict(), profile)
         speaker.handle({"type": "done", "id": "turn-1", "text": "Hello."})
         self.assertTrue(stream.closed)
         self.assertEqual(stream.voice_expression, profile)
+
+    def test_late_emotion_event_updates_a_reply_that_is_still_speaking(self):
+        speaker = ChatSpeaker(
+            "ws://localhost", lambda chunks, expression=None: None,
+            lambda: None, {},
+        )
+        initial = {"tone": "balanced", "direction": "natural", "speed": 1.0}
+        updated = {"tone": "gentle", "direction": "soft and gentle", "speed": 0.97}
+        speaker.handle({"type": "chunk", "id": "turn-2", "text": "First sentence. "})
+        stream = speaker._sessions["turn-2"]
+        speaker.handle({"type": "done", "id": "turn-2", "text": "First sentence. "})
+        speaker._current = stream
+        speaker.handle({"type": "emotion", "id": "turn-2", "voice_expression": updated})
+        self.assertEqual(stream.voice_expression.to_dict(), updated)
 
     def test_own_voice_turn_updates_default_without_leaking_turn_state(self):
         speaker = ChatSpeaker(
@@ -119,7 +134,7 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         )
         profile = {"tone": "gentle", "direction": "soft and caring", "speed": 0.98}
         speaker.handle({"type": "emotion", "id": "voice-42", "voice_expression": profile})
-        self.assertEqual(speaker._default_expression, profile)
+        self.assertEqual(speaker._default_expression.to_dict(), profile)
         self.assertNotIn("voice-42", speaker._expressions)
 
     def test_hello_seeds_expression_for_announcements(self):
@@ -131,7 +146,7 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         speaker.handle({"type": "hello", "voice_expression": profile, "emotion": None})
         speaker.handle({"type": "notice", "text": "Good morning"})
         queued = speaker._jobs.get_nowait()
-        self.assertEqual(queued.voice_expression, profile)
+        self.assertEqual(queued.voice_expression.to_dict(), profile)
 
     def test_voice_reply_captures_expression_before_streaming_text(self):
         profile = {
@@ -150,7 +165,23 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         reply = Reply(FakeSocket([json.dumps(frame) for frame in frames]), "voice-turn")
         with patch.dict(sys.modules, {"websocket": socket_module}):
             self.assertEqual(list(reply.chunks()), ["I am here."])
-        self.assertEqual(reply.voice_expression, profile)
+        self.assertEqual(reply.voice_expression.to_dict(), profile)
+
+    def test_voice_reply_accepts_late_emotion_update_after_done(self):
+        initial = {"tone": "balanced", "direction": "natural", "speed": 1.0}
+        updated = {"tone": "reserved", "direction": "slightly hurt and reserved", "speed": 0.97}
+        frames = [
+            {"type": "hello", "voice_expression": initial},
+            {"type": "chunk", "id": "voice-late", "text": "I am here. "},
+            {"type": "done", "id": "voice-late", "text": "I am here. "},
+            {"type": "emotion", "id": "voice-late", "voice_expression": updated},
+        ]
+        socket_module = types.ModuleType("websocket")
+        socket_module.WebSocketTimeoutException = type("WebSocketTimeoutException", (Exception,), {})
+        reply = Reply(FakeSocket([json.dumps(frame) for frame in frames]), "voice-late")
+        with patch.dict(sys.modules, {"websocket": socket_module}):
+            self.assertEqual(list(reply.chunks()), ["I am here. "])
+        self.assertEqual(reply.voice_expression.to_dict(), updated)
 
     def test_tts_manager_passes_turn_expression_without_losing_first_chunk(self):
         engine = FakeEngine()
@@ -161,6 +192,14 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         self.assertEqual(used, "fake")
         self.assertEqual(engine.text, "Hello, world.")
         self.assertEqual(engine.expression, profile)
+
+    def test_tts_manager_preserves_the_shared_live_expression_object(self):
+        engine = FakeEngine()
+        manager = TTSManager({"engine_order": ["fake"]}, {})
+        manager._build = lambda name: engine
+        live = LiveVoiceExpression({"tone": "upbeat", "direction": "bright", "speed": 1.04})
+        manager.speak(["Hello, ", "world."], expression=live)
+        self.assertIs(engine.expression, live)
 
     def test_fish_audio_selects_free_s3_pro_and_persian_language_for_persian_text(self):
         fake_sdk = types.ModuleType("fishaudio")
@@ -215,6 +254,35 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         self.assertEqual(client.tts.kwargs["reference_id"], "shared-voice-id")
         self.assertEqual(client.tts.kwargs["model"], "s2.1-pro")
         self.assertNotIn("language", client.tts.kwargs)
+
+    def test_fish_audio_applies_live_direction_to_the_next_sentence(self):
+        fake_sdk = types.ModuleType("fishaudio")
+        fake_sdk.FishAudio = FakeFishAudio
+        fake_player_module = types.ModuleType("voice.audio.player")
+        fake_player_module.PCMPlayer = FakePlayer
+        live = LiveVoiceExpression({"tone": "upbeat", "direction": "bright and upbeat", "speed": 1.02})
+
+        def chunks():
+            yield "The first sentence. "
+            live.update({"tone": "gentle", "direction": "soft and gentle", "speed": 0.98})
+            yield "The next sentence. "
+
+        with patch.dict(os.environ, {"FISH_API_KEY": "test-key"}):
+            with patch.dict(sys.modules, {
+                "fishaudio": fake_sdk,
+                "voice.audio.player": fake_player_module,
+            }):
+                tts = FishTTS(
+                    {"voice_id": "shared-voice-id", "model": "s2.1-pro"},
+                    {"output_device": None},
+                )
+                tts.speak(chunks(), expression=live)
+
+        client = FakeFishAudio.instances[-1]
+        self.assertEqual(client.tts.text, [
+            "[bright and upbeat] The first sentence. ",
+            "[soft and gentle, with slightly slower pacing] The next sentence. ",
+        ])
 
     def test_fish_audio_receives_private_direction_tag_and_speed(self):
         FakePlayer.instances.clear()
