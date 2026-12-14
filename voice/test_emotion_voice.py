@@ -1,10 +1,13 @@
 """Tests for emotion-to-voice transport and TTS adapter behaviour."""
+import json
+import os
 import sys
 import types
 import unittest
 from unittest.mock import patch
 
 from voice.bridge.listener import ChatSpeaker
+from voice.bridge.elsa_client import Reply
 from voice.tts.manager import TTSManager
 from voice.tts.fish import FishTTS
 
@@ -21,6 +24,19 @@ class FakeEngine:
         self.expression = expression
 
     def stop(self):
+        pass
+
+
+class FakeSocket:
+    def __init__(self, frames):
+        self.frames = list(frames)
+
+    def recv(self):
+        if self.frames:
+            return self.frames.pop(0)
+        raise TimeoutError("no more frames")
+
+    def settimeout(self, timeout):
         pass
 
 
@@ -107,6 +123,25 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         queued = speaker._jobs.get_nowait()
         self.assertEqual(queued.voice_expression, profile)
 
+    def test_voice_reply_captures_expression_before_streaming_text(self):
+        profile = {
+            "tone": "reserved",
+            "relational_mode": "sulking",
+            "direction": "slightly hurt and reserved",
+            "speed": 0.97,
+        }
+        frames = [
+            {"type": "emotion", "id": "voice-turn", "voice_expression": profile},
+            {"type": "chunk", "id": "voice-turn", "text": "I am here."},
+            {"type": "done", "id": "voice-turn", "text": "I am here.", "voice_expression": profile},
+        ]
+        socket_module = types.ModuleType("websocket")
+        socket_module.WebSocketTimeoutException = type("WebSocketTimeoutException", (Exception,), {})
+        reply = Reply(FakeSocket([json.dumps(frame) for frame in frames]), "voice-turn")
+        with patch.dict(sys.modules, {"websocket": socket_module}):
+            self.assertEqual(list(reply.chunks()), ["I am here."])
+        self.assertEqual(reply.voice_expression, profile)
+
     def test_tts_manager_passes_turn_expression_without_losing_first_chunk(self):
         engine = FakeEngine()
         manager = TTSManager({"engine_order": ["fake"]}, {})
@@ -130,16 +165,16 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
             "direction": "slightly hurt and reserved, never hostile",
             "speed": 0.97,
         }
-        with patch.dict(sys.modules, {
-            "fishaudio": fake_sdk,
-            "voice.audio.player": fake_player_module,
-        }):
-            tts = FishTTS(
-                {"voice_id": "existing-voice-id", "model": "s2.1-pro"},
-                {"output_device": None},
-            )
-            tts.api_key = "test-key"
-            tts.speak(["I am still a little upset."], expression=profile)
+        with patch.dict(os.environ, {"FISH_API_KEY": "test-key"}):
+            with patch.dict(sys.modules, {
+                "fishaudio": fake_sdk,
+                "voice.audio.player": fake_player_module,
+            }):
+                tts = FishTTS(
+                    {"voice_id": "existing-voice-id", "model": "s2.1-pro"},
+                    {"output_device": None},
+                )
+                tts.speak(["I am still a little upset."], expression=profile)
 
         client = FakeFishAudio.instances[-1]
         self.assertEqual(client.tts.text, ["[slightly hurt and reserved, never hostile] I am still a little upset."])
