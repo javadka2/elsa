@@ -125,7 +125,10 @@ it does not silently start another search or broaden the selected scope.
   transfer. It then waits for a separate, explicit second-turn confirmation.
 - Both the existing global opt-in and the one-time approval are required:
   `GROQ_ALLOW_FILE_CONTENT_UPLOAD=true` must be set in the local
-  `ELSA/.env`, and the user must confirm that specific comparison. Restart
+  `ELSA/.env`, and the user must confirm that specific comparison. This
+  existing global setting is shared with the local-file Q&A feature
+  (`ask_files)); enabling it can also permit that separate flow to send file
+  excerpts to Groq when invoked. It is not a comparison-only switch. Restart
   Alexa after changing the environment setting. The global setting alone is
   never treated as consent for an individual comparison.
 - After confirmation, only the bounded local excerpts, opaque local document
