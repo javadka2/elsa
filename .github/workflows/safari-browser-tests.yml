@@ -6,10 +6,14 @@ on:
       - feature/safari-browser-intelligence
       - feature/topic-aware-source-authority
       - feature/permissioned-cross-source-verification
+      - feature/emotion-engine
+      - main
   pull_request:
     types: [opened, synchronize, reopened, edited]
     branches:
       - feature/web-search
+      - feature/emotion-engine
+      - main
 
 jobs:
   safari-adapter:
