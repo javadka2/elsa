@@ -1,8 +1,4 @@
-"""Typed data contracts for the Emotion Engine.
-
-Emotion values are simulated affect signals, not claims of human consciousness.
-Each dimension is independent and uses a bounded 0..100 scale.
-"""
+"""Domain models for a persistent, personality-driven affect simulation."""
 
 from __future__ import annotations
 
@@ -16,95 +12,272 @@ from typing import Mapping
 
 class Emotion(str, Enum):
     JOY = "joy"
+    EXCITEMENT = "excitement"
+    CONTENTMENT = "contentment"
     SADNESS = "sadness"
+    LONELINESS = "loneliness"
+    DISAPPOINTMENT = "disappointment"
     ANGER = "anger"
+    IRRITATION = "irritation"
     ANXIETY = "anxiety"
     STRESS = "stress"
+    FEAR = "fear"
     AFFECTION = "affection"
     TRUST = "trust"
+    DISTRUST = "distrust"
     FRUSTRATION = "frustration"
     HURT = "hurt"
     RESENTMENT = "resentment"
+    JEALOUSY = "jealousy"
+    PRIDE = "pride"
+    SHAME = "shame"
+    GUILT = "guilt"
     CURIOSITY = "curiosity"
     CALMNESS = "calmness"
+    HOPE = "hope"
+    MOTIVATION = "motivation"
+    BOREDOM = "boredom"
+    CONFUSION = "confusion"
+    RELIEF = "relief"
+    GRATITUDE = "gratitude"
+    ANTICIPATION = "anticipation"
+    INSECURITY = "insecurity"
+    ADMIRATION = "admiration"
+    SURPRISE = "surprise"
 
 
-BASELINE_VALUES: Mapping[Emotion, float] = MappingProxyType(
-    {
-        Emotion.JOY: 50.0,
-        Emotion.SADNESS: 12.0,
-        Emotion.ANGER: 8.0,
-        Emotion.ANXIETY: 15.0,
-        Emotion.STRESS: 15.0,
-        Emotion.AFFECTION: 50.0,
-        Emotion.TRUST: 50.0,
-        Emotion.FRUSTRATION: 10.0,
-        Emotion.HURT: 5.0,
-        Emotion.RESENTMENT: 5.0,
-        Emotion.CURIOSITY: 50.0,
-        Emotion.CALMNESS: 55.0,
-    }
-)
+class PersonalityTrait(str, Enum):
+    SENSITIVITY = "sensitivity"
+    WARMTH = "warmth"
+    PLAYFULNESS = "playfulness"
+    PATIENCE = "patience"
+    ASSERTIVENESS = "assertiveness"
+    CURIOSITY = "curiosity"
+    FORGIVENESS = "forgiveness"
+    TRUST_PRONENESS = "trust_proneness"
+    EMOTIONAL_REACTIVITY = "emotional_reactivity"
+    INDEPENDENCE = "independence"
+    PRIDE = "pride"
+    EMPATHY = "empathy"
+    JEALOUSY_PRONENESS = "jealousy_proneness"
+    SOCIABILITY = "sociability"
+    RESILIENCE = "resilience"
+
+
+DEFAULT_EMOTION_BASELINES: Mapping[Emotion, float] = MappingProxyType({
+    Emotion.JOY: 48.0,
+    Emotion.EXCITEMENT: 35.0,
+    Emotion.CONTENTMENT: 52.0,
+    Emotion.SADNESS: 10.0,
+    Emotion.LONELINESS: 8.0,
+    Emotion.DISAPPOINTMENT: 8.0,
+    Emotion.ANGER: 8.0,
+    Emotion.IRRITATION: 8.0,
+    Emotion.ANXIETY: 12.0,
+    Emotion.STRESS: 15.0,
+    Emotion.FEAR: 5.0,
+    Emotion.AFFECTION: 55.0,
+    Emotion.TRUST: 55.0,
+    Emotion.DISTRUST: 8.0,
+    Emotion.FRUSTRATION: 8.0,
+    Emotion.HURT: 5.0,
+    Emotion.RESENTMENT: 5.0,
+    Emotion.JEALOUSY: 5.0,
+    Emotion.PRIDE: 45.0,
+    Emotion.SHAME: 3.0,
+    Emotion.GUILT: 3.0,
+    Emotion.CURIOSITY: 60.0,
+    Emotion.CALMNESS: 55.0,
+    Emotion.HOPE: 55.0,
+    Emotion.MOTIVATION: 55.0,
+    Emotion.BOREDOM: 10.0,
+    Emotion.CONFUSION: 5.0,
+    Emotion.RELIEF: 25.0,
+    Emotion.GRATITUDE: 35.0,
+    Emotion.ANTICIPATION: 40.0,
+    Emotion.INSECURITY: 10.0,
+    Emotion.ADMIRATION: 35.0,
+    Emotion.SURPRISE: 20.0,
+})
+
+DEFAULT_PERSONALITY_TRAITS: Mapping[PersonalityTrait, float] = MappingProxyType({
+    PersonalityTrait.SENSITIVITY: 65.0,
+    PersonalityTrait.WARMTH: 72.0,
+    PersonalityTrait.PLAYFULNESS: 62.0,
+    PersonalityTrait.PATIENCE: 62.0,
+    PersonalityTrait.ASSERTIVENESS: 48.0,
+    PersonalityTrait.CURIOSITY: 78.0,
+    PersonalityTrait.FORGIVENESS: 58.0,
+    PersonalityTrait.TRUST_PRONENESS: 55.0,
+    PersonalityTrait.EMOTIONAL_REACTIVITY: 55.0,
+    PersonalityTrait.INDEPENDENCE: 52.0,
+    PersonalityTrait.PRIDE: 45.0,
+    PersonalityTrait.EMPATHY: 75.0,
+    PersonalityTrait.JEALOUSY_PRONENESS: 20.0,
+    PersonalityTrait.SOCIABILITY: 66.0,
+    PersonalityTrait.RESILIENCE: 62.0,
+})
 
 
 def clamp(value: float, lower: float = 0.0, upper: float = 100.0) -> float:
-    """Clamp a numeric value to a closed interval."""
-
     return max(lower, min(upper, float(value)))
 
 
-def _aware_datetime(value: datetime, field_name: str) -> datetime:
+def _normalise_time(value: datetime, field_name: str) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{field_name} must be timezone-aware")
     return value.astimezone(timezone.utc)
 
 
-def _normalise_emotion_key(key: Emotion | str) -> Emotion:
+def _emotion_key(key: Emotion | str) -> Emotion:
     try:
         return key if isinstance(key, Emotion) else Emotion(str(key))
     except ValueError as exc:
         raise ValueError(f"Unknown emotion dimension: {key!r}") from exc
 
 
+def _trait_key(key: PersonalityTrait | str) -> PersonalityTrait:
+    try:
+        return key if isinstance(key, PersonalityTrait) else PersonalityTrait(str(key))
+    except ValueError as exc:
+        raise ValueError(f"Unknown personality trait: {key!r}") from exc
+
+
+@dataclass(frozen=True)
+class PersonalityProfile:
+    """Stable persona traits. Mood changes do not mutate this profile."""
+
+    traits: Mapping[PersonalityTrait | str, float] = field(
+        default_factory=lambda: dict(DEFAULT_PERSONALITY_TRAITS)
+    )
+    name: str = "ALEXA"
+    description: str = (
+        "Warm, curious, playful and empathetic; has boundaries and a distinct voice."
+    )
+
+    def __post_init__(self) -> None:
+        normalised: dict[PersonalityTrait, float] = {}
+        for raw_key, raw_value in self.traits.items():
+            key = _trait_key(raw_key)
+            value = float(raw_value)
+            if not math.isfinite(value) or not 0.0 <= value <= 100.0:
+                raise ValueError(f"Personality trait {key.value} must be between 0 and 100")
+            normalised[key] = value
+        for trait, default in DEFAULT_PERSONALITY_TRAITS.items():
+            normalised.setdefault(trait, default)
+        object.__setattr__(self, "traits", MappingProxyType(normalised))
+        object.__setattr__(self, "name", str(self.name).strip() or "ALEXA")
+        object.__setattr__(self, "description", str(self.description).strip())
+
+    def value(self, trait: PersonalityTrait | str) -> float:
+        return self.traits[_trait_key(trait)]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "description": self.description,
+            "traits": {trait.value: value for trait, value in self.traits.items()},
+        }
+
+
+@dataclass(frozen=True)
+class EmotionMemoryDraft:
+    """A model-proposed memory; the engine decides whether it is worth keeping."""
+
+    summary: str
+    importance: float
+    tags: tuple[str, ...] = ()
+    event_type: str = "interaction"
+
+    def __post_init__(self) -> None:
+        importance = float(self.importance)
+        if not math.isfinite(importance) or not 0.0 <= importance <= 1.0:
+            raise ValueError("Memory importance must be between 0 and 1")
+        object.__setattr__(self, "summary", str(self.summary).strip())
+        object.__setattr__(self, "importance", importance)
+        object.__setattr__(self, "tags", tuple(str(tag).strip() for tag in self.tags if str(tag).strip()))
+        object.__setattr__(self, "event_type", str(self.event_type).strip() or "interaction")
+
+
+@dataclass(frozen=True)
+class EmotionalMemoryEntry:
+    """A durable, concise relationship-relevant event."""
+
+    memory_id: str
+    summary: str
+    importance: float
+    occurred_at: datetime
+    tags: tuple[str, ...] = ()
+    event_type: str = "interaction"
+    emotion_context: Mapping[Emotion | str, float] = field(default_factory=dict)
+    resolved: bool = False
+
+    def __post_init__(self) -> None:
+        importance = float(self.importance)
+        if not math.isfinite(importance) or not 0.0 <= importance <= 1.0:
+            raise ValueError("Memory importance must be between 0 and 1")
+        context = {_emotion_key(k): clamp(v) for k, v in self.emotion_context.items()}
+        object.__setattr__(self, "memory_id", str(self.memory_id))
+        object.__setattr__(self, "summary", str(self.summary).strip())
+        object.__setattr__(self, "importance", importance)
+        object.__setattr__(self, "occurred_at", _normalise_time(self.occurred_at, "occurred_at"))
+        object.__setattr__(self, "tags", tuple(str(tag) for tag in self.tags))
+        object.__setattr__(self, "event_type", str(self.event_type))
+        object.__setattr__(self, "emotion_context", MappingProxyType(context))
+        object.__setattr__(self, "resolved", bool(self.resolved))
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "memory_id": self.memory_id,
+            "summary": self.summary,
+            "importance": self.importance,
+            "occurred_at": self.occurred_at.isoformat(),
+            "tags": list(self.tags),
+            "event_type": self.event_type,
+            "emotion_context": {k.value: v for k, v in self.emotion_context.items()},
+            "resolved": self.resolved,
+        }
+
+
 @dataclass(frozen=True)
 class EmotionAssessment:
-    """Semantic appraisal of one interaction, supplied by the host model.
+    """Joint appraisal of a message against current state and relationship history.
 
-    signals maps emotion dimensions to signed values in [-1, 1]. Positive
-    values raise that dimension; negative values lower it. The model that
-    understands the message should produce these signals. The engine itself
-    remains deterministic and does not pretend to understand raw language.
+    changes contains the model's chosen signed point changes. Missing dimensions
+    and explicit zeroes mean no change. These are already assessed changes: the
+    engine does not multiply them by a fixed sensitivity, salience or turn cap.
     """
 
-    signals: Mapping[Emotion | str, float] = field(default_factory=dict)
-    confidence: float = 0.8
-    salience: float = 0.75
-    repair_quality: float = 0.0
+    changes: Mapping[Emotion | str, float] = field(default_factory=dict)
+    confidence: float = 1.0
     cause: str = ""
+    memory: EmotionMemoryDraft | None = None
+    resolve_memory_ids: tuple[str, ...] = ()
     interaction_id: str | None = None
 
     def __post_init__(self) -> None:
         normalised: dict[Emotion, float] = {}
-        for raw_key, raw_value in self.signals.items():
-            key = _normalise_emotion_key(raw_key)
+        for raw_key, raw_value in self.changes.items():
+            key = _emotion_key(raw_key)
             value = float(raw_value)
-            if not math.isfinite(value) or not -1.0 <= value <= 1.0:
-                raise ValueError(f"Signal for {key.value} must be between -1 and 1")
-            normalised[key] = value
-
-        for name in ("confidence", "salience", "repair_quality"):
-            value = float(getattr(self, name))
-            if not math.isfinite(value) or not 0.0 <= value <= 1.0:
-                raise ValueError(f"{name} must be between 0 and 1")
-            object.__setattr__(self, name, value)
-
-        object.__setattr__(self, "signals", MappingProxyType(normalised))
+            if not math.isfinite(value) or not -100.0 <= value <= 100.0:
+                raise ValueError(f"Change for {key.value} must be between -100 and 100")
+            if value != 0.0:
+                normalised[key] = value
+        confidence = float(self.confidence)
+        if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
+            raise ValueError("confidence must be between 0 and 1")
+        if self.memory is not None and not isinstance(self.memory, EmotionMemoryDraft):
+            raise TypeError("memory must be an EmotionMemoryDraft or None")
+        object.__setattr__(self, "changes", MappingProxyType(normalised))
+        object.__setattr__(self, "confidence", confidence)
         object.__setattr__(self, "cause", str(self.cause).strip())
+        object.__setattr__(self, "resolve_memory_ids", tuple(dict.fromkeys(self.resolve_memory_ids)))
 
 
 @dataclass(frozen=True)
 class ResponseProfile:
-    """Style controls consumed by a future ALEXA response-generation adapter."""
+    """Style controls for a future response-generation adapter."""
 
     tone: str
     warmth: float
@@ -112,44 +285,57 @@ class ResponseProfile:
     directness: float
     brevity: float
     teasing: float
+    emotional_openness: float
+    engagement: float
     relational_mode: str
+    style_markers: tuple[str, ...] = ()
     guardrails: tuple[str, ...] = (
-        "Keep teasing gentle and clearly affectionate; never insult or humiliate.",
-        "Never use emotional tone to manipulate, threaten, or punish the user.",
-        "Never withhold important, safety-related, or requested assistance.",
-        "When the topic is serious or the user is vulnerable, prioritize care over banter.",
+        "Keep teasing gentle and never insult, humiliate or threaten the user.",
+        "Never use simulated emotions to manipulate, punish or coerce the user.",
+        "Never withhold important, safety-related or requested assistance.",
+        "In serious or vulnerable situations, prioritize care and clarity over persona style.",
     )
 
 
 @dataclass(frozen=True)
 class EmotionSnapshot:
-    """Read-only view of the current emotional simulation state."""
+    """Read-only snapshot of current mood, stable personality and response style."""
 
-    values: Mapping[Emotion, float]
+    values: Mapping[Emotion | str, float]
+    personality: PersonalityProfile
     updated_at: datetime
-    dominant_emotion: str
+    active_emotions: tuple[Emotion, ...]
     relational_mode: str
     response_profile: ResponseProfile
     last_cause: str = ""
+    recent_memories: tuple[EmotionalMemoryEntry, ...] = ()
 
     def __post_init__(self) -> None:
-        normalised = {
-            _normalise_emotion_key(key): clamp(value)
-            for key, value in self.values.items()
-        }
+        normalised = {_emotion_key(k): clamp(v) for k, v in self.values.items()}
+        for emotion, default in DEFAULT_EMOTION_BASELINES.items():
+            normalised.setdefault(emotion, default)
         object.__setattr__(self, "values", MappingProxyType(normalised))
-        object.__setattr__(self, "updated_at", _aware_datetime(self.updated_at, "updated_at"))
+        object.__setattr__(self, "updated_at", _normalise_time(self.updated_at, "updated_at"))
+        object.__setattr__(self, "active_emotions", tuple(self.active_emotions))
+        object.__setattr__(self, "recent_memories", tuple(self.recent_memories))
+
+    @property
+    def dominant_emotion(self) -> str:
+        return self.active_emotions[0].value if self.active_emotions else "neutral"
 
     def value(self, emotion: Emotion | str) -> float:
-        return self.values[_normalise_emotion_key(emotion)]
+        return self.values[_emotion_key(emotion)]
 
     def to_dict(self) -> dict[str, object]:
         return {
             "values": {emotion.value: value for emotion, value in self.values.items()},
+            "personality": self.personality.to_dict(),
             "updated_at": self.updated_at.isoformat(),
+            "active_emotions": [emotion.value for emotion in self.active_emotions],
             "dominant_emotion": self.dominant_emotion,
             "relational_mode": self.relational_mode,
             "last_cause": self.last_cause,
+            "recent_memories": [memory.to_dict() for memory in self.recent_memories],
             "response_profile": {
                 "tone": self.response_profile.tone,
                 "warmth": self.response_profile.warmth,
@@ -157,7 +343,10 @@ class EmotionSnapshot:
                 "directness": self.response_profile.directness,
                 "brevity": self.response_profile.brevity,
                 "teasing": self.response_profile.teasing,
+                "emotional_openness": self.response_profile.emotional_openness,
+                "engagement": self.response_profile.engagement,
                 "relational_mode": self.response_profile.relational_mode,
+                "style_markers": list(self.response_profile.style_markers),
                 "guardrails": list(self.response_profile.guardrails),
             },
         }

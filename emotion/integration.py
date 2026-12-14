@@ -1,4 +1,4 @@
-"""Narrow host-facing interface; no ALEXA core imports are required."""
+"""Narrow host-facing contract for a future ALEXA integration."""
 
 from __future__ import annotations
 
@@ -6,30 +6,33 @@ from datetime import datetime
 from typing import Protocol, Sequence
 
 from .engine import EmotionEngine
-from .models import EmotionAssessment, EmotionSnapshot
+from .models import (
+    EmotionAssessment,
+    EmotionSnapshot,
+    EmotionalMemoryEntry,
+    PersonalityProfile,
+)
 from .prompting import build_response_context
 
 
 class EmotionAppraiser(Protocol):
-    """Adapter contract for an LLM or other semantic message evaluator."""
+    """Model adapter that jointly evaluates message, mood, personality and history."""
 
     def assess(
         self,
         message: str,
         *,
+        current_state: EmotionSnapshot,
+        personality: PersonalityProfile,
+        emotional_memories: Sequence[EmotionalMemoryEntry] = (),
         conversation_context: Sequence[str] = (),
     ) -> EmotionAssessment:
-        """Return bounded affect signals for one user message."""
+        """Return model-selected changes; an empty changes map means no effect."""
         ...
 
 
 class EmotionAdapter:
-    """Optional bridge between a host conversation loop and the engine.
-
-    The host supplies an appraiser implementation. No model provider, network
-    client, database, UI, voice component, or application singleton is created
-    inside this package.
-    """
+    """Optional bridge; it does not import or modify the ALEXA runtime."""
 
     def __init__(self, engine: EmotionEngine, appraiser: EmotionAppraiser) -> None:
         self.engine = engine
@@ -44,8 +47,13 @@ class EmotionAdapter:
     ) -> EmotionSnapshot:
         if not isinstance(message, str) or not message.strip():
             raise ValueError("message must be a non-empty string")
+
+        current = self.engine.snapshot(now=now)
         assessment = self.appraiser.assess(
             message,
+            current_state=current,
+            personality=self.engine.personality,
+            emotional_memories=self.engine.memories,
             conversation_context=conversation_context,
         )
         if not isinstance(assessment, EmotionAssessment):
@@ -53,6 +61,4 @@ class EmotionAdapter:
         return self.engine.observe(assessment, now=now)
 
     def response_context(self, *, now: datetime | None = None) -> str:
-        """Return prompt guidance for the host's next response generation."""
-
         return build_response_context(self.engine.snapshot(now=now))

@@ -1,51 +1,90 @@
 # ALEXA Emotion Engine
 
-A standalone, dependency-free affect simulation module. It models gradual emotional
-state changes, relational tension and response-style guidance without importing or
-modifying the ALEXA runtime.
+A standalone, personality-driven affect simulation module. It models a stable
+conversational persona, a changing multi-dimensional emotional state, relationship
+history and response-style guidance without importing or modifying the ALEXA runtime.
 
-> The engine represents a consistent conversational persona state. It does not
-> create literal human feelings or consciousness.
+> This is a simulation of a consistent emotional persona, not literal human
+> feelings, consciousness or sentience.
 
 ## Scope and isolation
 
 - All implementation, tests and documentation live under **emotion/**.
 - No changes are made to **ELSA/**, **web_search/**, **voice/**, launchers, settings or UI.
 - There is no UI component and no automatic connection to the ALEXA conversation loop.
-- The host integration is an explicit adapter contract and must be wired in a
-  separately approved integration stage.
+- The host integration is an explicit adapter contract for a later approved stage.
 
-## Model
+## Two connected layers
 
-Every dimension uses a continuous 0..100 value. Dimensions are independent, so
-joy can coexist with anxiety, and affection can coexist with resentment.
+### Stable personality
 
-| Dimension | Meaning |
-| --- | --- |
-| joy | Positive mood and enjoyment |
-| sadness | Low mood or disappointment |
-| anger | Immediate anger |
-| anxiety | Worry or uncertainty |
-| stress | Pressure or overload |
-| affection | Warmth and fondness in the relationship |
-| trust | Confidence in the relationship |
-| frustration | Friction or unmet expectations |
-| hurt | Emotional hurt from an interaction |
-| resentment | Lingering relational grievance |
-| curiosity | Interest and eagerness to explore |
-| calmness | Composure and steadiness |
+PersonalityProfile stores relatively stable traits such as sensitivity, warmth,
+playfulness, patience, assertiveness, curiosity, forgiveness, trust-proneness,
+emotional reactivity, independence, pride, empathy, jealousy-proneness, sociability
+and resilience.
 
-A message is first converted into an EmotionAssessment by a host-side semantic
-appraiser. Its signed signals are in [-1, 1]. The engine then applies confidence,
-salience and per-dimension sensitivity to a maximum default step of eight points.
-A representative positive message (**joy=0.7**, confidence **0.9**, salience **1.0**)
-changes joy from 50 to approximately 55.04, not to an arbitrary extreme.
+Ordinary user messages change the mood state, not the stable personality. The
+personality is supplied to the semantic appraiser so the same sentence can have
+different effects depending on ALEXA's character.
 
-Each dimension decays exponentially toward its own baseline. Relationship signals
-such as trust, affection and resentment have longer half-lives than short-lived
-arousal signals. A high **hurt** + **resentment** combination produces a **sulking**
-relationship mode; this changes style to reserved and brief, with tightly bounded,
-gentle teasing. It never permits insults, emotional punishment or withholding help.
+### Dynamic emotional state
+
+Every dimension uses a continuous 0..100 scale. The initial vocabulary includes
+joy, excitement, contentment, sadness, loneliness, disappointment, anger,
+irritation, anxiety, stress, fear, affection, trust, distrust, frustration, hurt,
+resentment, jealousy, pride, shame, guilt, curiosity, calmness, hope, motivation,
+boredom, confusion, relief, gratitude, anticipation, insecurity, admiration and
+surprise.
+
+The enum is intentionally extensible. New dimensions can be added in models.py,
+with a baseline and decay half-life in engine.py.
+
+## No fixed per-message delta
+
+A host-provided semantic appraiser receives:
+
+- the full current emotional state;
+- ALEXA's stable personality traits;
+- relevant unresolved and resolved emotional memories;
+- recent conversation context.
+
+It returns an EmotionAssessment whose **changes** map contains only dimensions
+that should actually change. Each signed value is the model's selected direct
+point change. Omitted dimensions mean no change; an empty map is a valid result.
+The engine does not multiply the model's choices by a fixed sensitivity, salience
+or per-turn step. It only enforces the 0..100 state boundary and applies natural
+time decay between interactions.
+
+This allows a neutral message to change nothing, a meaningful event to create a
+larger response, or the same sentence to have opposite effects in different
+relationship states.
+
+## Interconnected emotions
+
+Emotions are appraised jointly, not as isolated keyword scores. The appraiser
+must consider co-occurring and counteracting effects. For example, an insincere
+attempt to reconcile while ALEXA is hurt may raise hurt and anger while lowering
+trust; a sincere apology may reduce hurt while gradually restoring trust and
+affection. These are contextual decisions, not a hard-coded correlation matrix.
+
+## Emotional memory
+
+The model may propose a concise memory for a genuinely meaningful event. The
+engine stores it only when its importance passes a configurable threshold.
+Memory entries include an identifier, summary, tags, event type, time, importance
+and the emotional context at the time. The appraiser may mark a previous memory
+as resolved when a meaningful repair has occurred.
+
+The engine keeps a bounded number of memories. The host owns the persistence
+location and privacy policy.
+
+## Natural time dynamics
+
+Each emotion has its own exponential half-life. Short-lived states such as
+surprise, curiosity, irritation and stress generally fade faster. Relationship
+signals such as affection, trust, hurt, resentment and admiration fade much more
+slowly. Half-lives and baselines are configurable; these affect time dynamics,
+not the model's chosen per-message change.
 
 ## Public API
 
@@ -56,30 +95,34 @@ from emotion import Emotion, EmotionAssessment, EmotionEngine
 engine = EmotionEngine()
 snapshot = engine.observe(
     EmotionAssessment(
-        signals={Emotion.JOY: 0.7, Emotion.AFFECTION: 0.3},
-        confidence=0.9,
-        salience=1.0,
-        cause="A kind, encouraging message",
+        changes={
+            Emotion.JOY: 10.0,
+            Emotion.EXCITEMENT: 7.0,
+            Emotion.AFFECTION: 2.5,
+        },
+        cause="A meaningful and exciting shared success",
     ),
     now=datetime.now(timezone.utc),
 )
 
 print(snapshot.value(Emotion.JOY))
 print(snapshot.response_profile.tone)
+print(snapshot.personality.value("warmth"))
 
-# Persist this JSON-serialisable payload in host-owned storage.
+# Save state in host-owned storage.
 payload = engine.export_state()
 restored = EmotionEngine.from_state(payload)
 ~~~
 
-### Host adapter
+## Host adapter contract
 
-The host supplies an implementation of EmotionAppraiser.assess(message, ...).
-It returns EmotionAssessment; the adapter passes that assessment into the
-engine and exposes response_context() for the next response-generation call.
-No LLM provider or network client is selected by this package.
+EmotionAppraiser.assess receives the message, current snapshot, stable personality,
+emotional memories and conversation context. It returns EmotionAssessment.
+EmotionAdapter passes the appraiser's chosen changes into the engine and exposes
+response_context() for the next response-generation call.
 
-See **ARCHITECTURE.md** for the interface contract and lifecycle.
+No model provider, database, network client, UI, voice service or ALEXA singleton
+is created by this package.
 
 ## Tests
 
@@ -89,5 +132,5 @@ Run from the repository root:
 python -m unittest discover -s emotion/tests -v
 ~~~
 
-The tests use only the Python standard library and do not require API keys,
-network access, voice services, UI dependencies or the ALEXA runtime.
+Tests use only the Python standard library. They do not require API keys, network
+access, voice services, UI dependencies or the ALEXA runtime.

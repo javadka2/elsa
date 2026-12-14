@@ -1,53 +1,131 @@
 from datetime import datetime, timezone
 import unittest
 
-from emotion import Emotion, EmotionAssessment, EmotionEngine
+from emotion import (
+    Emotion,
+    EmotionAssessment,
+    EmotionEngine,
+    EmotionMemoryDraft,
+    PersonalityTrait,
+)
 from emotion.integration import EmotionAdapter
 
 
-class FakeAppraiser:
-    def assess(self, message, *, conversation_context=()):
-        self.message = message
-        self.context = tuple(conversation_context)
+NOW = datetime(2026, 12, 14, tzinfo=timezone.utc)
+
+
+class ContextAwareAppraiser:
+    def __init__(self):
+        self.received_state = None
+        self.received_personality = None
+        self.received_memories = ()
+        self.received_context = ()
+
+    def assess(
+        self,
+        message,
+        *,
+        current_state,
+        personality,
+        emotional_memories=(),
+        conversation_context=(),
+    ):
+        self.received_state = current_state
+        self.received_personality = personality
+        self.received_memories = tuple(emotional_memories)
+        self.received_context = tuple(conversation_context)
+
+        if message == "ordinary":
+            return EmotionAssessment(changes={}, cause="No emotional effect")
+
+        if message == "reconcile":
+            # The same words can be appraised differently in a hurt relationship.
+            if current_state.value(Emotion.RESENTMENT) >= 50.0:
+                return EmotionAssessment(
+                    changes={
+                        Emotion.HURT: 5.0,
+                        Emotion.ANGER: 4.0,
+                        Emotion.TRUST: -3.0,
+                    },
+                    cause="The attempted reconciliation sounded dismissive.",
+                )
+            return EmotionAssessment(
+                changes={
+                    Emotion.HURT: -6.0,
+                    Emotion.TRUST: 7.0,
+                    Emotion.AFFECTION: 3.0,
+                },
+                cause="A sincere reconciliation attempt.",
+            )
+
         return EmotionAssessment(
-            signals={Emotion.JOY: 0.4},
-            confidence=0.9,
-            salience=0.8,
-            cause="A positive message",
+            changes={Emotion.CURIOSITY: 4.0},
+            memory=EmotionMemoryDraft(
+                summary="A notable interaction worth remembering",
+                importance=0.8,
+            ),
+            cause="A meaningful interaction",
         )
 
 
 class EmotionContractTests(unittest.TestCase):
-    def test_adapter_keeps_host_boundary_narrow(self):
-        appraiser = FakeAppraiser()
-        engine = EmotionEngine(updated_at=datetime(2026, 12, 14, tzinfo=timezone.utc))
+    def test_adapter_passes_state_personality_and_memory_to_appraiser(self):
+        appraiser = ContextAwareAppraiser()
+        engine = EmotionEngine(
+            initial_values={Emotion.HURT: 60.0, Emotion.RESENTMENT: 65.0},
+            updated_at=NOW,
+        )
         adapter = EmotionAdapter(engine, appraiser)
 
         snapshot = adapter.process_user_message(
-            "That was helpful",
-            conversation_context=("Earlier context",),
-            now=datetime(2026, 12, 14, tzinfo=timezone.utc),
+            "reconcile",
+            conversation_context=("Earlier disagreement",),
+            now=NOW,
         )
 
-        self.assertEqual(appraiser.message, "That was helpful")
-        self.assertEqual(appraiser.context, ("Earlier context",))
-        self.assertGreater(snapshot.value(Emotion.JOY), 50.0)
-        self.assertIn("وضعیت شبیه‌سازی‌شده", adapter.response_context(
-            now=datetime(2026, 12, 14, tzinfo=timezone.utc)
-        ))
+        self.assertEqual(appraiser.received_state.relational_mode, "sulking")
+        self.assertEqual(appraiser.received_personality.value(PersonalityTrait.WARMTH), 72.0)
+        self.assertEqual(appraiser.received_context, ("Earlier disagreement",))
+        self.assertEqual(snapshot.value(Emotion.HURT), 65.0)
+        self.assertEqual(snapshot.value(Emotion.ANGER), 12.0)
+        self.assertEqual(snapshot.value(Emotion.TRUST), 52.0)
+
+    def test_same_message_can_have_different_effect_in_different_states(self):
+        appraiser = ContextAwareAppraiser()
+        engine = EmotionEngine(updated_at=NOW)
+        adapter = EmotionAdapter(engine, appraiser)
+
+        snapshot = adapter.process_user_message("reconcile", now=NOW)
+        self.assertLess(snapshot.value(Emotion.HURT), 5.0)
+        self.assertGreater(snapshot.value(Emotion.TRUST), 55.0)
+
+    def test_neutral_message_can_leave_every_emotion_unchanged(self):
+        appraiser = ContextAwareAppraiser()
+        engine = EmotionEngine(updated_at=NOW)
+        adapter = EmotionAdapter(engine, appraiser)
+
+        before = engine.snapshot(now=NOW)
+        after = adapter.process_user_message("ordinary", now=NOW)
+        for emotion in Emotion:
+            self.assertEqual(after.value(emotion), before.value(emotion))
+
+    def test_adapter_exposes_response_context(self):
+        adapter = EmotionAdapter(EmotionEngine(updated_at=NOW), ContextAwareAppraiser())
+        context = adapter.response_context(now=NOW)
+        self.assertIn("ALEXA EMOTIONAL PERSONA CONTEXT", context)
+        self.assertIn("Do not claim to be human", context)
 
     def test_adapter_rejects_empty_message(self):
-        adapter = EmotionAdapter(EmotionEngine(), FakeAppraiser())
+        adapter = EmotionAdapter(EmotionEngine(), ContextAwareAppraiser())
         with self.assertRaises(ValueError):
             adapter.process_user_message("   ")
 
-    def test_assessment_rejects_out_of_range_signal(self):
-        with self.assertRaises(ValueError):
-            EmotionAssessment(signals={"joy": 1.1})
-
-    def test_assessment_rejects_unknown_dimension(self):
-        with self.assertRaises(ValueError):
-            EmotionAssessment(signals={"jealousy": 0.5})
+    def test_appraiser_memory_is_persisted(self):
+        appraiser = ContextAwareAppraiser()
+        adapter = EmotionAdapter(EmotionEngine(updated_at=NOW), appraiser)
+        snapshot = adapter.process_user_message("important", now=NOW)
+        self.assertEqual(len(snapshot.recent_memories), 1)
+        self.assertEqual(snapshot.recent_memories[0].summary, "A notable interaction worth remembering")
 
 
 if __name__ == "__main__":

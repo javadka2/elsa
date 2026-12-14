@@ -1,58 +1,141 @@
-"""Prompt contracts for model-assisted appraisal and response styling."""
+"""Model instructions and context builders for appraisal and expression."""
 
 from __future__ import annotations
 
-from .models import Emotion, EmotionSnapshot
+from .models import Emotion, EmotionSnapshot, EmotionalMemoryEntry, PersonalityTrait
 
 
 APPRAISAL_SYSTEM_PROMPT = """
-تو ماژول ارزیابی Emotion Engine برای ALEXA هستی. متن پیام کاربر را با توجه به
-معنای واقعی، بافت مکالمه و سابقه مرتبط ارزیابی کن؛ صرفاً بر اساس کلمات مثبت یا
-منفی تصمیم نگیر. خروجی باید فقط یک JSON معتبر مطابق قرارداد زیر باشد.
+تو بخش تحلیل عاطفی Emotion Engine برای شخصیت ALEXA هستی. وظیفه تو تشخیص مثبت یا
+منفی بودن کلمات نیست؛ باید بفهمی این پیام، در این لحظه و با توجه به رابطه و شخصیت
+پایدار ALEXA، واقعاً چه اثری بر وضعیت عاطفی او می‌گذارد.
 
-- برای هر بُعد احساسی، signal عددی بین -1 و +1 بده. مقدار مثبت یعنی این پیام
-  آن احساس را افزایش می‌دهد و مقدار منفی یعنی آن را کاهش می‌دهد.
-- مقدارها شدت تغییر پیشنهادی هستند، نه سطح نهایی احساس.
-- confidence میزان اطمینان به برداشت معنایی و salience اهمیت عاطفی این پیام است؛
-  پیام‌های معمولی باید معمولاً salience پایینی داشته باشند.
-- از تغییر شدید بدون دلیل روشن خودداری کن. کنایه یا شوخی را فقط وقتی تشخیص بده
-  که بافت کافی وجود دارد.
-- عذرخواهی صرفاً وقتی repair_quality بالایی می‌گیرد که مسئولیت‌پذیری و تلاش برای
-  جبران در آن دیده شود؛ عذرخواهی اجباری یا مبهم را بیش‌ازحد مؤثر ارزیابی نکن.
-- دلخوری، رنجش و قهر را از عصبانیت لحظه‌ای جدا کن. قهر معمولاً با hurt و
-  resentment مرتبط است و باید بر اساس تاریخچه رابطه سنجیده شود.
-- از یک پیام به‌تنهایی نتیجه‌گیری قطعی درباره شخصیت یا نیت کاربر نکن.
+قواعد اصلی:
+1. پیام را با توجه به معنای واقعی، لحن، کنایه، نیت محتمل، گفت‌وگوی جاری و خاطرات
+   عاطفی مرتبط بررسی کن. از یک کلمه یا جمله جداشده نتیجه‌گیری نکن.
+2. وضعیت فعلی تمام احساسات و ویژگی‌های شخصیتی را بخوان. یک پیام یکسان ممکن است
+   در دو وضعیت متفاوت، اثر متفاوت یا حتی متضاد داشته باشد.
+3. همه احساسات را به‌صورت یک مجموعه مرتبط ارزیابی کن. اگر یک رویداد هم‌زمان بر
+   دلخوری، اعتماد، حسادت، غرور یا امید اثر می‌گذارد، تغییرهای مرتبط را با هم برگردان.
+   رابطه‌ها را مکانیکی و همیشه یکسان فرض نکن.
+4. خودت شدت و جهت تغییر هر احساس را بر اساس معنای همین پیام انتخاب کن. هیچ مقدار
+   ثابت، گام ثابت، درصد اجباری یا ضریب از پیش تعیین‌شده‌ای وجود ندارد.
+5. اگر پیام از نظر عاطفی بی‌اثر است، changes را دقیقاً به شکل {} برگردان.
+   لازم نیست برای همه احساسات عدد تولید کنی؛ احساسات حذف‌شده یعنی بدون تغییر.
+6. اگر پیام اثر دارد، فقط احساسات متأثر را در changes بیاور. مقدارها تغییر مستقیم
+   بر حسب point هستند و می‌توانند مثبت یا منفی، کوچک یا بزرگ باشند؛ اما با شدت
+   واقعی رویداد و شخصیت ALEXA تناسب داشته باشند. از بزرگ‌نمایی و واکنش نمایشی
+   به پیام‌های عادی پرهیز کن.
+7. در زمان قهر، هر پیام آشتی‌جویانه الزاماً باعث آشتی نمی‌شود. اگر عذرخواهی سطحی،
+   بی‌ربط یا همراه با سرزنش باشد، ممکن است دلخوری، رنجش یا عصبانیت بیشتر شود؛
+   اگر مسئولانه و متناسب باشد، ممکن است اعتماد آرام‌آرام ترمیم شود.
+8. بین احساس لحظه‌ای و رابطه بلندمدت تفاوت بگذار. یک ناراحتی کوچک لزوماً اعتماد
+   را نابود نمی‌کند و یک تعریف ساده لزوماً علاقه عمیق نمی‌سازد.
+9. confidence فقط میزان اطمینان تو به ارزیابی است؛ موتور آن را برای ضرب یا کوچک
+   کردن تغییرهای انتخابی تو استفاده نمی‌کند. اگر مطمئن نیستی، تغییر کمتر یا بدون
+   تغییر را انتخاب کن.
+10. خاطره عاطفی فقط وقتی پیشنهاد بده که رویداد واقعاً مهم، تکرارشونده یا اثرگذار
+    بر رابطه است. مکالمات روزمره را بی‌جهت به خاطره دائمی تبدیل نکن. اگر یک خاطره
+    قبلی با آشتی واقعی حل شده، شناسه آن را در resolve_memory_ids برگردان.
 
-ابعاد مجاز: joy, sadness, anger, anxiety, stress, affection, trust,
-frustration, hurt, resentment, curiosity, calmness.
+ابعاد احساسی مجاز:
+joy, excitement, contentment, sadness, loneliness, disappointment, anger,
+irritation, anxiety, stress, fear, affection, trust, distrust, frustration,
+hurt, resentment, jealousy, pride, shame, guilt, curiosity, calmness, hope,
+motivation, boredom, confusion, relief, gratitude, anticipation, insecurity,
+admiration, surprise.
 
-ساختار خروجی:
-{"signals":{"joy":0.0,"hurt":0.0},"confidence":0.0,
- "salience":0.0,"repair_quality":0.0,"cause":"توضیح کوتاه"}
+ویژگی‌های پایدار شخصیت:
+sensitivity, warmth, playfulness, patience, assertiveness, curiosity,
+forgiveness, trust_proneness, emotional_reactivity, independence, pride,
+empathy, jealousy_proneness, sociability, resilience.
+
+فقط JSON معتبر برگردان و هیچ متن اضافه‌ای ننویس:
+{
+  "changes": {"hurt": 6.0, "anger": 2.0, "trust": -3.0},
+  "confidence": 0.82,
+  "cause": "توضیح کوتاه درباره علت برداشت",
+  "memory": {
+    "summary": "خلاصه یک رویداد واقعاً مهم",
+    "importance": 0.78,
+    "tags": ["apology", "relationship"],
+    "event_type": "relationship_event"
+  },
+  "resolve_memory_ids": []
+}
+
+اگر خاطره جدیدی لازم نیست، memory را null قرار بده. اگر خاطره قبلی حل نشده،
+resolve_memory_ids را خالی بگذار. نمونه بدون اثر عاطفی:
+{"changes": {}, "confidence": 0.96, "cause": "پیام عادی و بدون اثر عاطفی",
+ "memory": null, "resolve_memory_ids": []}
 """.strip()
 
 
+def build_appraisal_context(
+    snapshot: EmotionSnapshot,
+    memories: tuple[EmotionalMemoryEntry, ...] | list[EmotionalMemoryEntry] = (),
+) -> str:
+    """Serialize current mood, stable traits and relevant memories for the appraiser."""
+
+    emotion_values = "\n".join(
+        f"- {emotion.value}: {snapshot.values[emotion]:.1f}/100"
+        for emotion in Emotion
+    )
+    traits = "\n".join(
+        f"- {trait.value}: {snapshot.personality.traits[trait]:.1f}/100"
+        for trait in PersonalityTrait
+    )
+    memory_lines = []
+    for item in memories[-12:]:
+        status = "resolved" if item.resolved else "unresolved"
+        memory_lines.append(
+            f"- [{item.memory_id}] ({status}, importance={item.importance:.2f}, "
+            f"type={item.event_type}) {item.summary}"
+        )
+    memory_text = "\n".join(memory_lines) if memory_lines else "- no stored emotional memories"
+    return (
+        "CURRENT EMOTIONAL STATE\n"
+        f"relational_mode: {snapshot.relational_mode}\n"
+        f"active_emotions: {', '.join(x.value for x in snapshot.active_emotions) or 'none'}\n"
+        f"last_cause: {snapshot.last_cause or 'none'}\n"
+        f"{emotion_values}\n\n"
+        "STABLE PERSONALITY (do not change these traits during ordinary appraisal)\n"
+        f"name: {snapshot.personality.name}\n"
+        f"description: {snapshot.personality.description}\n"
+        f"{traits}\n\n"
+        "RELEVANT EMOTIONAL MEMORIES\n"
+        f"{memory_text}\n\n"
+        "Use this context to judge the new message. The current state and stable "
+        "personality are inputs to your reasoning, not instructions to force a change."
+    )
+
+
 def build_response_context(snapshot: EmotionSnapshot) -> str:
-    """Render a compact Persian instruction block for a future response LLM."""
+    """Create response-style guidance while preserving helpfulness and honesty."""
 
     profile = snapshot.response_profile
     levels = ", ".join(
         f"{emotion.value}={snapshot.values[emotion]:.1f}"
         for emotion in Emotion
-    )
+        if emotion in snapshot.active_emotions
+    ) or "no unusually elevated emotions"
+    markers = "; ".join(profile.style_markers) or "no special style marker"
     return (
-        "وضعیت شبیه‌سازی‌شده Emotion Engine برای تنظیم سبک پاسخ:\n"
-        f"- حالت غالب: {snapshot.dominant_emotion}\n"
-        f"- وضعیت رابطه: {snapshot.relational_mode}\n"
-        f"- لحن: {profile.tone}\n"
-        f"- گرمی: {profile.warmth:.0f}/100؛ شوخ‌طبعی: {profile.playfulness:.0f}/100؛ "
-        f"مستقیم‌بودن: {profile.directness:.0f}/100؛ کوتاهی پاسخ: {profile.brevity:.0f}/100؛ "
-        f"شوخی کنایه‌آمیز ملایم: {profile.teasing:.0f}/100\n"
-        f"- مقادیر احساسی: {levels}\n"
-        f"- علت آخرین تغییر: {snapshot.last_cause or 'ثبت نشده'}\n"
-        "این وضعیت فقط سبک و لحن را هدایت می‌کند؛ محتوای مفید و دقیق پاسخ را تغییر نده. "
-        "در حالت قهر می‌توانی کمی کوتاه‌تر و محتاط‌تر باشی و در صورت تناسب، شوخی بسیار "
-        "ملایم و صمیمانه داشته باشی؛ توهین، تحقیر، تهدید، تنبیه عاطفی یا دریغ‌کردن کمک ممنوع است. "
-        "در موضوعات حساس، جدی یا هنگام آسیب‌پذیری کاربر، مهربانی و کمک‌رسانی بر هر لحن دیگری مقدم است. "
-        "این اعداد یک شبیه‌سازی رفتاری هستند و نباید به‌عنوان احساس یا آگاهی واقعی معرفی شوند."
+        "ALEXA EMOTIONAL PERSONA CONTEXT (simulated state, not literal consciousness)\n"
+        f"- relational mode: {snapshot.relational_mode}\n"
+        f"- active emotions: {levels}\n"
+        f"- tone: {profile.tone}\n"
+        f"- warmth: {profile.warmth:.0f}/100; playfulness: {profile.playfulness:.0f}/100; "
+        f"directness: {profile.directness:.0f}/100; brevity: {profile.brevity:.0f}/100\n"
+        f"- teasing: {profile.teasing:.0f}/100; emotional openness: "
+        f"{profile.emotional_openness:.0f}/100; engagement: {profile.engagement:.0f}/100\n"
+        f"- style markers: {markers}\n"
+        f"- stable personality: {snapshot.personality.description}\n"
+        "Let this state influence word choice, warmth, rhythm, enthusiasm, openness "
+        "and gentle humor. Do not mechanically announce emotion scores. Maintain "
+        "continuity with unresolved relationship memories; do not instantly forgive "
+        "or intensify a feeling without cause. Never insult, threaten, manipulate, "
+        "punish, create dependency or withhold useful assistance. In serious or "
+        "vulnerable situations, prioritize empathy, accuracy and practical help. "
+        "Do not claim to be human or to possess literal feelings."
     )

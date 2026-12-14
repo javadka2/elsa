@@ -1,31 +1,41 @@
-"""Standalone affect simulation module for ALEXA.
-
-The package deliberately has no dependency on the ALEXA runtime, UI, voice,
-or web-search packages. The host application can connect through
-EmotionAdapter when a later integration is approved.
-"""
+"""Standalone, personality-driven affect simulation for ALEXA."""
 
 from .engine import EmotionConfig, EmotionEngine
 from .integration import EmotionAdapter, EmotionAppraiser
 from .models import (
-    BASELINE_VALUES,
+    DEFAULT_EMOTION_BASELINES,
+    DEFAULT_PERSONALITY_TRAITS,
     Emotion,
     EmotionAssessment,
+    EmotionMemoryDraft,
     EmotionSnapshot,
+    EmotionalMemoryEntry,
+    PersonalityProfile,
+    PersonalityTrait,
     ResponseProfile,
 )
-from .prompting import APPRAISAL_SYSTEM_PROMPT, build_response_context
+from .prompting import (
+    APPRAISAL_SYSTEM_PROMPT,
+    build_appraisal_context,
+    build_response_context,
+)
 
 __all__ = [
     "APPRAISAL_SYSTEM_PROMPT",
-    "BASELINE_VALUES",
+    "DEFAULT_EMOTION_BASELINES",
+    "DEFAULT_PERSONALITY_TRAITS",
     "Emotion",
     "EmotionAdapter",
     "EmotionAppraiser",
     "EmotionAssessment",
     "EmotionConfig",
     "EmotionEngine",
+    "EmotionMemoryDraft",
     "EmotionSnapshot",
+    "EmotionalMemoryEntry",
+    "PersonalityProfile",
+    "PersonalityTrait",
     "ResponseProfile",
+    "build_appraisal_context",
     "build_response_context",
 ]

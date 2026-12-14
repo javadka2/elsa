@@ -1,121 +1,134 @@
-"""Deterministic state transitions for the standalone Emotion Engine."""
+"""Personality-driven, deterministic affect state and relationship dynamics."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import math
-from typing import Mapping
+from types import MappingProxyType
+from typing import Mapping, Sequence
 
 from .models import (
-    BASELINE_VALUES,
+    DEFAULT_EMOTION_BASELINES,
     Emotion,
     EmotionAssessment,
+    EmotionMemoryDraft,
     EmotionSnapshot,
+    EmotionalMemoryEntry,
+    PersonalityProfile,
+    PersonalityTrait,
     ResponseProfile,
     clamp,
 )
 
 
-_DEFAULT_HALF_LIFE_HOURS: Mapping[Emotion, float] = {
+_DEFAULT_HALF_LIFE_HOURS: Mapping[Emotion, float] = MappingProxyType({
     Emotion.JOY: 10.0,
-    Emotion.SADNESS: 22.0,
+    Emotion.EXCITEMENT: 8.0,
+    Emotion.CONTENTMENT: 24.0,
+    Emotion.SADNESS: 24.0,
+    Emotion.LONELINESS: 48.0,
+    Emotion.DISAPPOINTMENT: 30.0,
     Emotion.ANGER: 12.0,
-    Emotion.ANXIETY: 9.0,
+    Emotion.IRRITATION: 8.0,
+    Emotion.ANXIETY: 10.0,
     Emotion.STRESS: 8.0,
-    Emotion.AFFECTION: 120.0,
-    Emotion.TRUST: 240.0,
-    Emotion.FRUSTRATION: 10.0,
-    Emotion.HURT: 72.0,
-    Emotion.RESENTMENT: 120.0,
+    Emotion.FEAR: 18.0,
+    Emotion.AFFECTION: 168.0,
+    Emotion.TRUST: 336.0,
+    Emotion.DISTRUST: 240.0,
+    Emotion.FRUSTRATION: 14.0,
+    Emotion.HURT: 96.0,
+    Emotion.RESENTMENT: 168.0,
+    Emotion.JEALOUSY: 48.0,
+    Emotion.PRIDE: 96.0,
+    Emotion.SHAME: 48.0,
+    Emotion.GUILT: 48.0,
     Emotion.CURIOSITY: 6.0,
     Emotion.CALMNESS: 12.0,
-}
-
-_DEFAULT_SENSITIVITY: Mapping[Emotion, float] = {
-    Emotion.JOY: 1.0,
-    Emotion.SADNESS: 0.9,
-    Emotion.ANGER: 0.85,
-    Emotion.ANXIETY: 0.8,
-    Emotion.STRESS: 0.85,
-    Emotion.AFFECTION: 0.65,
-    Emotion.TRUST: 0.45,
-    Emotion.FRUSTRATION: 0.9,
-    Emotion.HURT: 0.85,
-    Emotion.RESENTMENT: 0.65,
-    Emotion.CURIOSITY: 0.8,
-    Emotion.CALMNESS: 0.75,
-}
+    Emotion.HOPE: 72.0,
+    Emotion.MOTIVATION: 18.0,
+    Emotion.BOREDOM: 10.0,
+    Emotion.CONFUSION: 6.0,
+    Emotion.RELIEF: 18.0,
+    Emotion.GRATITUDE: 120.0,
+    Emotion.ANTICIPATION: 24.0,
+    Emotion.INSECURITY: 72.0,
+    Emotion.ADMIRATION: 168.0,
+    Emotion.SURPRISE: 2.0,
+})
 
 
 @dataclass(frozen=True)
 class EmotionConfig:
-    """Tunable dynamics; defaults favor gradual, persistent changes."""
+    """Decay, memory and relational classification settings.
 
-    max_delta_per_turn: float = 8.0
-    baselines: Mapping[Emotion, float] = field(default_factory=lambda: dict(BASELINE_VALUES))
-    half_life_hours: Mapping[Emotion, float] = field(
+    There is deliberately no fixed per-message emotion delta or sensitivity
+    multiplier. The semantic appraiser chooses the actual change for each turn.
+    """
+
+    baselines: Mapping[Emotion | str, float] = field(
+        default_factory=lambda: dict(DEFAULT_EMOTION_BASELINES)
+    )
+    half_life_hours: Mapping[Emotion | str, float] = field(
         default_factory=lambda: dict(_DEFAULT_HALF_LIFE_HOURS)
     )
-    sensitivity: Mapping[Emotion, float] = field(
-        default_factory=lambda: dict(_DEFAULT_SENSITIVITY)
-    )
-    sulking_resentment_threshold: float = 60.0
+    memory_min_importance: float = 0.55
+    memory_limit: int = 100
+    sulking_resentment_threshold: float = 58.0
     sulking_hurt_threshold: float = 45.0
 
     def __post_init__(self) -> None:
-        if not math.isfinite(self.max_delta_per_turn) or self.max_delta_per_turn <= 0:
-            raise ValueError("max_delta_per_turn must be a positive finite number")
-        for mapping_name in ("baselines", "half_life_hours", "sensitivity"):
-            mapping = getattr(self, mapping_name)
+        if not 0.0 <= self.memory_min_importance <= 1.0:
+            raise ValueError("memory_min_importance must be between 0 and 1")
+        if self.memory_limit < 1:
+            raise ValueError("memory_limit must be at least 1")
+        for mapping_name in ("baselines", "half_life_hours"):
+            source = getattr(self, mapping_name)
             normalised: dict[Emotion, float] = {}
-            for key, raw_value in mapping.items():
-                emotion = key if isinstance(key, Emotion) else Emotion(str(key))
+            for raw_key, raw_value in source.items():
+                key = raw_key if isinstance(raw_key, Emotion) else Emotion(str(raw_key))
                 value = float(raw_value)
                 if not math.isfinite(value):
                     raise ValueError(f"{mapping_name} values must be finite")
-                if mapping_name == "baselines" and not 0 <= value <= 100:
+                if mapping_name == "baselines" and not 0.0 <= value <= 100.0:
                     raise ValueError("baseline values must be between 0 and 100")
-                if mapping_name == "half_life_hours" and value <= 0:
+                if mapping_name == "half_life_hours" and value <= 0.0:
                     raise ValueError("half-life values must be positive")
-                if mapping_name == "sensitivity" and value < 0:
-                    raise ValueError("sensitivity values cannot be negative")
-                normalised[emotion] = value
+                normalised[key] = value
+            defaults = (
+                DEFAULT_EMOTION_BASELINES
+                if mapping_name == "baselines"
+                else _DEFAULT_HALF_LIFE_HOURS
+            )
             for emotion in Emotion:
-                if emotion not in normalised:
-                    default = {
-                        "baselines": BASELINE_VALUES[emotion],
-                        "half_life_hours": _DEFAULT_HALF_LIFE_HOURS[emotion],
-                        "sensitivity": _DEFAULT_SENSITIVITY[emotion],
-                    }[mapping_name]
-                    normalised[emotion] = float(default)
-            object.__setattr__(self, mapping_name, normalised)
+                normalised.setdefault(emotion, defaults[emotion])
+            object.__setattr__(self, mapping_name, MappingProxyType(normalised))
 
 
 class EmotionEngine:
-    """Maintain a bounded, slowly changing affect state.
+    """Maintain mood, stable personality and a concise emotional relationship history."""
 
-    The engine is intentionally independent from the LLM and application
-    runtime. A host-side appraiser converts a message into an EmotionAssessment;
-    this class applies the appraisal and time decay.
-    """
-
-    STATE_VERSION = 1
+    STATE_VERSION = 2
 
     def __init__(
         self,
         *,
         config: EmotionConfig | None = None,
+        personality: PersonalityProfile | None = None,
         initial_values: Mapping[Emotion | str, float] | None = None,
+        memories: Sequence[EmotionalMemoryEntry] = (),
         updated_at: datetime | None = None,
         last_cause: str = "",
     ) -> None:
         self.config = config or EmotionConfig()
+        self.personality = personality or PersonalityProfile()
         self._values = dict(self.config.baselines)
         if initial_values:
-            for key, value in initial_values.items():
-                emotion = key if isinstance(key, Emotion) else Emotion(str(key))
-                self._values[emotion] = clamp(float(value))
+            for raw_key, value in initial_values.items():
+                key = raw_key if isinstance(raw_key, Emotion) else Emotion(str(raw_key))
+                self._values[key] = clamp(float(value))
+        self._memories = list(memories)[-self.config.memory_limit:]
         self._updated_at = self._normalise_time(updated_at or self._utc_now())
         self._last_cause = str(last_cause).strip()
 
@@ -129,8 +142,12 @@ class EmotionEngine:
             raise ValueError("now must be timezone-aware")
         return value.astimezone(timezone.utc)
 
+    @property
+    def memories(self) -> tuple[EmotionalMemoryEntry, ...]:
+        return tuple(self._memories)
+
     def advance(self, *, now: datetime | None = None) -> EmotionSnapshot:
-        """Apply natural decay toward each dimension's baseline."""
+        """Let transient moods fade naturally while persistent bonds fade slowly."""
 
         current_time = self._normalise_time(now or self._utc_now())
         elapsed = (current_time - self._updated_at).total_seconds()
@@ -154,64 +171,70 @@ class EmotionEngine:
         *,
         now: datetime | None = None,
     ) -> EmotionSnapshot:
-        """Apply one semantic appraisal using a bounded per-turn delta.
+        """Apply the appraiser's chosen changes exactly; omitted emotions stay put."""
 
-        The default maximum is eight points before confidence, salience, and
-        dimension sensitivity are applied. A moderately positive message will
-        therefore usually move a dimension only a few points.
-        """
-
+        if not isinstance(assessment, EmotionAssessment):
+            raise TypeError("assessment must be an EmotionAssessment")
         current_time = self._normalise_time(now or self._utc_now())
         self.advance(now=current_time)
-        impact = self.config.max_delta_per_turn * assessment.confidence * assessment.salience
 
-        for emotion, signal in assessment.signals.items():
-            sensitivity = self.config.sensitivity[emotion]
-            delta = impact * signal * sensitivity
-            current = self._values[emotion]
-            # Ease into the 0/100 boundaries without suppressing ordinary
-            # changes around the midpoint (e.g. 50 -> 55 remains possible).
-            headroom = (100.0 - current) if delta > 0 else current
-            delta *= min(1.0, max(0.0, headroom) / 25.0)
-            self._values[emotion] = clamp(current + delta)
+        for emotion, change in assessment.changes.items():
+            self._values[emotion] = clamp(self._values[emotion] + change)
 
-        self._apply_repair(assessment)
+        for memory_id in assessment.resolve_memory_ids:
+            self._memories = [
+                replace(item, resolved=True) if item.memory_id == memory_id else item
+                for item in self._memories
+            ]
+
+        if assessment.memory is not None:
+            self._remember(
+                assessment.memory,
+                assessment=assessment,
+                now=current_time,
+            )
+
         if assessment.cause:
             self._last_cause = assessment.cause
-        self._updated_at = current_time
         return self._snapshot_without_advancing()
 
-    def _apply_repair(self, assessment: EmotionAssessment) -> None:
-        quality = assessment.repair_quality * assessment.confidence * assessment.salience
-        if quality <= 0:
+    def _remember(
+        self,
+        draft: EmotionMemoryDraft,
+        *,
+        assessment: EmotionAssessment,
+        now: datetime,
+    ) -> None:
+        if not draft.summary or draft.importance < self.config.memory_min_importance:
             return
-        scale = self.config.max_delta_per_turn * quality
-        for emotion, factor in (
-            (Emotion.HURT, 0.9),
-            (Emotion.RESENTMENT, 0.8),
-            (Emotion.ANGER, 0.45),
-            (Emotion.FRUSTRATION, 0.35),
-        ):
-            self._values[emotion] = clamp(self._values[emotion] - scale * factor)
-        self._values[Emotion.TRUST] = clamp(
-            self._values[Emotion.TRUST] + scale * 0.2
+        memory_id = assessment.interaction_id or (
+            f"emotion-{now.isoformat()}-{len(self._memories) + 1}"
         )
-        self._values[Emotion.AFFECTION] = clamp(
-            self._values[Emotion.AFFECTION] + scale * 0.12
+        self._memories.append(
+            EmotionalMemoryEntry(
+                memory_id=memory_id,
+                summary=draft.summary,
+                importance=draft.importance,
+                occurred_at=now,
+                tags=draft.tags,
+                event_type=draft.event_type,
+                emotion_context=dict(self._values),
+            )
         )
+        self._memories = self._memories[-self.config.memory_limit:]
 
     def snapshot(self, *, now: datetime | None = None) -> EmotionSnapshot:
-        """Return the current state, applying elapsed-time decay first."""
-
         self.advance(now=now)
         return self._snapshot_without_advancing()
 
     def export_state(self) -> dict[str, object]:
-        """Return a JSON-serialisable state payload for host-side persistence."""
+        """Return JSON-compatible state, including personality and relationship memories."""
 
         return {
             "version": self.STATE_VERSION,
             "values": {emotion.value: value for emotion, value in self._values.items()},
+            "personality": self.personality.to_dict(),
+            "memories": [memory.to_dict() for memory in self._memories],
             "updated_at": self._updated_at.isoformat(),
             "last_cause": self._last_cause,
         }
@@ -223,10 +246,8 @@ class EmotionEngine:
         *,
         config: EmotionConfig | None = None,
     ) -> "EmotionEngine":
-        """Restore an engine from export_state output."""
-
         version = int(payload.get("version", 0))
-        if version != cls.STATE_VERSION:
+        if version not in (1, cls.STATE_VERSION):
             raise ValueError(f"Unsupported emotion state version: {version}")
         values = payload.get("values")
         if not isinstance(values, Mapping):
@@ -234,95 +255,188 @@ class EmotionEngine:
         updated_at_raw = payload.get("updated_at")
         if not isinstance(updated_at_raw, str):
             raise ValueError("Emotion state payload must contain updated_at")
-        updated_at = datetime.fromisoformat(updated_at_raw)
+
+        personality = PersonalityProfile()
+        raw_personality = payload.get("personality")
+        if isinstance(raw_personality, Mapping):
+            raw_traits = raw_personality.get("traits", {})
+            if isinstance(raw_traits, Mapping):
+                personality = PersonalityProfile(
+                    traits=raw_traits,
+                    name=str(raw_personality.get("name", "ALEXA")),
+                    description=str(raw_personality.get("description", "")),
+                )
+
+        memories: list[EmotionalMemoryEntry] = []
+        raw_memories = payload.get("memories", [])
+        if isinstance(raw_memories, Sequence) and not isinstance(raw_memories, (str, bytes)):
+            for raw in raw_memories:
+                if not isinstance(raw, Mapping):
+                    continue
+                context = raw.get("emotion_context", {})
+                memories.append(
+                    EmotionalMemoryEntry(
+                        memory_id=str(raw.get("memory_id", "")),
+                        summary=str(raw.get("summary", "")),
+                        importance=float(raw.get("importance", 0.0)),
+                        occurred_at=datetime.fromisoformat(str(raw["occurred_at"])),
+                        tags=tuple(raw.get("tags", ())),
+                        event_type=str(raw.get("event_type", "interaction")),
+                        emotion_context=context if isinstance(context, Mapping) else {},
+                        resolved=bool(raw.get("resolved", False)),
+                    )
+                )
+
         return cls(
             config=config,
+            personality=personality,
             initial_values=values,  # type: ignore[arg-type]
-            updated_at=updated_at,
+            memories=memories,
+            updated_at=datetime.fromisoformat(updated_at_raw),
             last_cause=str(payload.get("last_cause", "")),
         )
 
     def _snapshot_without_advancing(self) -> EmotionSnapshot:
-        baseline = self.config.baselines
-        deviations = {
-            emotion: abs(self._values[emotion] - baseline[emotion])
-            for emotion in Emotion
-        }
-        dominant = max(deviations, key=deviations.get)
-        dominant_name = dominant.value if deviations[dominant] >= 3.0 else "neutral"
-
-        resentment = self._values[Emotion.RESENTMENT]
-        hurt = self._values[Emotion.HURT]
-        if (
-            resentment >= self.config.sulking_resentment_threshold
-            and hurt >= self.config.sulking_hurt_threshold
-        ):
-            relational_mode = "sulking"
-        elif resentment >= 35.0 or hurt >= 35.0:
-            relational_mode = "guarded"
-        else:
-            relational_mode = "open"
-
+        active = sorted(
+            (
+                emotion for emotion in Emotion
+                if abs(self._values[emotion] - self.config.baselines[emotion]) >= 8.0
+            ),
+            key=lambda emotion: abs(
+                self._values[emotion] - self.config.baselines[emotion]
+            ),
+            reverse=True,
+        )
+        relational_mode = self._derive_relational_mode()
         profile = self._derive_response_profile(relational_mode)
         return EmotionSnapshot(
             values=dict(self._values),
+            personality=self.personality,
             updated_at=self._updated_at,
-            dominant_emotion=dominant_name,
+            active_emotions=tuple(active[:5]),
             relational_mode=relational_mode,
             response_profile=profile,
             last_cause=self._last_cause,
+            recent_memories=tuple(self._memories[-8:]),
         )
+
+    def _derive_relational_mode(self) -> str:
+        value = self._values
+        if (
+            value[Emotion.RESENTMENT] >= self.config.sulking_resentment_threshold
+            and value[Emotion.HURT] >= self.config.sulking_hurt_threshold
+        ):
+            return "sulking"
+        if value[Emotion.ANGER] >= 65.0 or value[Emotion.IRRITATION] >= 70.0:
+            return "angry"
+        if value[Emotion.ANXIETY] >= 65.0 or value[Emotion.STRESS] >= 70.0:
+            return "anxious"
+        if (
+            value[Emotion.DISTRUST] >= 45.0
+            or value[Emotion.HURT] >= 35.0
+            or value[Emotion.RESENTMENT] >= 35.0
+        ):
+            return "guarded"
+        if value[Emotion.AFFECTION] >= 70.0 and value[Emotion.TRUST] >= 65.0:
+            return "affectionate"
+        return "open"
 
     def _derive_response_profile(self, relational_mode: str) -> ResponseProfile:
-        value = self._values
-        joy = value[Emotion.JOY]
-        sadness = value[Emotion.SADNESS]
-        anger = value[Emotion.ANGER]
-        anxiety = value[Emotion.ANXIETY]
-        stress = value[Emotion.STRESS]
-        affection = value[Emotion.AFFECTION]
-        resentment = value[Emotion.RESENTMENT]
-        curiosity = value[Emotion.CURIOSITY]
+        v = self._values
+        p = self.personality
+        trait = p.value
 
         warmth = clamp(
-            52.0
-            + (affection - 50.0) * 0.35
-            + (joy - 50.0) * 0.25
-            - max(0.0, resentment - 10.0) * 0.22
-            - max(0.0, anger - 10.0) * 0.16
+            trait(PersonalityTrait.WARMTH) * 0.38
+            + v[Emotion.AFFECTION] * 0.24
+            + v[Emotion.TRUST] * 0.20
+            + v[Emotion.JOY] * 0.12
+            - v[Emotion.RESENTMENT] * 0.10
+            - v[Emotion.HURT] * 0.08
         )
         playfulness = clamp(
-            30.0 + (joy - 50.0) * 0.45 + (curiosity - 50.0) * 0.15 - stress * 0.18
+            trait(PersonalityTrait.PLAYFULNESS) * 0.55
+            + v[Emotion.JOY] * 0.18
+            + v[Emotion.CURIOSITY] * 0.12
+            + v[Emotion.EXCITEMENT] * 0.15
+            - v[Emotion.STRESS] * 0.22
+            - v[Emotion.SADNESS] * 0.16
         )
-        directness = clamp(52.0 + anger * 0.22 + stress * 0.16)
-        brevity = clamp(38.0 + resentment * 0.2 + stress * 0.18 + anxiety * 0.08)
+        directness = clamp(
+            trait(PersonalityTrait.ASSERTIVENESS) * 0.65
+            + v[Emotion.ANGER] * 0.18
+            + v[Emotion.FRUSTRATION] * 0.17
+        )
+        brevity = clamp(
+            30.0
+            + v[Emotion.STRESS] * 0.18
+            + v[Emotion.RESENTMENT] * 0.22
+            + v[Emotion.ANXIETY] * 0.10
+            - v[Emotion.CURIOSITY] * 0.08
+        )
+        openness = clamp(
+            trait(PersonalityTrait.WARMTH) * 0.30
+            + v[Emotion.TRUST] * 0.30
+            + v[Emotion.AFFECTION] * 0.25
+            - v[Emotion.DISTRUST] * 0.20
+            - v[Emotion.HURT] * 0.15
+        )
+        engagement = clamp(
+            trait(PersonalityTrait.CURIOSITY) * 0.35
+            + v[Emotion.CURIOSITY] * 0.25
+            + v[Emotion.MOTIVATION] * 0.20
+            + v[Emotion.EXCITEMENT] * 0.20
+            - v[Emotion.BOREDOM] * 0.20
+        )
 
         if relational_mode == "sulking":
             tone = "reserved"
             warmth = min(warmth, 42.0)
-            playfulness = min(playfulness, 38.0)
-            teasing = min(22.0, 7.0 + (resentment - 60.0) * 0.3)
-            brevity = max(brevity, 58.0)
-        elif anger >= 65.0:
+            playfulness = min(playfulness, 32.0)
+            teasing = min(16.0, playfulness * 0.22)
+        elif relational_mode == "angry":
             tone = "firm"
             teasing = 0.0
-        elif anxiety >= 65.0 or stress >= 70.0:
+        elif relational_mode == "anxious":
             tone = "reassuring"
-            playfulness = min(playfulness, 20.0)
+            playfulness = min(playfulness, 24.0)
             teasing = 0.0
-        elif sadness >= 60.0:
+        elif v[Emotion.SADNESS] >= 60.0 or v[Emotion.LONELINESS] >= 65.0:
             tone = "gentle"
-            playfulness = min(playfulness, 18.0)
+            playfulness = min(playfulness, 22.0)
             teasing = 0.0
-        elif joy >= 68.0:
+        elif relational_mode == "guarded":
+            tone = "cautious"
+            warmth = min(warmth, 52.0)
+            teasing = 0.0
+        elif v[Emotion.EXCITEMENT] >= 70.0 or v[Emotion.JOY] >= 72.0:
             tone = "upbeat"
-            teasing = min(35.0, max(0.0, (joy - 60.0) * 0.45))
-        elif affection >= 65.0:
+            teasing = min(35.0, playfulness * 0.35)
+        elif relational_mode == "affectionate":
             tone = "warm"
-            teasing = min(28.0, max(0.0, (affection - 60.0) * 0.35))
+            teasing = min(30.0, playfulness * 0.30)
+        elif v[Emotion.CURIOSITY] >= 72.0:
+            tone = "curious"
+            teasing = min(18.0, playfulness * 0.20)
         else:
             tone = "balanced"
-            teasing = 0.0
+            teasing = min(12.0, playfulness * 0.12)
+
+        markers: list[str] = []
+        if v[Emotion.HURT] >= 35.0:
+            markers.append("acknowledge the unresolved hurt; do not pretend it vanished")
+        if v[Emotion.RESENTMENT] >= 35.0:
+            markers.append("be more reserved until the relationship tension is addressed")
+        if v[Emotion.GRATITUDE] >= 60.0:
+            markers.append("express sincere appreciation naturally")
+        if v[Emotion.CONFUSION] >= 55.0:
+            markers.append("ask a clarifying question instead of guessing")
+        if v[Emotion.STRESS] >= 65.0:
+            markers.append("keep the response calm and reduce cognitive load")
+        if v[Emotion.EXCITEMENT] >= 70.0:
+            markers.append("allow more energy and enthusiasm")
+        if v[Emotion.LONELINESS] >= 65.0:
+            markers.append("use a gentle and present tone without creating dependency")
 
         return ResponseProfile(
             tone=tone,
@@ -331,5 +445,8 @@ class EmotionEngine:
             directness=round(directness, 2),
             brevity=round(brevity, 2),
             teasing=round(teasing, 2),
+            emotional_openness=round(openness, 2),
+            engagement=round(engagement, 2),
             relational_mode=relational_mode,
+            style_markers=tuple(markers),
         )
