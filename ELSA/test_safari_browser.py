@@ -48,7 +48,7 @@ def search_response():
     return json.dumps({
         "url": "https://www.google.com/search?q=latest",
         "title": "Google Search",
-        "text": "Example A\nA current description for source A\nExample B\nA description for source B",
+        "text": "Example A\nA current description for source A; public information\nExample B\nA description for source B; public information",
         "source": source,
         "dom": "",
         "session": {
