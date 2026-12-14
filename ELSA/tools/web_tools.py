@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from tools.result import ToolResult
 from search.web_query import requested_site, understand_web_query, research_queries
+from search.web_sources import authority_profile, domain_key
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_PATTERN = (
@@ -302,6 +303,7 @@ def _source_cards(sources):
     return [{
         "id": row["id"], "url": row["url"], "title": row["title"],
         "snippet": row["snippet"], "date": row["date"], "read": row["read"],
+        "authority": row.get("authority", authority_profile(row)),
         "links": row.get("links", []),
     } for row in sources]
 
@@ -467,27 +469,41 @@ def _possible_release_year_conflicts(sources):
     years = {}
     for row in sources:
         source_id = row.get("id")
-        if not isinstance(source_id, int):
+        if type(source_id) is not int:
+            continue
+        domain = domain_key(row.get("url", ""))
+        subject_tokens = _evidence_tokens(row.get("title") or row.get("snippet") or "")
+        if not domain or len(subject_tokens) < 2:
             continue
         raw = " ".join((str(row.get("title") or ""), str(row.get("snippet") or ""), str(row.get("text") or "")))
         for pattern in _RELEASE_YEAR_PATTERNS:
             for match in pattern.finditer(raw):
-                years.setdefault(match.group(1), set()).add(source_id)
+                years.setdefault(match.group(1), []).append({
+                    "source_id": source_id, "domain": domain, "subject_tokens": subject_tokens
+                })
+    conflicting_year_pairs = []
     values = sorted(years.items())
-    conflicting = []
-    for index, (year, source_ids) in enumerate(values):
-        for other_year, other_ids in values[index + 1:]:
-            # Require different sources to report different values. A single
-            # page mentioning an old and a revised date is not cross-source conflict.
-            if source_ids.isdisjoint(other_ids):
-                conflicting.extend((year, other_year))
-    if not conflicting:
+    for index, (year, rows_for_year) in enumerate(values):
+        for other_year, other_rows in values[index + 1:]:
+            for left in rows_for_year:
+                for right in other_rows:
+                    if left["source_id"] == right["source_id"] or left["domain"] == right["domain"]:
+                        continue
+                    if len(left["subject_tokens"] & right["subject_tokens"]) < 2:
+                        continue
+                    conflicting_year_pairs.append((year, other_year))
+    if not conflicting_year_pairs:
         return []
-    selected = sorted(set(conflicting))
+    selected = sorted({year for pair in conflicting_year_pairs for year in pair})
     return [{
         "field": "release_year",
         "values": [
-            {"value": year, "source_ids": sorted(years[year])}
+            {
+                "value": year,
+                "source_ids": sorted({
+                    row["source_id"] for row in years[year]
+                }),
+            }
             for year in selected
         ],
         "status": "possible_conflict",
@@ -609,6 +625,58 @@ def _quote_matches_excerpt(quote, excerpt):
     return bool(normal_quote and normal_quote in normal_excerpt)
 
 
+def _validated_semantic_conflicts(payload, evidence_by_id, source_by_id, sentence_count):
+    """Keep only model-reported conflicts with exact quotes from different publisher domains."""
+    accepted = []
+    conflicted_claim_indices = set()
+    seen = set()
+    raw_conflicts = payload.get("conflicts", [])
+    if not isinstance(raw_conflicts, list):
+        return accepted, conflicted_claim_indices
+    for item in raw_conflicts[:8]:
+        if not isinstance(item, dict):
+            continue
+        source_a_id, source_b_id = item.get("source_a_id"), item.get("source_b_id")
+        if type(source_a_id) is not int or type(source_b_id) is not int or source_a_id == source_b_id:
+            continue
+        evidence_a, evidence_b = evidence_by_id.get(source_a_id), evidence_by_id.get(source_b_id)
+        source_a, source_b = source_by_id.get(source_a_id), source_by_id.get(source_b_id)
+        if not evidence_a or not evidence_b or not source_a or not source_b:
+            continue
+        domain_a, domain_b = domain_key(source_a.get("url", "")), domain_key(source_b.get("url", ""))
+        if not domain_a or not domain_b or domain_a == domain_b:
+            continue
+        quote_a, quote_b = item.get("quote_a"), item.get("quote_b")
+        if not _quote_matches_excerpt(quote_a, evidence_a.get("excerpt", "")):
+            continue
+        if not _quote_matches_excerpt(quote_b, evidence_b.get("excerpt", "")):
+            continue
+        if re.sub(r"\s+", " ", quote_a).strip().casefold() == re.sub(r"\s+", " ", quote_b).strip().casefold():
+            continue
+        topic = re.sub(r"\s+", " ", str(item.get("topic") or "")).strip(" .:-")[:100]
+        if len(topic) < 3 or re.search(r"https?://|[\r\n]", topic, re.I):
+            continue
+        pair_key = (tuple(sorted((source_a_id, source_b_id))), topic.casefold())
+        if pair_key in seen:
+            continue
+        seen.add(pair_key)
+        indices = item.get("claim_indices", [])
+        valid_indices = sorted({
+            index for index in indices
+            if type(index) is int and 0 <= index < sentence_count
+        }) if isinstance(indices, list) else []
+        conflicted_claim_indices.update(valid_indices)
+        accepted.append({
+            "field": topic,
+            "source_ids": [source_a_id, source_b_id],
+            "domains": [domain_a, domain_b],
+            "quotes": [str(quote_a)[:180], str(quote_b)[:180]],
+            "claim_indices": valid_indices,
+            "status": "model_detected_conflict_with_verbatim_quotes",
+        })
+    return accepted, conflicted_claim_indices
+
+
 def _apply_semantic_verification(answer, evidence, sources, language, payload):
     """Keep only model-verified claims backed by exact quotes from supplied excerpts."""
     cleaned = _clean_synthesis_answer(answer)
@@ -632,6 +700,10 @@ def _apply_semantic_verification(answer, evidence, sources, language, payload):
         claims_by_index.setdefault(claim["index"], claim)
 
     conflicts = _possible_release_year_conflicts(sources)
+    semantic_conflicts, conflicted_claim_indices = _validated_semantic_conflicts(
+        payload, evidence_by_id, source_by_id, len(sentences)
+    )
+    conflicts.extend(semantic_conflicts)
     conflicted_years = {
         item["value"] for conflict in conflicts if conflict.get("field") == "release_year"
         for item in conflict.get("values", [])
@@ -639,6 +711,9 @@ def _apply_semantic_verification(answer, evidence, sources, language, payload):
     kept, omitted, support = [], [], []
     for index, sentence in enumerate(sentences):
         claim = claims_by_index.get(index, {})
+        if index in conflicted_claim_indices:
+            omitted.append(sentence)
+            continue
         if str(claim.get("verdict", "")).casefold() != "supported":
             omitted.append(sentence)
             continue
@@ -690,9 +765,9 @@ def _apply_semantic_verification(answer, evidence, sources, language, payload):
         )
     if conflicts:
         result += (
-            " منابع درباره سال انتشار گزارش‌های متفاوتی دارن، بنابراین این تاریخ رو قطعی در نظر نگرفتم."
+            " منابع بازیابی‌شده درباره بعضی جزئیات اختلاف دارن؛ بنابراین اون موارد رو قطعی اعلام نکردم."
             if language == "fa" else
-            " Retrieved sources report different release years, so that date is not settled."
+            " Retrieved sources disagree on some details, so I have not treated those points as settled."
         )
     audit = {
         "method": "model_claim_verification_with_verbatim_quotes",
@@ -702,6 +777,14 @@ def _apply_semantic_verification(answer, evidence, sources, language, payload):
         "omitted_sentences": len(omitted),
         "support": support,
         "possible_conflicts": conflicts,
+        "source_authority": [
+            {
+                "source_id": row["id"],
+                "tier": row.get("authority", authority_profile(row)).get("tier", "unclassified"),
+                "signal": row.get("authority", authority_profile(row)).get("signal", "none"),
+            }
+            for row in sources if isinstance(row.get("id"), int)
+        ],
     }
     return result, audit
 
@@ -724,9 +807,16 @@ async def _verify_synthesis_answer(answer, evidence, sources, language, llm, mod
         "For every supported claim, provide at least one exact, contiguous verbatim quote copied from the excerpt for the cited source ID. "
         "Never invent, paraphrase, combine, or repair a quote. Quotes must be copied exactly apart from whitespace normalization and must be 12 to 500 characters. "
         "If you cannot provide an exact supporting quote, do not mark the claim supported. "
+        "Compare sources from different publisher domains for material factual disagreements about the same proposition. "
+        "Do not confuse different scope, opinion, estimates, or unrelated facts with a contradiction. "
+        "For each real disagreement, provide the topic, both source IDs, one exact quote from each source, and the answer sentence indices affected. "
+        "If the disagreement does not affect an answer sentence, use an empty claim_indices list. "
+        "Do not report a conflict unless both quotes are copied exactly from their respective excerpts. "
         "Return only one JSON object with this schema: "
-        '{"claims":[{"index":0,"verdict":"supported|contradicted|uncertain","evidence":[{"source_id":1,"quote":"exact excerpt text"}]}]}. '
-        "Include one claim object for every input sentence, preserve its index, and do not add prose or Markdown."
+        '{"claims":[{"index":0,"verdict":"supported|contradicted|uncertain","evidence":[{"source_id":1,"quote":"exact excerpt text"}]}],'
+        '"conflicts":[{"topic":"short factual topic","source_a_id":1,"quote_a":"exact quote from source 1",'
+        '"source_b_id":2,"quote_b":"exact quote from source 2","claim_indices":[0]}]}. '
+        "Include one claim object for every input sentence, preserve its index, and use an empty conflicts array when none exist. Do not add prose or Markdown."
     )
     request = {
         "answer_sentences": [{"index": index, "text": sentence} for index, sentence in enumerate(sentences)],
@@ -771,6 +861,7 @@ async def _synthesize(query, sources, language, previous=None, audit_out=None):
             "title": row["title"],
             "date": row.get("date", ""),
             "content_type": "full_page_text" if row.get("read") is True else "search_result_snippet_only",
+            "authority": row.get("authority", authority_profile(row)),
             "excerpt": excerpt,
         })
     system = (
@@ -885,7 +976,7 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
         sources.append({"id": len(sources) + 1, "url": row["url"], "title": str(row.get("title", ""))[:180],
                         "snippet": str(row.get("snippet", ""))[:450], "date": str(row.get("date", ""))[:60],
                         "text": str(row.get("text", ""))[:9000], "read": row.get("read") is True,
-                        "links": links})
+                        "authority": authority_profile(row), "links": links})
     if not sources:
         return _failure("no_sources", language)
     if not followup and isinstance(cache, dict) and result.get("provider") != "cache":
