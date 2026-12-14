@@ -133,14 +133,17 @@ it does not silently start another search or broaden the selected scope.
   configured web-search provider.
 - Approval is single-use, expires after five minutes and is bound to the
   selected file snapshots. If a file changes after the consent prompt, the
-  transfer is cancelled. Prepared excerpts remain only in short-lived
-  in-memory follow-up context; they are not written to the index or a file.
+  transfer is cancelled. While waiting, only file identity/fingerprint
+  metadata is retained; local excerpt text is re-read on-device after approval
+  and is not written to the index or a file.
 - The verifier requires exact, locally checked quotes from both sides and
   compares subject, relation, values and scope. It distinguishes a potential
   contradiction from corroboration and different scope. This is model-assisted
   evidence analysis, not a proof of truth or a replacement for human review.
-- If the user declines, the request expires, the file changes, the upload
-  setting is off, or the model is unavailable, no local excerpt is sent.
+- If the user declines, the request expires, the file changes, or the global
+  upload setting is off, no local excerpt is sent. If no cloud model is
+  configured, no request is made; if a provider fails after a request begins,
+  it may already have received the explicitly approved excerpt.
 
 The normal Hybrid Search privacy boundary remains unchanged: the public
 retrieval worker and web synthesis receive only the user-authored topic and
