@@ -470,6 +470,51 @@ def test_collect_reuses_one_temporary_tab_and_reads_serially():
 
 
 
+def test_collect_runs_multiple_queries_in_one_temporary_tab_and_diversifies_sources():
+    second = {
+        "url": "https://www.google.com/search?q=second",
+        "title": "Google Search",
+        "text": "Example C public information C Example D public information D",
+        "source": (
+            '<a href="https://example.net/c">Example C</a>'
+            '<a href="https://example.org/d">Example D</a>'
+            '<a href="https://example.com/a?utm_source=second">Duplicate Example A</a>'
+        ),
+        "dom": "",
+        "session": {
+            "window_id": 10, "original_tab_index": 1, "work_tab_index": 2,
+            "original_url": "https://example.net/home",
+            "expected_url": "https://www.google.com/search?q=second",
+        },
+    }
+    runner = FakeRunner([
+        search_response(),
+        json.dumps(second),
+        page_response("https://example.com/a", "https://example.com/a", "Example A", "A page content " * 20),
+        page_response("https://example.net/c", "https://example.net/c", "Example C", "C page content " * 20),
+        page_response("https://example.org/b", "https://example.org/b", "Example B", "B page content " * 20),
+        page_response("https://example.org/d", "https://example.org/d", "Example D", "D page content " * 20),
+        '{"closed":true}',
+    ])
+    with patch.object(socket, "getaddrinfo", side_effect=dns_public):
+        result = safari.collect(
+            "public information",
+            queries=["public information", "independent public information"],
+            mode="smart",
+            runner=runner,
+        )
+    assert len(result["sources"]) == 4
+    hosts = [urlsplit(row["url"]).hostname for row in result["sources"]]
+    assert len(set(hosts)) == 3, hosts
+    assert len(runner.scripts) == 7
+    second_search_script = runner.scripts[1][0]
+    assert "search the web for" in second_search_script
+    assert "https://www.google.com/search?q=latest" in second_search_script
+    assert "tab 2 of targetWindow" in second_search_script
+    assert "make new tab" not in second_search_script
+    assert "https://example.com/a" in runner.scripts[2][0]
+
+
 def test_cleanup_accepts_current_or_pending_page_url():
     session = {
         "window_id": 10,
@@ -607,6 +652,7 @@ def main():
     test_collect_uses_semantic_html_when_rendered_text_contains_chrome()
     test_public_url_rejects_internal_and_nonstandard_targets()
     test_collect_reuses_one_temporary_tab_and_reads_serially()
+    test_collect_runs_multiple_queries_in_one_temporary_tab_and_diversifies_sources()
     test_cleanup_accepts_current_or_pending_page_url()
     test_quick_mode_uses_one_tab_and_does_not_read_pages()
     test_direct_url_reads_without_search()
@@ -615,7 +661,7 @@ def main():
     test_cancelled_request_stops_before_touching_safari()
     test_open_link_uses_new_safari_tab_and_keeps_it_open()
     test_open_link_fails_closed_for_private_urls_and_when_safari_is_closed()
-    print("Safari browser adapter offline checks passed (21/21)")
+    print("Safari browser adapter offline checks passed (22/22)")
 
 
 if __name__ == "__main__":
