@@ -38,6 +38,26 @@ voice/venv/bin/python -m pip install -r voice/requirements.txt
 ```
 
 
+
+## Shared English and Persian Fish voice
+
+The Fish voice ID is shared by both languages:
+`ca3cbbf1948741f5a5b1eccf6acc28ce` (Invisisble Woman).
+
+- English continues using the existing `tts.fish.model` setting (`s2.1-pro`
+  by default), with the previous automatic language handling unchanged.
+- Persian text is detected from the first complete spoken sentence and routed
+  to `tts.fish.model_fa: s3-pro` with `language_fa: fa`.
+- Both routes use the same Fish voice ID and the same Emotion Engine profile.
+  Emotion direction and subtle speech-speed changes therefore apply to both.
+- The language decision uses the first sentence already primed by the TTS
+  manager; it does not buffer the whole reply or make an extra LLM request.
+- The free S3 Pro endpoint is only for evaluation. The production route uses
+  `s3-pro`, which may consume Fish Audio credits according to the account plan.
+
+To change the Persian model or language code, edit only the `fish` section in
+`voice/config.yaml`. The English model and voice ID are not replaced.
+
 ## Live Fish emotion smoke test
 
 Run from the repository root:
