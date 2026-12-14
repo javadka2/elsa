@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .base import TTSEngine, TTSError
+from emotion.voice import LiveVoiceExpression
 
 _PERSIAN = re.compile(r"[\u0600-\u06FF]")
 
@@ -19,31 +20,43 @@ class SayTTS(TTSEngine):
         self._proc = None
         self._stopped = False
 
-    def speak(self, text_chunks: Iterable[str], *, expression: Mapping[str, Any] | None = None) -> None:
+    def speak(
+        self,
+        text_chunks: Iterable[str],
+        *,
+        expression: Mapping[str, Any] | LiveVoiceExpression | None = None,
+    ) -> None:
         self._stopped = False
-        speed = 1.0
-        if isinstance(expression, Mapping):
-            try:
-                speed = float(expression.get("speed", 1.0))
-            except (TypeError, ValueError):
+
+        def current_rate() -> int:
+            if isinstance(expression, LiveVoiceExpression):
+                profile, _ = expression.snapshot()
+                speed = profile.speed
+            elif isinstance(expression, Mapping):
+                try:
+                    speed = float(expression.get("speed", 1.0))
+                except (TypeError, ValueError):
+                    speed = 1.0
+            else:
                 speed = 1.0
-        speed = max(0.94, min(1.06, speed))
-        rate = max(100, min(300, round(self.base_rate * speed)))
+            speed = max(0.94, min(1.06, speed))
+            return max(100, min(300, round(self.base_rate * speed)))
 
         buf = ""
         for chunk in text_chunks:
             buf += chunk
-            # Speak whole sentences as they complete.
+            # Speak whole sentences as they complete; a live profile can alter
+            # the rate of the next sentence without restarting the process.
             while True:
-                match = re.search(r"[.!?؟\n]\s", buf)
+                match = re.search(r"[.!?؟\\n]\\s", buf)
                 if not match:
                     break
-                self._say(buf[: match.end()].strip(), rate)
+                self._say(buf[: match.end()].strip(), current_rate())
                 buf = buf[match.end():]
                 if self._stopped:
                     return
         if buf.strip() and not self._stopped:
-            self._say(buf.strip(), rate)
+            self._say(buf.strip(), current_rate())
 
     def _say(self, sentence: str, rate: int):
         if not sentence:
