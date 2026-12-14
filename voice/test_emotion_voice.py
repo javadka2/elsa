@@ -162,6 +162,59 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         self.assertEqual(engine.text, "Hello, world.")
         self.assertEqual(engine.expression, profile)
 
+    def test_fish_audio_selects_s3_pro_and_persian_language_for_persian_text(self):
+        fake_sdk = types.ModuleType("fishaudio")
+        fake_sdk.FishAudio = FakeFishAudio
+        fake_player_module = types.ModuleType("voice.audio.player")
+        fake_player_module.PCMPlayer = FakePlayer
+        with patch.dict(os.environ, {"FISH_API_KEY": "test-key"}):
+            with patch.dict(sys.modules, {
+                "fishaudio": fake_sdk,
+                "voice.audio.player": fake_player_module,
+            }):
+                tts = FishTTS(
+                    {
+                        "voice_id": "shared-voice-id",
+                        "model": "s2.1-pro",
+                        "model_fa": "s3-pro",
+                        "language_fa": "fa",
+                    },
+                    {"output_device": None},
+                )
+                tts.speak(["سلام، حالت چطوره؟"])
+
+        client = FakeFishAudio.instances[-1]
+        self.assertEqual(client.tts.kwargs["reference_id"], "shared-voice-id")
+        self.assertEqual(client.tts.kwargs["model"], "s3-pro")
+        self.assertEqual(client.tts.kwargs["language"], "fa")
+        self.assertIn("سلام", client.tts.text[0])
+
+    def test_fish_audio_keeps_existing_english_model_and_auto_language(self):
+        fake_sdk = types.ModuleType("fishaudio")
+        fake_sdk.FishAudio = FakeFishAudio
+        fake_player_module = types.ModuleType("voice.audio.player")
+        fake_player_module.PCMPlayer = FakePlayer
+        with patch.dict(os.environ, {"FISH_API_KEY": "test-key"}):
+            with patch.dict(sys.modules, {
+                "fishaudio": fake_sdk,
+                "voice.audio.player": fake_player_module,
+            }):
+                tts = FishTTS(
+                    {
+                        "voice_id": "shared-voice-id",
+                        "model": "s2.1-pro",
+                        "model_fa": "s3-pro",
+                        "language_fa": "fa",
+                    },
+                    {"output_device": None},
+                )
+                tts.speak(["Hello, how are you?"])
+
+        client = FakeFishAudio.instances[-1]
+        self.assertEqual(client.tts.kwargs["reference_id"], "shared-voice-id")
+        self.assertEqual(client.tts.kwargs["model"], "s2.1-pro")
+        self.assertNotIn("language", client.tts.kwargs)
+
     def test_fish_audio_receives_private_direction_tag_and_speed(self):
         FakePlayer.instances.clear()
         FakeFishAudio.instances.clear()
