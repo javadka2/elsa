@@ -11,6 +11,7 @@ from voice.bridge.listener import ChatSpeaker
 from voice.bridge.elsa_client import Reply
 from voice.tts.manager import TTSManager
 from voice.tts.fish import FishTTS
+from voice.tts.local_say import SayTTS
 from voice.tts.pronounce import pronounce_stream
 
 
@@ -208,6 +209,20 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         live = LiveVoiceExpression({"tone": "upbeat", "direction": "bright", "speed": 1.04})
         manager.speak(["Hello, ", "world."], expression=live)
         self.assertIs(engine.expression, live)
+
+    def test_local_say_uses_updated_speed_for_the_next_sentence(self):
+        live = LiveVoiceExpression({"tone": "balanced", "direction": "natural", "speed": 1.0})
+        tts = SayTTS({"say_rate": 175, "say_voice_en": "Samantha"})
+        spoken = []
+        tts._say = lambda sentence, rate: spoken.append((sentence, rate))
+
+        def chunks():
+            yield "First sentence "
+            live.update({"tone": "gentle", "direction": "soft", "speed": 0.95})
+            yield "Second sentence "
+
+        tts.speak(chunks(), expression=live)
+        self.assertEqual(spoken, [("First sentence", 175), ("Second sentence", 166)])
 
     def test_fish_audio_selects_free_s3_pro_and_persian_language_for_persian_text(self):
         fake_sdk = types.ModuleType("fishaudio")
