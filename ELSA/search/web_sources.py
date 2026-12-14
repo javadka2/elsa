@@ -545,6 +545,13 @@ def rank_and_diversify(rows: list[dict], query: str, *, limit: int = 8, site_res
             for item in ranked:
                 if item[0] in selected_keys:
                     continue
+                # Never refill the result list with near-verbatim syndicated
+                # copies that the diversity pass deliberately rejected.
+                if any(
+                    source_content_similarity(item[1], chosen[1]) >= _SYNDICATION_SIMILARITY_THRESHOLD
+                    for chosen in selected
+                ):
+                    continue
                 selected.append(item)
                 if len(selected) >= limit:
                     break
