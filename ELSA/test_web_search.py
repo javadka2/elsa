@@ -137,7 +137,7 @@ async def test_context_cache_privacy_and_events():
              patch.object(web, "_synthesize", new=AsyncMock(return_value="Observed answer [1].")) as synth:
             result = await web.web_search("invented query", language="en")
             assert isinstance(result, ToolResult) and result.ok
-            assert worker.call_args.args[0]["query"] == context["request"]
+            assert worker.call_args.args[0]["query"] == "actual public question"
             assert "https://example.com/a" in result.text and "javascript:" not in result.text
             assert result.data["web_sources"][0]["id"] == 1
             assert result.data["web_sources"][0]["links"][0]["type"] == "download"
