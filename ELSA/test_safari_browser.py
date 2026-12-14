@@ -120,6 +120,13 @@ def test_safari_query_normalization_is_not_hardcoded_to_imdb():
     assert query == "Avengers Doomsday overview background facts"
 
 
+def test_stale_search_engine_titles_are_not_article_evidence():
+    assert safari._is_search_engine_title("latest football news - Google Search")
+    assert safari._is_search_engine_title("Latest film updates | Bing Search")
+    assert not safari._is_search_engine_title("Football latest news - Sky Sports")
+    assert not safari._is_search_engine_title("Google Pixel news and reviews")
+
+
 def test_search_provider_owned_service_hosts_are_filtered():
     assert safari._is_search_engine_owned_host("support.google.com", "www.google.com")
     assert safari._is_search_engine_owned_host("accounts.google.com", "www.google.com")
@@ -642,6 +649,7 @@ def test_open_link_fails_closed_for_private_urls_and_when_safari_is_closed():
 def main():
     test_search_parser_filters_engine_and_private_urls()
     test_safari_query_normalization_is_not_hardcoded_to_imdb()
+    test_stale_search_engine_titles_are_not_article_evidence()
     test_search_provider_owned_service_hosts_are_filtered()
     test_site_scope_and_redirect_unwrap()
     test_page_scripts_use_semantic_dom_and_bounded_html_fallback()
@@ -663,7 +671,7 @@ def main():
     test_cancelled_request_stops_before_touching_safari()
     test_open_link_uses_new_safari_tab_and_keeps_it_open()
     test_open_link_fails_closed_for_private_urls_and_when_safari_is_closed()
-    print("Safari browser adapter offline checks passed (22/22)")
+    print("Safari browser adapter offline checks passed (23/23)")
 
 
 if __name__ == "__main__":
