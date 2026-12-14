@@ -72,7 +72,8 @@ Implementation progress (feature/web-search):
 - [x] Offline worker contracts; integrated router/adapter and HUD build/live acceptance pending.
 - [ ] Dedicated verified browser automation for JavaScript-only pages and playback; existing named-browser App Agent remains available.
 - [x] Bounded multi-query research planning, cross-query URL deduplication, relevance ranking and domain-diverse source selection.
-- [ ] Stronger evidence/authority validation and permissioned local/web hybrid comparison.
+- [x] Sentence-level lexical/numeric evidence checks, unsupported-sentence omission and possible cross-source release-year conflict flags.
+- [ ] Semantic entailment, broader fact/contradiction extraction, source-authority validation and permissioned local/web hybrid comparison.
 
 - Add live web search and page retrieval.
 - Cite sources and distinguish retrieved facts from inference.
