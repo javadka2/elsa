@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile changed Python modules (Alexa identity, Safari, TTS and voice API)
-        run: python -m py_compile ELSA/tools/mac/safari_browser.py ELSA/tools/web_tools.py ELSA/tools/specs.py ELSA/tools/registry.py ELSA/conversation/router.py ELSA/conversation/engine.py ELSA/test_safari_browser.py ELSA/test_web_search.py ELSA/test_identity.py ELSA/run_app_acceptance.py voice/tts/clean.py voice/test_tts_clean.py
+        run: python -m py_compile ELSA/tools/mac/safari_browser.py ELSA/tools/web_tools.py ELSA/tools/specs.py ELSA/tools/registry.py ELSA/conversation/router.py ELSA/conversation/engine.py ELSA/test_safari_browser.py ELSA/test_web_search.py ELSA/test_identity.py ELSA/run_app_acceptance.py voice/tts/clean.py voice/test_tts_clean.py voice/server.py
       - name: Install project runtime and test dependencies
         run: python -m pip install -r ELSA/requirements.txt
       - name: Run web adapter and router regression tests

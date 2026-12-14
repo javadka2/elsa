@@ -25,6 +25,7 @@ from .tts.clean import clean_stream
 from .tts.manager import TTSManager
 
 HERE = Path(__file__).parent
+VOICE_API_VERSION = 2
 
 
 def load_env():
@@ -244,7 +245,8 @@ def main(with_wake=True):
         def do_GET(self):
             if self.path == "/status":
                 loop = wake_ref["loop"]
-                self._json(200, {"speaking": tts.speaking.is_set(), **state,
+                self._json(200, {"voice_api_version": VOICE_API_VERSION,
+                                 "speaking": tts.speaking.is_set(), **state,
                                  "wake_loop": loop.stats() if loop else None})
             else:
                 self._json(404, {"error": "not found"})

@@ -118,18 +118,36 @@ fi
 # programs running in it, but only silence to a background Python process. So it gets its
 # own (self-minimizing) window. Skipped when voice/ is not set up. Disable: ELSA_VOICE=0
 VOICE_PY="$ROOT/voice/venv/bin/python3"
-voice_up() { curl -fsS --max-time 1 "http://127.0.0.1:${ELSA_VOICE_PORT:-8766}/status" >/dev/null 2>&1; }
+VOICE_PORT="${ELSA_VOICE_PORT:-8766}"
+voice_status() { curl -fsS --max-time 1 "http://127.0.0.1:$VOICE_PORT/status" 2>/dev/null || true; }
+voice_up() { [ -n "$(voice_status)" ]; }
+voice_version() {
+  voice_status | "$PY" -c 'import json,sys; print(json.load(sys.stdin).get("voice_api_version", 0))' 2>/dev/null
+}
 if [ "${ELSA_VOICE:-auto}" != "0" ] && [ -x "$VOICE_PY" ]; then
-  if voice_up; then
-    ok "Voice service already running"
+  if voice_up && [ "$(voice_version)" != "2" ]; then
+    warn "Restarting the older voice service to load the latest speech cleanup ..."
+    VOICE_PIDS="$(lsof -tiTCP:"$VOICE_PORT" -sTCP:LISTEN 2>/dev/null || true)"
+    if [ -n "$VOICE_PIDS" ]; then
+      # The dedicated voice API port belongs to this project.
+      # shellcheck disable=SC2086
+      kill $VOICE_PIDS 2>/dev/null || true
+      for _ in $(seq 1 10); do voice_up || break; sleep 1; done
+    fi
+  fi
+  if voice_up && [ "$(voice_version)" = "2" ]; then
+    ok "Voice service already running (current speech cleanup loaded)"
   else
     warn "Starting the voice service in its own Terminal window (keep it open; it minimizes itself) ..."
     open -a Terminal "$ROOT/Start ELSA Voice.command"
-    for _ in $(seq 1 15); do voice_up && break; sleep 1; done
-    if voice_up; then
+    for _ in $(seq 1 15); do
+      voice_up && [ "$(voice_version)" = "2" ] && break
+      sleep 1
+    done
+    if voice_up && [ "$(voice_version)" = "2" ]; then
       ok "Voice service started"
     else
-      warn "The voice service did not start. Check its Terminal window, or $ROOT/voice/logs/voice.log"
+      warn "The voice service did not start with the expected version. Check its Terminal window, or $ROOT/voice/logs/voice.log"
     fi
   fi
 fi
