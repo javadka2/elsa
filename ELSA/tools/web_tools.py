@@ -1551,11 +1551,12 @@ async def _hybrid_compare(
         message = (
             "ارسال متن فایل به Groq در تنظیمات حریم خصوصی خاموش است. برای فعال‌کردن این قابلیت، "
             "GROQ_ALLOW_FILE_CONTENT_UPLOAD=true را در ELSA/.env تنظیم و برنامه را دوباره اجرا کن. "
-            "حتی بعد از فعال‌سازی، هر مقایسه جداگانه تأیید صریح می‌خواهد."
+            "توجه: این تنظیم با قابلیت پرسش‌وپاسخ فایل‌های محلی هم مشترک است و فعال‌کردنش ممکن است آن قابلیت را نیز "
+            "مجاز کند. حتی بعد از فعال‌سازی، هر مقایسه جداگانه تأیید صریح می‌خواهد."
             if language == "fa" else
-            "Local file-content upload is disabled by the privacy setting. Set "
-            "GROQ_ALLOW_FILE_CONTENT_UPLOAD=true in ELSA/.env and restart the app. "
-            "Even then, every comparison still requires separate explicit approval."
+            "Local file-content upload is disabled. Set GROQ_ALLOW_FILE_CONTENT_UPLOAD=true in ELSA/.env and restart. "
+            "Important: this setting is also shared with the existing local-file Q&A feature, so enabling it can permit "
+            "that flow to send excerpts to Groq when used. Every cross-source comparison still requires separate approval."
         )
         return ToolResult(text=message, ok=False, error="file_content_upload_disabled")
 
