@@ -136,6 +136,7 @@ def hold_final_sentence(
         yield from chunks
         return
 
+    _, initial_revision = expression.snapshot()
     iterator = iter(chunks)
     try:
         first = next(iterator)
@@ -150,8 +151,9 @@ def hold_final_sentence(
         pending = chunk
 
     if pending is not None:
-        _, revision = expression.snapshot()
-        expression.wait_for_change(revision, wait_seconds)
+        _, current_revision = expression.snapshot()
+        if current_revision == initial_revision:
+            expression.wait_for_change(current_revision, wait_seconds)
         yield pending
 
 
