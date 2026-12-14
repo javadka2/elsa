@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlsplit
 
 from tools.result import ToolResult
-from search.web_query import requested_site, understand_web_query
+from search.web_query import requested_site, understand_web_query, research_queries
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_PATTERN = (
@@ -342,7 +342,7 @@ async def _worker(payload):
         return final or {"type": "error", "code": "network_or_provider_error"}
 
     try:
-        return await asyncio.wait_for(exchange(), timeout=25)
+        return await asyncio.wait_for(exchange(), timeout=55)
     except asyncio.TimeoutError:
         return {"type": "error", "code": "timeout"}
     finally:
@@ -373,10 +373,11 @@ async def _safari_worker(payload):
                 site=payload.get("site", ""),
                 url=payload.get("url", ""),
                 mode=payload.get("mode", "smart"),
+                queries=payload.get("queries"),
                 progress=lambda **event: _event(**event),
                 cancel_event=cancel_event,
             ),
-            timeout=85,
+            timeout=125,
         )
     except asyncio.CancelledError:
         # The in-flight AppleScript finishes its bounded current page and closes
@@ -516,7 +517,8 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
     _event(stage="starting", mode=mode, query=query[:180], sources=[])
     previous = None
     cache = context.get("cache")
-    cache_key = (search_query, site, url, mode)
+    search_queries = research_queries(query, mode=mode) if not url and not followup else [search_query]
+    cache_key = (tuple(search_queries), site, url, mode)
     cached = cache.get(cache_key) if isinstance(cache, dict) else None
     if followup:
         previous = context.get("previous")
@@ -526,7 +528,7 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
     elif cached and time.monotonic() - cached["at"] < 90 and not re.search(r"\b(?:refresh|again|recheck|now)\b|دوباره|الان|به.?روز کن", query, re.I):
         result = {**cached["result"], "provider": "cache"}
     else:
-        payload = {"query": search_query, "site": site, "url": url, "mode": mode}
+        payload = {"query": search_query, "queries": search_queries, "site": site, "url": url, "mode": mode}
         try:
             if _selected_provider() == "safari":
                 result = await _safari_worker(payload)
