@@ -81,7 +81,7 @@ Implementation progress (feature/web-search):
 - [x] Broader semantic contradiction detection across differently worded source claims, with canonical relation/value matching, shared subject and comparable-scope checks, exact quote validation and affected-claim suppression.
 - [x] Explicit dual-scope Hybrid Search orchestration: local Deep Search and public Web Search run as separate evidence lanes with provenance retained.
 - [x] Privacy boundary: only the user-authored topic reaches Web Search; local file contents, paths, names and index records stay local.
-- [ ] Content-level comparison of selected local excerpts with remote evidence, behind a separate explicit consent step.
+- [x] Content-level comparison of selected local excerpts with remote evidence, behind a separate explicit consent step and the existing global file-upload opt-in.
 
 - Add live web search and page retrieval.
 - Cite sources and distinguish retrieved facts from inference.
