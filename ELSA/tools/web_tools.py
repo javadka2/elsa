@@ -14,6 +14,7 @@ import re
 import sys
 import threading
 import time
+import uuid
 from urllib.parse import urlsplit
 
 from tools.result import ToolResult
@@ -42,7 +43,7 @@ WEB_PATTERN = (
 FOLLOWUP_PATTERN = (
     r"\b(?:source|sources|article|articles|page|pages|result|results|link|links|download|video|trailer|image|"
     r"the first one|the second one|the third one|more detail|tell me more|compare them)\b|"
-    r"منبع|منابع|مقاله|نتیجه|لینک|دانلود|تریلر|ویدیو|عکس|تصویر|دومی|اولی|سومی|بیشتر توضیح|بیشتر بررسی|مقایسه"
+    r"منبع|منابع|مقاله|نتیجه|لینک|دانلود|تریلر|ویدیو|عکس|تصویر|دومی|اولی|سومی|بیشتر توضیح|بیشتر بررسی|مقایسه|تطبیق|تناقض|راستی.?آزمایی"
 )
 EXPLICIT_PATTERN = r"https?://|\b(?:web search|search (?:the )?web|search online|on the internet|website|webpage|web page)\b|\b(?:on|in|from|at)\s+(?:the\s+)?site\b|اینترنت|وب.?سرچ|جست.?وجوی وب|وب.?سایت|سایت"
 # Keep actual local questions and existing app/file routes independent.
@@ -190,6 +191,28 @@ def direct_hybrid_request(text: str) -> dict | None:
             "location": "computer",
             "limit": 8,
             "mode": mode,
+        },
+    }
+
+
+HYBRID_COMPARE_PATTERN = (
+    r"\b(?:compare(?: them| these| the results| the documents)?|cross.?check|"
+    r"fact.?check|find contradictions|check for contradictions|verify against each other)\b|"
+    r"مقایسه|تطبیق|تناقض|تضاد|راستی.?آزمایی|بررسی تطبیقی|بررسی تناقض"
+)
+
+
+def direct_hybrid_compare_request(text: str, recent_hybrid: bool) -> dict | None:
+    """Route a comparison follow-up only after a completed explicit hybrid search."""
+    if not recent_hybrid or not re.search(HYBRID_COMPARE_PATTERN, str(text or ""), re.I):
+        return None
+    return {
+        "type": "tool",
+        "tool": "hybrid_search",
+        "arguments": {
+            "query": str(text),
+            "action": "compare",
+            "confirm": False,
         },
     }
 
@@ -1505,6 +1528,216 @@ async def web_link_action(
 
 
 
+async def _hybrid_compare(
+    *,
+    confirm: bool,
+    approval_id: str,
+    language: str,
+) -> ToolResult:
+    """Compare a prior hybrid result, with a separate one-time consent gate."""
+    context = web_context.get() or {}
+    previous = context.get("previous")
+    if not isinstance(previous, dict) or time.monotonic() - previous.get("at", 0) > 900:
+        message = "نتیجهٔ ترکیبی قبلی منقضی شده؛ اول جست‌وجوی محلی و وب را دوباره اجرا کن." if language == "fa" else "The previous hybrid result has expired. Run the local/web search again first."
+        return ToolResult(text=message, ok=False, error="no_context")
+
+    hybrid = previous.get("hybrid")
+    if not isinstance(hybrid, dict):
+        message = "نتیجهٔ قبلی از نوع جست‌وجوی ترکیبی نیست؛ برای مقایسه ابتدا هر دو منبع را جست‌وجو کن." if language == "fa" else "The previous result is not a hybrid search. Search both sources first."
+        return ToolResult(text=message, ok=False, error="no_hybrid_context")
+
+    from config import GROQ_ALLOW_FILE_CONTENT_UPLOAD
+    if not GROQ_ALLOW_FILE_CONTENT_UPLOAD:
+        message = (
+            "ارسال متن فایل به Groq در تنظیمات حریم خصوصی خاموش است. برای فعال‌کردن این قابلیت، "
+            "GROQ_ALLOW_FILE_CONTENT_UPLOAD=true را در ELSA/.env تنظیم و برنامه را دوباره اجرا کن. "
+            "حتی بعد از فعال‌سازی، هر مقایسه جداگانه تأیید صریح می‌خواهد."
+            if language == "fa" else
+            "Local file-content upload is disabled by the privacy setting. Set "
+            "GROQ_ALLOW_FILE_CONTENT_UPLOAD=true in ELSA/.env and restart the app. "
+            "Even then, every comparison still requires separate explicit approval."
+        )
+        return ToolResult(text=message, ok=False, error="file_content_upload_disabled")
+
+    from search.cross_source import (
+        PREPARED_TTL_SECONDS,
+        compare_cross_source,
+        prepare_cross_source,
+    )
+
+    if not confirm:
+        try:
+            prepared = await prepare_cross_source(
+                hybrid.get("local_items") or [],
+                previous.get("sources") or [],
+                str(hybrid.get("query") or ""),
+            )
+        except Exception as error:
+            print(f"[cross-source] local preparation failed ({type(error).__name__})", flush=True)
+            message = "آماده‌سازی گزیده‌های محلی انجام نشد؛ هیچ متنی ارسال نشده است." if language == "fa" else "I couldn't prepare the local excerpts; no file text was sent."
+            return ToolResult(text=message, ok=False, error="local_prepare_failed")
+
+        documents = prepared.get("documents") or []
+        sources = prepared.get("sources") or []
+        if not documents:
+            message = "از نتایج محلی، سند متنیِ قابل‌خواندنی برای مقایسه پیدا نکردم." if language == "fa" else "I couldn't find a readable text document among the local results."
+            return ToolResult(text=message, ok=False, error="no_local_text")
+        if not sources:
+            message = "از جست‌وجوی وب، متن عمومی کافی برای مقایسه در دسترس نیست." if language == "fa" else "There is no usable public web evidence to compare."
+            return ToolResult(text=message, ok=False, error="no_web_evidence")
+
+        approval_id = uuid.uuid4().hex
+        previous["pending_cross_source"] = {
+            "approval_id": approval_id,
+            "created_at": time.monotonic(),
+            "prepared": prepared,
+        }
+        context["next"] = previous
+
+        local_names = "، ".join(row["name"] for row in documents)
+        web_names = "، ".join(row["title"] for row in sources)
+        local_chars = sum(len(row["excerpt"]) for row in documents)
+        if language == "fa":
+            prompt = (
+                "برای مقایسهٔ محتوایی، این گزیده‌ها آماده شده‌اند:\n"
+                f"اسناد محلی: {local_names}\n"
+                f"منابع وب: {web_names}\n"
+                f"حجم متن محلی: حداکثر {local_chars:,} نویسه.\n\n"
+                "اگر تأیید کنی، فقط همین گزیده‌های محدود از اسناد محلی برای یک‌بار به مدل ابری Groq فرستاده می‌شوند "
+                "تا با شواهد عمومی وب مقایسه شوند. نام و مسیر فایل‌ها به Groq فرستاده نمی‌شوند و هیچ متن محلی "
+                "به Safari یا موتور جست‌وجوی وب ارسال نمی‌شود. این اجازه فقط برای همین مقایسه معتبر است. "
+                "برای ادامه صریحاً بگو «تأیید می‌کنم»؛ در غیر این صورت چیزی ارسال نمی‌شود."
+            )
+        else:
+            prompt = (
+                "The following excerpts are prepared for content comparison:\n"
+                f"Local documents: {local_names}\n"
+                f"Public web sources: {web_names}\n"
+                f"Local text size: up to {local_chars:,} characters.\n\n"
+                "If you approve, only these bounded local excerpts will be sent once to the configured cloud Groq model "
+                "for comparison with the public web evidence. Local filenames and paths will not be sent to Groq, "
+                "and no local text will be sent to Safari or the web-search provider. This approval applies only to "
+                "this comparison. Say “confirm” explicitly to continue; otherwise no file text is transmitted."
+            )
+        return ToolResult(
+            text=prompt,
+            data={
+                "confirm_action": {
+                    "tool": "hybrid_search",
+                    "arguments": {
+                        "query": str(context.get("request") or "compare the previous hybrid results"),
+                        "action": "compare",
+                        "confirm": False,
+                        "approval_id": approval_id,
+                    },
+                },
+                "cross_source_consent": {
+                    "required": True,
+                    "local_document_count": len(documents),
+                    "web_source_count": len(sources),
+                    "local_excerpt_chars": local_chars,
+                    "expires_in_seconds": PREPARED_TTL_SECONDS,
+                },
+            },
+        )
+
+    pending = previous.get("pending_cross_source")
+    if (
+        not isinstance(pending, dict)
+        or not approval_id
+        or pending.get("approval_id") != approval_id
+    ):
+        message = "تأیید معتبری برای این مقایسه پیدا نکردم؛ دوباره درخواست مقایسه بده." if language == "fa" else "I couldn't find a matching approval for this comparison. Request the comparison again."
+        return ToolResult(text=message, ok=False, error="approval_not_found")
+
+    # Consume the approval before any cloud call: it cannot be replayed.
+    previous.pop("pending_cross_source", None)
+    context["next"] = previous
+    if time.monotonic() - pending.get("created_at", 0) > PREPARED_TTL_SECONDS:
+        message = "مهلت تأیید این مقایسه تمام شده؛ دوباره درخواستش بده." if language == "fa" else "The comparison approval expired. Request it again."
+        return ToolResult(text=message, ok=False, error="approval_expired")
+
+    prepared = pending.get("prepared") or {}
+    try:
+        comparison = await compare_cross_source(
+            str(hybrid.get("query") or ""),
+            prepared,
+            language=language,
+        )
+    except PermissionError:
+        message = "تنظیم اجازهٔ ارسال متن فایل غیرفعال شد؛ هیچ مقایسه‌ای انجام نشد." if language == "fa" else "The file-upload permission is disabled; no comparison was performed."
+        return ToolResult(text=message, ok=False, error="file_content_upload_disabled")
+    except RuntimeError as error:
+        code = str(error)
+        if code == "local_file_changed_after_consent":
+            message = "یکی از فایل‌ها بعد از نمایش درخواست تأیید تغییر کرده؛ برای جلوگیری از ارسال متنِ تأییدنشده، مقایسه متوقف شد. دوباره جست‌وجو و درخواست مقایسه کن." if language == "fa" else "A local file changed after the consent prompt. I stopped to avoid sending unapproved content; rerun the search and request comparison again."
+            return ToolResult(text=message, ok=False, error="local_file_changed")
+        message = "مدل ابری برای مقایسه در دسترس نیست؛ متن فایل ارسال نشد." if language == "fa" else "The cloud model is unavailable; the file text was not sent."
+        return ToolResult(text=message, ok=False, error="cloud_model_unavailable")
+    except (asyncio.TimeoutError, ValueError, TypeError) as error:
+        print(f"[cross-source] comparison failed ({type(error).__name__})", flush=True)
+        message = "مقایسه کامل نشد؛ نتیجه‌ای را به‌عنوان تأییدشده گزارش نمی‌کنم." if language == "fa" else "The comparison did not complete; I won't report an unverified result."
+        return ToolResult(text=message, ok=False, error="comparison_failed")
+
+    documents_by_id = {row["id"]: row for row in prepared.get("documents", [])}
+    findings = comparison.get("findings") or []
+    if not findings:
+        message = (
+            "در گزیده‌های انتخاب‌شده، هیچ تطابق یا تناقض مستقیمی با نقل‌قول‌های قابل‌اعتبارسنجی پیدا نشد. "
+            "این نتیجه اثبات نمی‌کند که در کل اسناد یا منابع اختلافی وجود ندارد."
+            if language == "fa" else
+            "No direct agreement or contradiction with quote-validated evidence was found in the selected excerpts. "
+            "This does not prove that no discrepancy exists elsewhere in the documents or sources."
+        )
+    else:
+        labels = {
+            "contradiction": "تناقض احتمالی" if language == "fa" else "Potential contradiction",
+            "corroboration": "هم‌خوانی" if language == "fa" else "Corroboration",
+            "different_scope": "دامنهٔ متفاوت؛ نه تناقض" if language == "fa" else "Different scope; not a contradiction",
+        }
+        lines = []
+        for index, row in enumerate(findings, 1):
+            document = documents_by_id.get(row["local_document_id"], {})
+            lines.append(
+                f"{index}. {labels[row['kind']]} — سند محلی: {document.get('name', 'Local document')} | "
+                f"منبع وب: {row['web_title']}\n"
+                f"   نقل‌قول محلی: «{row['local_quote']}»\n"
+                f"   نقل‌قول وب: «{row['web_quote']}»\n"
+                f"   توضیح: {row['explanation']}\n"
+                f"   منبع وب: {row['web_url']}"
+                if language == "fa" else
+                f"{index}. {labels[row['kind']]} — Local document: {document.get('name', 'Local document')} | "
+                f"Web source: {row['web_title']}\n"
+                f"   Local quote: “{row['local_quote']}”\n"
+                f"   Web quote: “{row['web_quote']}”\n"
+                f"   Explanation: {row['explanation']}\n"
+                f"   Web source: {row['web_url']}"
+            )
+        message = "\n\n".join(lines)
+        message += (
+            "\n\nاین بررسی با مدل ابری و گزیده‌های محدود انجام شده و داوری قطعی دربارهٔ حقیقت نیست."
+            if language == "fa" else
+            "\n\nThis is a cloud-assisted comparison of bounded excerpts, not a definitive judgment of truth."
+        )
+
+    return ToolResult(
+        text=message,
+        data={
+            "cross_source": {
+                "status": "completed",
+                "finding_count": len(findings),
+                "local_excerpt_chars": comparison.get("local_excerpt_chars", 0),
+                "web_excerpt_chars": comparison.get("web_excerpt_chars", 0),
+                "local_text_sent_to_groq": True,
+                "local_text_sent_to_web_search": False,
+                "local_names_or_paths_sent_to_groq": False,
+                "one_time_user_approval": True,
+                "verification": comparison.get("model_verification"),
+            },
+        },
+    )
+
+
 async def hybrid_search(
     query: str,
     location: str = "computer",
@@ -1512,13 +1745,18 @@ async def hybrid_search(
     limit: int = 8,
     mode: str = "smart",
     language: str = "fa",
+    action: str = "search",
+    confirm: bool = False,
+    approval_id: str = "",
 ) -> ToolResult:
-    """Run local Deep Search and public Web Search as separate, privacy-bounded lanes.
+    """Search local and public sources separately, or run a consented comparison."""
+    if action == "compare":
+        if type(confirm) is not bool or not isinstance(approval_id, str):
+            return ToolResult(text="Invalid comparison approval.", ok=False, error="invalid_request")
+        return await _hybrid_compare(confirm=confirm, approval_id=approval_id, language=language)
+    if action != "search" or type(confirm) is not bool:
+        return ToolResult(text="Invalid hybrid action.", ok=False, error="invalid_request")
 
-    The user must explicitly request both scopes. Only the extracted user-authored
-    topic is sent to Web Search; local filenames, paths, metadata and file contents
-    are never included in the web request or its synthesis context.
-    """
     if not isinstance(query, str) or not hybrid_search_candidate(query):
         message = (
             "برای اجرای جست‌وجوی ترکیبی باید صریحاً جست‌وجوی هم‌زمان در فایل‌های محلی و وب رو بخوای."
@@ -1595,7 +1833,16 @@ async def hybrid_search(
         finally:
             web_context.reset(token)
         if child_context.get("next"):
-            parent_context["next"] = child_context["next"]
+            # Retain local hit metadata only in the engine's in-memory follow-up
+            # context. It is never copied into the child Web Search context.
+            parent_context["next"] = {
+                **child_context["next"],
+                "hybrid": {
+                    "query": topic,
+                    "at": time.monotonic(),
+                    "local_items": local_items[:8],
+                },
+            }
 
     local_items = list(local_result.data.get("items") or [])
     local_count = local_result.data.get("count", len(local_items))
