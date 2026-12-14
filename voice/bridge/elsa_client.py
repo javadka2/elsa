@@ -101,12 +101,12 @@ class Reply:
                     got_stream = True
                     profile = d.get("voice_expression")
                     if isinstance(profile, dict):
-                        self.voice_expression.update(profile)
+                        self.voice_expression.update(profile, clear_pending=False)
                     yield d.get("text", "")
                 elif kind == "done" and d.get("id") == self.id:
                     profile = d.get("voice_expression")
                     if isinstance(profile, dict):
-                        self.voice_expression.update(profile)
+                        self.voice_expression.update(profile, clear_pending=False)
                     self.done_text = d.get("text", "")
                     if not got_stream and self.done_text:
                         yield self.done_text      # tool/answer paths send no chunks
