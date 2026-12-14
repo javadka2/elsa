@@ -323,6 +323,7 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
                for item in audit["possible_conflicts"])
     assert audit["source_authority"][0]["tier"] == "unclassified"
     assert "material factual disagreements" in fake.prompts[1]
+    assert "domain heuristic, not proof" in fake.prompts[1]
 
     same_publisher = [
         {"id":1,"url":"https://alpha.example.com/a"},
@@ -365,10 +366,19 @@ async def test_synthesis_audit_omits_unsupported_details_and_flags_conflicts():
     assert audit["possible_conflicts"][0]["field"] == "release_year"
     assert audit["possible_conflicts"][0]["status"] == "possible_conflict"
     same_source_mentions = [
-        {"id":1,"snippet":"Avengers Doomsday release year is 2026, then the planned 2027 release date was revised."},
-        {"id":2,"snippet":"Avengers Doomsday release year is 2026."},
+        {"id":1,"url":"https://alpha.example.com/movie","title":"Avengers Doomsday release update",
+         "snippet":"Avengers Doomsday release year is 2026, then the planned 2027 release date was revised."},
+        {"id":2,"url":"https://beta.example.org/movie","title":"Avengers Doomsday release report",
+         "snippet":"Avengers Doomsday release year is 2026."},
     ]
     assert web._possible_release_year_conflicts(same_source_mentions) == []
+    unrelated_years = [
+        {"id":1,"url":"https://alpha.example.com/movie","title":"Avengers Doomsday release update",
+         "snippet":"Avengers Doomsday release year is 2026."},
+        {"id":2,"url":"https://beta.example.org/python","title":"Python release update",
+         "snippet":"Python release year is 2027."},
+    ]
+    assert web._possible_release_year_conflicts(unrelated_years) == []
 
 
 async def test_actual_router_dispatch_and_site_scope():
