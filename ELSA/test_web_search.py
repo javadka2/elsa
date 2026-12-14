@@ -764,7 +764,7 @@ def main():
     test_source_independence_profiles_and_content_similarity()
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
-    print("Web adapter and router regression checks passed (16/16)")
+    print("Web adapter and router regression checks passed (17/17)")
 
 
 if __name__ == "__main__":
