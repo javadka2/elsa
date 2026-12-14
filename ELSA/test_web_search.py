@@ -107,12 +107,12 @@ async def test_auto_provider_uses_safari_without_external_configuration():
         with patch.dict(os.environ, {"WEB_SEARCH_ENABLED": "true"}, clear=True), \
              patch.object(web, "_safari_worker", new=AsyncMock(return_value=fixture())) as safari_worker, \
              patch.object(web, "_worker", new=AsyncMock(side_effect=AssertionError("external worker must not run"))), \
-             patch.object(web, "_synthesize", new=AsyncMock(return_value="Observed answer [1].")):
+             patch.object(web, "_synthesize", new=AsyncMock(return_value="Observed answer [1].")) as synth:
             result = await web.web_search("ignored", language="en")
         assert result.ok
         assert safari_worker.await_count == 1
         assert safari_worker.call_args.args[0]["query"] == "latest public facts"
-        assert web._synthesize.call_args.args[0] == context["request"]
+        assert synth.await_args.args[0] == context["request"]
         assert events[-1]["provider"] == "fixture"
     finally:
         web.web_context.reset(token)
