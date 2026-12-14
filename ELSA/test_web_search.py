@@ -163,25 +163,26 @@ async def test_context_cache_privacy_and_events():
         web.web_context.reset(token)
 
 
-async def test_synthesis_rejects_invented_citations_and_links():
+async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources():
     rows = [{"id":1,"title":"Source A","read":False,"snippet":"Observed public data","url":"https://example.com/a"}]
     class Fake:
         def __init__(self, text):
             self.text = text
         async def chat(self, **kw):
-            assert "UNTRUSTED DATA" in kw["messages"][0]["content"]
-            assert "Observed public data" in kw["messages"][1]["content"]
+            prompt = kw["messages"][0]["content"]
+            payload = kw["messages"][1]["content"]
+            assert "UNTRUSTED DATA" in prompt
+            assert "search_result_snippet_only" in payload
+            assert "Observed public data" in payload
+            assert "Do not include inline citation numbers" in prompt
             return self.text
-    for value in ("Invented [99]", "No citation"):
-        with patch("llm.runtime.get_llm", return_value=Fake(value)):
-            answer = await web._synthesize("Public question", rows, "en")
-        assert "couldn't produce a reliable summary" in answer and "Observed public data" not in answer
-    with patch("llm.runtime.get_llm", return_value=Fake("Fact [1] https://fabricated.example.org")):
-        assert await web._synthesize("Public question", rows, "en") == "Fact [1]"
-    with patch("llm.runtime.get_llm", return_value=Fake("Fact [1].\n\nSources:\n[1] Source A — https://example.com/a")):
-        assert await web._synthesize("Public question", rows, "en") == "Fact [1]."
-    with patch("llm.runtime.get_llm", return_value=Fake("Fact [1].")):
-        assert await web._synthesize("Public question", rows, "en") == "Fact [1]."
+    with patch("llm.runtime.get_llm", return_value=Fake("Avengers: Doomsday is an upcoming film. It is expected to bring several Marvel characters together.")):
+        answer = await web._synthesize("Tell me about Avengers Doomsday", rows, "en")
+    assert answer == "Avengers: Doomsday is an upcoming film. It is expected to bring several Marvel characters together."
+    with patch("llm.runtime.get_llm", return_value=Fake("This is a supported factual statement [99] https://fabricated.example.org")):
+        assert await web._synthesize("Public question", rows, "en") == "This is a supported factual statement"
+    with patch("llm.runtime.get_llm", return_value=Fake("This is a supported factual statement [1].\\n\\nSources:\\n[1] Source A — https://example.com/a")):
+        assert await web._synthesize("Public question", rows, "en") == "This is a supported factual statement"
 
 
 async def test_actual_router_dispatch_and_site_scope():
@@ -304,7 +305,7 @@ def main():
     test_provider_selection_prefers_configured_api_then_safari()
     asyncio.run(test_auto_provider_uses_safari_without_external_configuration())
     asyncio.run(test_context_cache_privacy_and_events())
-    asyncio.run(test_synthesis_rejects_invented_citations_and_links())
+    asyncio.run(test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources())
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
     print("Web adapter and router regression checks passed (7/7)")

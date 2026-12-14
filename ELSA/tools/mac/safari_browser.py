@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, parse_qsl, unquote, urljoin, urlsplit, urluns
 from tools.mac.app_control import AutomationDenied, Runner
 
 
-MODES = {"quick": (4, 0), "smart": (5, 3), "deep": (8, 5)}
+MODES = {"quick": (4, 0), "smart": (5, 4), "deep": (8, 6)}
 MAX_SEARCH_HTML = 200_000
 MAX_SEARCH_TEXT = 20_000
 MAX_PAGE_TEXT = 9_000
@@ -1056,6 +1056,17 @@ def _normalise_search_query(query: str, site: str = "") -> tuple[str, str]:
         value = f"{question} on {target}"
         if not site and re.fullmatch(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+", target, re.I):
             site = target.lower().removeprefix("www.")
+
+    if site == "imdb.com":
+        value = re.sub(
+            r"\b(?:tell me about|give me (?:some )?(?:details|information) (?:about|on)|what do we know about|what is|details about|information about)\b",
+            " ", value, flags=re.I,
+        )
+        value = re.sub(r"\b(?:in|on|from|at)\s+(?:the\s+)?imdb\b", " ", value, flags=re.I)
+        value = re.sub(r"[:?]", " ", value)
+        value = re.sub(r"\s+", " ", value).strip()
+        if value and not re.search(r"\b(?:plot|cast|release|director|runtime|rating|genre|story|trailer)\b", value, re.I):
+            value += " plot cast release date director runtime rating"
     return value, site
 
 
