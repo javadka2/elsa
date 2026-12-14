@@ -112,6 +112,16 @@ class EmotionVoiceIntegrationTests(unittest.TestCase):
         self.assertTrue(stream.closed)
         self.assertEqual(stream.voice_expression, profile)
 
+    def test_own_voice_turn_updates_default_without_leaking_turn_state(self):
+        speaker = ChatSpeaker(
+            "ws://localhost", lambda chunks, expression=None: None,
+            lambda: None, {},
+        )
+        profile = {"tone": "gentle", "direction": "soft and caring", "speed": 0.98}
+        speaker.handle({"type": "emotion", "id": "voice-42", "voice_expression": profile})
+        self.assertEqual(speaker._default_expression, profile)
+        self.assertNotIn("voice-42", speaker._expressions)
+
     def test_hello_seeds_expression_for_announcements(self):
         speaker = ChatSpeaker(
             "ws://localhost", lambda chunks, expression=None: None,

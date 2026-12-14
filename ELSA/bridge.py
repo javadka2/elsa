@@ -49,6 +49,18 @@ if not 1 <= PORT <= 65535:
 STATS_INTERVAL = 2.0
 MAX_TEXT_CHARS = 8000
 
+def _voice_expression(snapshot: dict | None) -> dict | None:
+    """Build the provider-neutral speech profile without moving emotion logic into the host."""
+    if not isinstance(snapshot, dict):
+        return None
+    try:
+        from emotion.voice import derive_voice_expression
+        return derive_voice_expression(snapshot).to_dict()
+    except Exception as error:
+        print(f"[voice] emotion expression unavailable ({type(error).__name__})", flush=True)
+        return None
+
+
 # Vite dev server (Electron dev mode) and a packaged file:// build. Add more
 # with ELSA_BRIDGE_ORIGINS="http://127.0.0.1:4173,..." if needed.
 ALLOWED_ORIGINS = {
@@ -305,9 +317,11 @@ class Bridge:
 
             pump_task = asyncio.create_task(pump())
             if hasattr(self.elsa, "emotion_snapshot"):
-                self._turn_voice_expressions[msg_id] = (
-                    _voice_expression(self.elsa.emotion_snapshot()) or {}
-                )
+                try:
+                    current_snapshot = self.elsa.emotion_snapshot()
+                except Exception:
+                    current_snapshot = None
+                self._turn_voice_expressions[msg_id] = _voice_expression(current_snapshot) or {}
             self._active_turn_id = msg_id
             try:
                 turn = await run_turn(self.elsa, text, on_chunk=on_chunk)

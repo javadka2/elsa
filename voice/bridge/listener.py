@@ -88,7 +88,7 @@ class ChatSpeaker:
             profile = self._expression_from_event(d)
             if profile:
                 self._default_expression = profile
-                if mid:
+                if mid and not mid.startswith(self.own_prefix):
                     self._expressions[mid] = profile
                     active = self._sessions.get(mid)
                     if active is not None:
