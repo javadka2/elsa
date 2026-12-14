@@ -27,9 +27,20 @@ changing the emotional state or the visible chat text.
   configured model (currently `s2.1-pro`); Persian uses the free `s3-pro-free` tier with
   `language=fa`. Both paths add the same private emotion-direction tag and
   apply the subtle Emotion Engine speed adjustment.
-- The macOS `say` fallback applies only the speed adjustment. It does not
-  provide Fish-level emotional intonation.
-- Voice-originated replies and replies typed in the HUD use the same profile.
+- A thread-safe live expression is shared with the active speech stream. When a
+  correlated emotion update arrives, Fish receives a new inline direction tag
+  at the next sentence that has not yet been submitted. The first sentence is
+  never held back; only the final sentence of a multi-sentence reply may wait
+  briefly (up to 0.65 seconds) for a late appraisal update.
+- Fish's numeric `speed` parameter is fixed when its WebSocket session starts.
+  Mid-stream changes also send a natural-language pacing direction for the next
+  sentence; the exact numeric speed takes effect on the next utterance. The
+  offline macOS `say` fallback can update its numeric rate between sentences.
+- Voice-originated replies and replies typed in the HUD use the same live profile.
+- Live updates reuse the existing background emotion appraisal and do not add a
+  Groq request or delay the first spoken sentence. If an update arrives after
+  the active TTS stream has exhausted its text, it becomes the starting profile
+  for the next reply.
 - Speech recognition, wake-word detection and microphone capture are unchanged.
 
 Install/update the current SDK after pulling the branch:
