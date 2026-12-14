@@ -172,7 +172,9 @@ async def test_context_cache_privacy_and_events():
 
 
 async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources():
-    rows = [{"id":1,"title":"Source A","read":False,"snippet":"Observed public data","url":"https://example.com/a"}]
+    rows = [{"id":1,"title":"Source A","read":False,
+             "snippet":"Observed public data. Avengers Doomsday is an upcoming film and is expected to bring several Marvel characters together. This is a supported factual statement based on the observed public data.",
+             "url":"https://example.com/a"}]
     class Fake:
         def __init__(self, text):
             self.text = text
@@ -194,6 +196,29 @@ async def test_synthesis_accepts_prose_without_inline_citations_and_cleans_sourc
         + "Sources:" + chr(10) + "[1] Source A — https://example.com/a"
     )):
         assert await web._synthesize("Public question", rows, "en") == "This is a supported factual statement."
+
+
+async def test_synthesis_audit_omits_unsupported_details_and_flags_conflicts():
+    rows = [
+        {"id":1,"title":"Avengers Doomsday release update","read":False,
+         "snippet":"Avengers Doomsday is an upcoming Marvel film. Its release year is 2026.",
+         "url":"https://alpha.example/movie"},
+        {"id":2,"title":"Avengers Doomsday release report","read":False,
+         "snippet":"Avengers Doomsday is a Marvel film. Its release year is 2027.",
+         "url":"https://beta.example/movie"},
+    ]
+    answer, audit = web._audit_synthesis_answer(
+        "Avengers Doomsday is an upcoming Marvel film. It is scheduled for release in 2026. It is a romantic comedy.",
+        rows, "en",
+    )
+    assert "upcoming Marvel film" in answer
+    assert "2026" not in answer
+    assert "romantic comedy" not in answer
+    assert "different release years" in answer
+    assert audit["supported_sentences"] == 1
+    assert audit["omitted_sentences"] == 2
+    assert audit["possible_conflicts"][0]["field"] == "release_year"
+    assert audit["possible_conflicts"][0]["status"] == "possible_conflict"
 
 
 async def test_actual_router_dispatch_and_site_scope():
@@ -324,9 +349,10 @@ def main():
     asyncio.run(test_auto_provider_uses_safari_without_external_configuration())
     asyncio.run(test_context_cache_privacy_and_events())
     asyncio.run(test_synthesis_accepts_prose_without_inline_citations_and_cleans_sources())
+    asyncio.run(test_synthesis_audit_omits_unsupported_details_and_flags_conflicts())
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
-    print("Web adapter and router regression checks passed (7/7)")
+    print("Web adapter and router regression checks passed (8/8)")
 
 
 if __name__ == "__main__":
