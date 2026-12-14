@@ -806,6 +806,7 @@ async def test_hybrid_comparison_requires_separate_one_time_consent():
         assert "excerpt" not in pending_manifest["documents"][0]
         assert "private-plan.txt" in consent.text
         assert "no local text will be sent to Safari" in consent.text
+        assert "shared with the existing local-file Q&A" in consent.text
         prepare.assert_awaited_once()
         compare.assert_not_awaited()
 
