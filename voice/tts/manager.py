@@ -93,9 +93,14 @@ class TTSManager:
         if expression is None:
             expression = getattr(text_chunks, "voice_expression", None)
         profile = _normalise_expression(expression)
+        live_expression = profile if isinstance(profile, LiveVoiceExpression) else None
         spoken_chunks = hold_final_sentence(
-            pronounce_stream(text_chunks, self.cfg.get("pronunciations")),
-            profile if isinstance(profile, LiveVoiceExpression) else None,
+            pronounce_stream(
+                text_chunks,
+                self.cfg.get("pronunciations"),
+                preserve_chunks=live_expression is not None,
+            ),
+            live_expression,
         )
         stream = _ReplayStream(spoken_chunks)
         first = stream.prime()
