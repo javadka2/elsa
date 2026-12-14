@@ -368,12 +368,12 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
     rows = [
         {
             "id":1,"title":"Avengers Doomsday director information","read":False,
-            "snippet":"The film is directed by Alice Brown. Avengers Doomsday is an upcoming Marvel film.",
+            "snippet":"Alice Brown is at the helm of Avengers Doomsday. Avengers Doomsday is an upcoming Marvel film.",
             "url":"https://alpha.example.com/movie",
         },
         {
             "id":2,"title":"Avengers Doomsday director information","read":False,
-            "snippet":"The film is directed by Ben Carter. Avengers Doomsday is an upcoming Marvel film.",
+            "snippet":"Ben Carter will direct the feature film Avengers Doomsday. Avengers Doomsday is an upcoming Marvel film.",
             "url":"https://beta.example.org/movie",
         },
     ]
@@ -381,21 +381,26 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
     verification = {
         "claims": [
             {"index":0,"verdict":"supported","evidence":[
-                {"source_id":1,"quote":"The film is directed by Alice Brown."}
+                {"source_id":1,"quote":"Alice Brown is at the helm of Avengers Doomsday."}
             ]},
             {"index":1,"verdict":"supported","evidence":[
                 {"source_id":1,"quote":"Avengers Doomsday is an upcoming Marvel film."}
             ]},
         ],
         "conflicts": [{
-            "topic":"director",
-            "proposition":"The film is directed by",
+            "relation_a":"director",
+            "relation_b":"director",
+            "subject":"Avengers Doomsday",
+            "scope_a":"feature_film",
+            "scope_b":"feature_film",
             "value_a":"Alice Brown",
             "value_b":"Ben Carter",
+            "normalized_value_a":"alice_brown",
+            "normalized_value_b":"ben_carter",
             "source_a_id":1,
-            "quote_a":"The film is directed by Alice Brown.",
+            "quote_a":"Alice Brown is at the helm of Avengers Doomsday.",
             "source_b_id":2,
-            "quote_b":"The film is directed by Ben Carter.",
+            "quote_b":"Ben Carter will direct the feature film Avengers Doomsday.",
             "claim_indices":[0],
         }],
     }
@@ -418,48 +423,82 @@ async def test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claim
     assert audit["omitted_sentences"] == 1
     assert any(item["status"] == "model_detected_conflict_with_verbatim_quotes"
                and item["source_relationship"] == "not_flagged"
-               and item["proposition"] == "the film is directed by"
+               and item["field"] == "director"
+               and item["subject"] == "Avengers Doomsday"
                and item["values"] == ["Alice Brown", "Ben Carter"]
                for item in audit["possible_conflicts"])
     assert audit["source_authority"][0]["tier"] == "unclassified"
-    assert "material factual disagreements" in fake.prompts[1]
-    assert "domain heuristic, not proof" in fake.prompts[1]
+    assert "material disagreements about the same real-world subject" in fake.prompts[1]
+    assert "do not require a shared verbatim proposition phrase" in fake.prompts[1]
 
     same_publisher = [
         {"id":1,"url":"https://alpha.example.com/a"},
         {"id":2,"url":"https://beta.example.com/b"},
     ]
     evidence = [
-        {"id":1,"excerpt":"The film is directed by Alice Brown."},
-        {"id":2,"excerpt":"The film is directed by Ben Carter."},
+        {"id":1,"title":"Avengers Doomsday","excerpt":"Alice Brown is at the helm of Avengers Doomsday."},
+        {"id":2,"title":"Avengers Doomsday","excerpt":"Ben Carter will direct the feature film Avengers Doomsday."},
     ]
-    invalid_payload = {"conflicts":[{
-        "topic":"director","source_a_id":1,"quote_a":"The film is directed by Alice Brown.",
-        "source_b_id":2,"quote_b":"The film is directed by Ben Carter.","claim_indices":[0]
-    }]}
+    valid_shape = {
+        "relation_a":"director","relation_b":"director","subject":"Avengers Doomsday",
+        "scope_a":"feature_film","scope_b":"feature_film",
+        "value_a":"Alice Brown","value_b":"Ben Carter",
+        "normalized_value_a":"alice_brown","normalized_value_b":"ben_carter",
+        "source_a_id":1,"quote_a":"Alice Brown is at the helm of Avengers Doomsday.",
+        "source_b_id":2,"quote_b":"Ben Carter will direct the feature film Avengers Doomsday.",
+        "claim_indices":[0],
+    }
     accepted, affected = web._validated_semantic_conflicts(
-        invalid_payload, {row["id"]:row for row in evidence},
+        {"conflicts":[valid_shape]}, {row["id"]:row for row in evidence},
         {row["id"]:row for row in same_publisher}, 1
     )
     assert accepted == [] and affected == set()
 
-    unrelated_evidence = [
-        {"id":1,"excerpt":"The film is directed by Alice Brown."},
-        {"id":2,"excerpt":"The film was released in 2026."},
-    ]
-    unrelated_sources = [
+    unrelated = [
         {"id":1,"url":"https://alpha.example.com/movie"},
         {"id":2,"url":"https://beta.example.org/movie"},
     ]
-    unrelated_payload = {"conflicts":[{
-        "topic":"director","proposition":"The film is directed by",
-        "value_a":"Alice Brown","value_b":"2026",
-        "source_a_id":1,"quote_a":"The film is directed by Alice Brown.",
-        "source_b_id":2,"quote_b":"The film was released in 2026.","claim_indices":[0]
-    }]}
+    unrelated_evidence = [
+        {"id":1,"title":"Avengers Doomsday","excerpt":"Avengers Doomsday was directed by Alice Brown."},
+        {"id":2,"title":"Avengers Doomsday","excerpt":"Avengers Doomsday premiered in 2026."},
+    ]
+    unrelated_conflict = dict(
+        valid_shape,
+        quote_a="Avengers Doomsday was directed by Alice Brown.",
+        quote_b="Avengers Doomsday premiered in 2026.",
+        value_a="Alice Brown",value_b="2026",
+        normalized_value_a="alice_brown",normalized_value_b="2026",
+        relation_b="release_year",
+    )
     accepted, affected = web._validated_semantic_conflicts(
-        unrelated_payload, {row["id"]:row for row in unrelated_evidence},
-        {row["id"]:row for row in unrelated_sources}, 1
+        {"conflicts":[unrelated_conflict]},
+        {row["id"]:row for row in unrelated_evidence},
+        {row["id"]:row for row in unrelated}, 1
+    )
+    assert accepted == [] and affected == set()
+
+    different_scope = dict(valid_shape,scope_b="television_series")
+    accepted, affected = web._validated_semantic_conflicts(
+        {"conflicts":[different_scope]}, {row["id"]:row for row in evidence},
+        {row["id"]:row for row in unrelated}, 1
+    )
+    assert accepted == [] and affected == set()
+
+    equivalent_values = dict(
+        valid_shape,
+        value_a="4 million",value_b="4,000,000",
+        normalized_value_a="4000000",normalized_value_b="4000000",
+        quote_a="Avengers Doomsday reached 4 million viewers worldwide.",
+        quote_b="Avengers Doomsday reached 4,000,000 viewers worldwide.",
+    )
+    equivalent_evidence = [
+        {"id":1,"title":"Avengers Doomsday","excerpt":"Avengers Doomsday reached 4 million viewers worldwide."},
+        {"id":2,"title":"Avengers Doomsday","excerpt":"Avengers Doomsday reached 4,000,000 viewers worldwide."},
+    ]
+    accepted, affected = web._validated_semantic_conflicts(
+        {"conflicts":[equivalent_values]},
+        {row["id"]:row for row in equivalent_evidence},
+        {row["id"]:row for row in unrelated}, 1
     )
     assert accepted == [] and affected == set()
 

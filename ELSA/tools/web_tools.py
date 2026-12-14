@@ -704,8 +704,48 @@ def _quoted_value_matches(value, quote):
     return bool(normalized_value and normalized_value in normalized_quote)
 
 
+def _conflict_key(value, maximum=64):
+    """Normalize a model-provided relation/scope key to a bounded identifier."""
+    if not isinstance(value, str) or not 2 <= len(value.strip()) <= 100:
+        return None
+    normalized = re.sub(r"[^a-z0-9]+", "_", value.casefold()).strip("_")
+    if not 2 <= len(normalized) <= maximum:
+        return None
+    return normalized
+
+
+def _conflict_value_key(value):
+    """Normalize equivalent value spellings supplied by the semantic comparator."""
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 100:
+        return None
+    normalized = re.sub(r"\s+", " ", value).strip().casefold()
+    normalized = re.sub(r"[^\w]+", "_", normalized, flags=re.UNICODE).strip("_")
+    return normalized or None
+
+
+_CONFLICT_GENERIC_SUBJECTS = {
+    "film", "movie", "series", "show", "actor", "actress", "company",
+    "person", "product", "book", "report", "study", "research", "team",
+    "player", "country", "city", "government", "source", "article",
+}
+
+
+def _subject_matches_evidence(subject, evidence):
+    """Require the named subject to occur in both source title and retrieved excerpt context."""
+    if not isinstance(subject, str) or not 2 <= len(subject.strip()) <= 100:
+        return False
+    subject_tokens = _evidence_tokens(subject)
+    if not subject_tokens or subject_tokens <= _CONFLICT_GENERIC_SUBJECTS:
+        return False
+    source_text = " ".join((
+        str(evidence.get("title") or ""),
+        str(evidence.get("excerpt") or ""),
+    ))
+    return subject_tokens.issubset(_evidence_tokens(source_text))
+
+
 def _validated_semantic_conflicts(payload, evidence_by_id, source_by_id, sentence_count):
-    """Keep only model-reported conflicts with exact quotes from different publisher domains."""
+    """Validate semantically matched disagreements against exact source quotes and comparable scope."""
     accepted = []
     conflicted_claim_indices = set()
     seen = set()
@@ -725,30 +765,38 @@ def _validated_semantic_conflicts(payload, evidence_by_id, source_by_id, sentenc
         domain_a, domain_b = domain_key(source_a.get("url", "")), domain_key(source_b.get("url", ""))
         if not domain_a or not domain_b or domain_a == domain_b:
             continue
+
+        relation_a = _conflict_key(item.get("relation_a"))
+        relation_b = _conflict_key(item.get("relation_b"))
+        scope_a = _conflict_key(item.get("scope_a"))
+        scope_b = _conflict_key(item.get("scope_b"))
+        subject = item.get("subject")
+        if not relation_a or relation_a != relation_b or not scope_a or scope_a != scope_b:
+            continue
+        if not _subject_matches_evidence(subject, evidence_a):
+            continue
+        if not _subject_matches_evidence(subject, evidence_b):
+            continue
+
         quote_a, quote_b = item.get("quote_a"), item.get("quote_b")
         if not _quote_matches_excerpt(quote_a, evidence_a.get("excerpt", "")):
             continue
         if not _quote_matches_excerpt(quote_b, evidence_b.get("excerpt", "")):
             continue
-        if re.sub(r"\s+", " ", quote_a).strip().casefold() == re.sub(r"\s+", " ", quote_b).strip().casefold():
-            continue
-        proposition = item.get("proposition")
         value_a, value_b = item.get("value_a"), item.get("value_b")
-        normalized_proposition = re.sub(r"\s+", " ", str(proposition or "")).strip().casefold()
-        normalized_quote_a = re.sub(r"\s+", " ", quote_a).strip().casefold()
-        normalized_quote_b = re.sub(r"\s+", " ", quote_b).strip().casefold()
-        if not 12 <= len(normalized_proposition) <= 180:
-            continue
-        if normalized_proposition not in normalized_quote_a or normalized_proposition not in normalized_quote_b:
-            continue
         if not _quoted_value_matches(value_a, quote_a) or not _quoted_value_matches(value_b, quote_b):
             continue
-        if re.sub(r"\s+", " ", value_a).strip().casefold() == re.sub(r"\s+", " ", value_b).strip().casefold():
+        normalized_value_a = _conflict_value_key(item.get("normalized_value_a"))
+        normalized_value_b = _conflict_value_key(item.get("normalized_value_b"))
+        if not normalized_value_a or not normalized_value_b or normalized_value_a == normalized_value_b:
             continue
-        topic = re.sub(r"\s+", " ", str(item.get("topic") or "")).strip(" .:-")[:100]
-        if len(topic) < 3 or re.search(r"https?://|[\r\n]", topic, re.I):
-            continue
-        pair_key = (tuple(sorted((source_a_id, source_b_id))), topic.casefold())
+
+        pair_key = (
+            tuple(sorted((source_a_id, source_b_id))),
+            relation_a,
+            " ".join(sorted(_evidence_tokens(subject))),
+            scope_a,
+        )
         if pair_key in seen:
             continue
         seen.add(pair_key)
@@ -760,12 +808,14 @@ def _validated_semantic_conflicts(payload, evidence_by_id, source_by_id, sentenc
         conflicted_claim_indices.update(valid_indices)
         relationship = source_relationship(source_a, source_b)
         accepted.append({
-            "field": topic,
+            "field": relation_a,
+            "subject": re.sub(r"\s+", " ", subject).strip()[:100],
+            "scope": scope_a,
             "source_ids": [source_a_id, source_b_id],
             "domains": [domain_a, domain_b],
             "quotes": [str(quote_a)[:180], str(quote_b)[:180]],
-            "proposition": normalized_proposition[:180],
             "values": [str(value_a)[:100], str(value_b)[:100]],
+            "normalized_values": [normalized_value_a, normalized_value_b],
             "claim_indices": valid_indices,
             "source_relationship": relationship["status"],
             "content_similarity": relationship["similarity"],
@@ -910,18 +960,21 @@ async def _verify_synthesis_answer(answer, evidence, sources, language, llm, mod
         "For every supported claim, provide at least one exact, contiguous verbatim quote copied from the excerpt for the cited source ID. "
         "Never invent, paraphrase, combine, or repair a quote. Quotes must be copied exactly apart from whitespace normalization and must be 12 to 500 characters. "
         "If you cannot provide an exact supporting quote, do not mark the claim supported. "
-        "Compare sources from different publisher domains for material factual disagreements about the same proposition. "
-        "Treat same_publisher and likely_syndicated pages as one publisher/content lineage, not independent corroboration. "
-        "A factual disagreement between near-duplicate pages may still be important; report it without describing it as independently confirmed. "
+        "Compare all supplied source pairs for material disagreements about the same real-world subject and factual relation, even when the sources use different wording. "
+        "Map paraphrased predicates to the same short canonical relation key (for example, 'directed by', 'helmed by', and 'at the helm' may all map to 'director'); do not require a shared verbatim proposition phrase. "
+        "For every candidate disagreement, return relation_a and relation_b as the same canonical snake_case key only when the two quoted claims express the same factual relation. "
+        "Return the exact subject phrase that appears in both source titles or excerpts. Return scope_a and scope_b as the same canonical key only when edition, time period, geography, version, and other relevant scope are comparable; if scope differs or is unclear, do not report a conflict. "
+        "Return value_a and value_b as exact substrings of their respective quotes, plus normalized_value_a and normalized_value_b as canonical semantic values. If two differently formatted values mean the same thing (for example, 4 million and 4,000,000), their normalized values must match and must not be reported as a conflict. "
+        "Treat same_publisher and likely_syndicated pages as one publisher/content lineage, not independent corroboration. A disagreement between near-duplicate pages may still be important; report it without describing it as independently confirmed. "
         "Do not confuse different scope, opinion, estimates, or unrelated facts with a contradiction. "
-        "For each real disagreement, provide the topic, both source IDs, one exact quote from each source, and the answer sentence indices affected. "
+        "For each real disagreement, provide the relation keys, subject, comparable scope, both source IDs, one exact quote from each source, the competing values and the answer sentence indices affected. "
         "If the disagreement does not affect an answer sentence, use an empty claim_indices list. "
-        "For a conflict, provide a short exact shared proposition phrase that appears verbatim in both quotes, plus the distinct competing values copied from each quote. "
-        "Do not report a conflict unless both quotes, the shared proposition, and both distinct values are copied exactly from their respective excerpts. "
+        "Do not report a conflict unless both quotes are verbatim, both values occur in their respective quotes, the subject is present in both source contexts, relation keys match, scopes match, and normalized values differ. "
         "Return only one JSON object with this schema: "
         '{"claims":[{"index":0,"verdict":"supported|contradicted|uncertain","evidence":[{"source_id":1,"quote":"exact excerpt text"}]}],'
-        '"conflicts":[{"topic":"short factual topic","proposition":"exact shared phrase in both quotes",'
-        '"value_a":"exact value from quote_a","value_b":"exact value from quote_b",'
+        '"conflicts":[{"relation_a":"director","relation_b":"director","subject":"exact subject in both source contexts",'
+        '"scope_a":"feature_film","scope_b":"feature_film","value_a":"exact value from quote_a",'
+        '"value_b":"exact value from quote_b","normalized_value_a":"alice_brown","normalized_value_b":"ben_carter",'
         '"source_a_id":1,"quote_a":"exact quote from source 1",'
         '"source_b_id":2,"quote_b":"exact quote from source 2","claim_indices":[0]}]}. '
         "Include one claim object for every input sentence, preserve its index, and use an empty conflicts array when none exist. Do not add prose or Markdown."

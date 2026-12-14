@@ -78,7 +78,8 @@ Implementation progress (feature/web-search):
 - [x] Transparent domain-based source authority profiles and a small institutional-domain relevance tie-breaker; no universal credibility score is inferred.
 - [x] Cross-domain near-duplicate/syndication signals in retrieval and evidence auditing; avoid counting same-publisher or near-identical copies as independent corroboration.
 - [x] Topic-aware source-role fit signals for health, law/policy, science, finance, technology, sports and entertainment; small relevance tie-breaker only, no source-quality verdict.
-- [ ] Broader contradiction extraction beyond the retrieved evidence pairs and permissioned local/web hybrid comparison.
+- [x] Broader semantic contradiction detection across differently worded source claims, with canonical relation/value matching, shared subject and comparable-scope checks, exact quote validation and affected-claim suppression.
+- [ ] Permissioned local/web hybrid comparison.
 
 - Add live web search and page retrieval.
 - Cite sources and distinguish retrieved facts from inference.
