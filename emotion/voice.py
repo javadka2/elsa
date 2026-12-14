@@ -6,6 +6,7 @@ and pacing. This module owns the mapping; voice/ only applies the resulting valu
 from __future__ import annotations
 
 from dataclasses import dataclass
+import threading
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -70,6 +71,88 @@ class VoiceExpressionProfile:
             direction=str(payload.get("direction", "natural, balanced and conversational")),
             speed=payload.get("speed", 1.0),
         )
+
+
+class LiveVoiceExpression:
+    """Thread-safe expression state shared by the bridge and an active TTS stream."""
+
+    def __init__(self, initial: Mapping[str, Any] | VoiceExpressionProfile | None = None):
+        self._condition = threading.Condition()
+        self._profile = (
+            initial if isinstance(initial, VoiceExpressionProfile)
+            else VoiceExpressionProfile.from_dict(initial)
+        )
+        self._revision = 0
+
+    def snapshot(self) -> tuple[VoiceExpressionProfile, int]:
+        with self._condition:
+            return self._profile, self._revision
+
+    def to_dict(self) -> dict[str, Any]:
+        profile, _ = self.snapshot()
+        return profile.to_dict()
+
+    def update(self, payload: Mapping[str, Any] | VoiceExpressionProfile | None) -> bool:
+        if payload is None:
+            return False
+        profile = (
+            payload if isinstance(payload, VoiceExpressionProfile)
+            else VoiceExpressionProfile.from_dict(payload)
+        )
+        with self._condition:
+            if profile == self._profile:
+                return False
+            self._profile = profile
+            self._revision += 1
+            self._condition.notify_all()
+            return True
+
+    def wait_for_change(
+        self,
+        revision: int,
+        timeout: float,
+    ) -> tuple[VoiceExpressionProfile, int]:
+        with self._condition:
+            self._condition.wait_for(
+                lambda: self._revision != revision,
+                timeout=max(0.0, float(timeout)),
+            )
+            return self._profile, self._revision
+
+
+def hold_final_sentence(
+    chunks: Iterable[str],
+    expression: LiveVoiceExpression | None,
+    *,
+    wait_seconds: float = 0.65,
+) -> Iterable[str]:
+    """Keep only the final sentence briefly available for a late live mood update.
+
+    The first sentence is never delayed. If there is only one sentence, it is
+    passed through immediately. For longer replies, the final sentence can pick
+    up an appraisal that arrives just after text generation has completed.
+    """
+    if not isinstance(expression, LiveVoiceExpression):
+        yield from chunks
+        return
+
+    iterator = iter(chunks)
+    try:
+        first = next(iterator)
+    except StopIteration:
+        return
+    yield first
+
+    pending = None
+    for chunk in iterator:
+        if pending is not None:
+            yield pending
+        pending = chunk
+
+    if pending is not None:
+        _, revision = expression.snapshot()
+        expression.wait_for_change(revision, wait_seconds)
+        yield pending
 
 
 def derive_voice_expression(snapshot: Any) -> VoiceExpressionProfile:
@@ -201,9 +284,33 @@ def derive_voice_expression(snapshot: Any) -> VoiceExpressionProfile:
 
 def fish_direction_stream(
     chunks: Iterable[str],
-    profile: VoiceExpressionProfile | Mapping[str, Any] | None,
+    profile: VoiceExpressionProfile | Mapping[str, Any] | LiveVoiceExpression | None,
 ) -> Iterable[str]:
-    """Prefix the first spoken chunk with Fish Audio's private direction tag."""
+    """Apply the current Fish direction at the start of each newly styled sentence."""
+    if isinstance(profile, LiveVoiceExpression):
+        current, revision = profile.snapshot()
+        previous = current
+        first = True
+        for chunk in chunks:
+            text = str(chunk or "")
+            if not text:
+                continue
+            current, current_revision = profile.snapshot()
+            changed = current_revision != revision and current != previous
+            if first or changed:
+                direction = current.direction
+                if changed and current.speed < previous.speed - 0.008:
+                    direction += ", with slightly slower pacing"
+                elif changed and current.speed > previous.speed + 0.008:
+                    direction += ", with slightly quicker pacing"
+                yield f"[{direction}] {text}" if direction else text
+            else:
+                yield text
+            first = False
+            previous = current
+            revision = current_revision
+        return
+
     if isinstance(profile, Mapping):
         profile = VoiceExpressionProfile.from_dict(profile)
     direction = profile.direction if isinstance(profile, VoiceExpressionProfile) else ""
