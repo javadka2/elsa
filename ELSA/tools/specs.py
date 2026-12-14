@@ -370,8 +370,8 @@ SPECS.append(ToolSpec(
 SPECS.append(ToolSpec(
     "hybrid_search", "web", "read",
     "جست‌وجوی هم‌زمان و کنترل‌شده در فایل‌های محلی و وب با منشأ جدا",
-    "Search local files and public web side by side only when the user explicitly asks for both; local paths and file contents never leave the Mac.",
-    '{"query":"explicit request to search both local files and public web","location":"computer|home|desktop|documents|downloads|path","types":"","limit":8,"mode":"quick|smart|deep"}',
+    "Search local files and public web as separate evidence lanes. Content comparison is a separate action that requires the global file-upload setting and one-time explicit user approval; paths and filenames are never sent to Groq.",
+    '{"query":"explicit dual-scope request or comparison follow-up","action":"search|compare","confirm":false,"approval_id":"internal one-time approval token","location":"computer|home|desktop|documents|downloads|path","types":"","limit":8,"mode":"quick|smart|deep"}',
 ))
 
 SPECS.append(ToolSpec(
