@@ -39,9 +39,17 @@ def test_rankings_detect_metric_and_scope_without_hardcoded_film_names():
     assert movies.ranking_metric == "revenue"
     assert movies.time_scope == "all_time"
     assert "worldwide box office gross" in movies.search_query
+    assert "definition overview" not in movies.search_query
     series = understand_web_query("پرفروش ترین سریال های جهان کدامند؟")
     assert series.should_search and series.intent == "ranking"
     assert series.ranking_metric == "revenue"
+    assert "درآمد سریال ها" in series.search_query
+    current = understand_web_query("What are the newest films and TV series worldwide?")
+    assert current.search_query == "newest films and TV series worldwide"
+    assert "definition overview" not in current.search_query
+    sales = understand_web_query("What are the best-selling smartphones this year?")
+    assert sales.ranking_metric == "sales"
+    assert "sales ranking units sold" in sales.search_query
     popular = understand_web_query("What are the most popular AI tools?")
     assert popular.should_search and popular.ranking_metric == "popularity"
 

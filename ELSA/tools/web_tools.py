@@ -144,21 +144,6 @@ def direct_web_link_action(text, recent_web):
     }
 
 
-_WEB_SITE_ALIASES = (
-    ("imdb", "imdb.com"),
-    ("youtube", "youtube.com"),
-    ("reddit", "reddit.com"),
-    ("wikipedia", "wikipedia.org"),
-    ("github", "github.com"),
-    ("twitch", "twitch.tv"),
-    ("vimeo", "vimeo.com"),
-    ("netflix", "netflix.com"),
-    ("instagram", "instagram.com"),
-    ("facebook", "facebook.com"),
-    ("tiktok", "tiktok.com"),
-)
-
-
 def _requested_web_site(text: str) -> str:
     """Compatibility wrapper around the universal site's domain extractor."""
     return requested_site(text)

@@ -194,6 +194,8 @@ def _extract_subject(value: str):
 
 
 def _ranking_metric(value: str) -> str:
+    if re.search(r"best[- ]selling|best selling", value, re.I):
+        return "sales"
     if re.search(r"highest[- ]grossing|box office|gross|پرفروش|فروش|گیشه|درآمد", value, re.I):
         return "revenue"
     if re.search(r"most popular|popular|محبوب", value, re.I):
@@ -208,6 +210,8 @@ def _ranking_metric(value: str) -> str:
 def _time_scope(value: str) -> str:
     if re.search(r"\b(?:all[- ]time|of all time|ever)\b|تاریخ|همه دوران", value, re.I):
         return "all_time"
+    if re.search(r"\bthis year\b|امسال", value, re.I):
+        return "current"
     year = re.search(r"\b(?:19|20)\d{2}\b", value)
     if year:
         return year.group(0)
@@ -231,6 +235,7 @@ def _clean_search_query(value: str) -> str:
         value,
     )
     value = re.sub(r"^(?:لطفا\s*)?(?:درباره|راجع به|راجب|در مورد|پیرامون)\s+", "", value, flags=re.I)
+    value = re.sub(r"(?i)^(?:what is|what are|what was|what were|which is|which are)\s+", "", value)
     value = re.sub(r"[:;!?؟،,]+", " ", value)
     value = re.sub(r"\s+", " ", value).strip(" .")
     return value[:700]
@@ -252,10 +257,14 @@ def understand_web_query(text: str) -> WebQueryPlan:
     subject_kind, subject = _extract_subject(raw)
 
     if ranking:
+        subject_kind, subject = "", ""
         intent = "ranking"
     elif comparison:
+        subject_kind, subject = "", ""
         intent = "comparison"
     elif current:
+        if subject_kind in {"definition", "about"}:
+            subject_kind, subject = "", ""
         intent = "current"
     elif subject_kind == "person":
         intent = "person"
@@ -303,7 +312,14 @@ def understand_web_query(text: str) -> WebQueryPlan:
     metric = _ranking_metric(raw) if ranking else ""
     if ranking:
         if metric == "revenue":
-            extra = "worldwide box office gross" if language == "en" else "فروش جهانی گیشه"
+            if re.search(r"\b(?:series|shows?|tv)\b|سریال", raw, re.I):
+                extra = "TV series revenue earnings" if language == "en" else "درآمد سریال ها حق پخش درآمد پخش آنلاین"
+            elif re.search(r"\b(?:movies?|films?)\b|فیلم", raw, re.I):
+                extra = "worldwide box office gross" if language == "en" else "فروش جهانی گیشه"
+            else:
+                extra = "worldwide revenue earnings" if language == "en" else "درآمد جهانی"
+        elif metric == "sales":
+            extra = "sales ranking units sold" if language == "en" else "رتبه بندی فروش تعداد فروش"
         elif metric == "popularity":
             extra = "popularity ranking" if language == "en" else "رتبه بندی محبوبیت"
         elif metric == "viewership":
@@ -329,14 +345,3 @@ def understand_web_query(text: str) -> WebQueryPlan:
         language=language,
     )
 
-
-PUBLIC_RESEARCH_PATTERN = (
-    r"\bwho\s+(?:is|was|are|were)\s+\S+|"
-    r"\b(?:tell me about|what do we know about|biography of|profile of)\s+\S+|"
-    r"\b(?:what is|what are|what was|what were)\s+\S+|"
-    r"\btop\s+\d+\b|\b(?:most popular|highest[- ]grossing|best[- ]selling|"
-    r"most watched|most streamed|best rated|top rated)\b|"
-    r"پرفروش|محبوب(?:ترین)?|پربیننده|پردرآمد|رتبه.?بندی|"
-    r"(?:کیه|کی\s*هست|کی\s*بود|چیست|چیه)|"
-    r"(?:درباره|راجع به|راجب|در مورد)\s+\S+"
-)
