@@ -175,17 +175,6 @@ def authority_profile(row: dict) -> dict:
     return {"tier": "unclassified", "signal": "none", "basis": "domain_only"}
 
 
-def _authority_tiebreaker(row: dict) -> float:
-    """Small relevance tie-breaker for institutional domain signals only."""
-    tier = authority_profile(row)["tier"]
-    return {
-        "government_domain": 0.035,
-        "academic_domain": 0.030,
-        "international_org_domain": 0.025,
-        "military_domain": 0.020,
-    }.get(tier, 0.0)
-
-
 def _tokens(value: str) -> set[str]:
     return {
         token for token in re.findall(r"[a-z0-9\u0600-\u06ff]{2,}", str(value or "").casefold())
@@ -197,8 +186,227 @@ def _coverage(query_tokens: set[str], value: str) -> float:
     return len(query_tokens & _tokens(value)) / len(query_tokens) if query_tokens else 0.0
 
 
+_TOPIC_TERMS = {
+    "health": {
+        "health", "healthcare", "medical", "medicine", "clinical", "patient",
+        "disease", "treatment", "diagnosis", "hospital", "pharma", "drug",
+        "پزشکی", "سلامت", "درمان", "بیماری", "بیمار", "تشخیص", "بیمارستان", "دارو",
+    },
+    "law_policy": {
+        "law", "legal", "legislation", "regulation", "policy", "statute",
+        "court", "rights", "قانون", "حقوق", "قانونگذاری", "مقررات", "سیاست", "دادگاه",
+    },
+    "science": {
+        "science", "scientific", "research", "study", "paper", "journal",
+        "experiment", "physics", "chemistry", "biology", "astronomy",
+        "علم", "علمی", "پژوهش", "تحقیق", "مطالعه", "مقاله", "آزمایش", "فیزیک", "زیست", "نجوم",
+    },
+    "finance": {
+        "finance", "financial", "stock", "stocks", "shares", "earnings",
+        "revenue", "investor", "market", "profit", "budget", "سهام", "بورس",
+        "درآمد", "سرمایه", "مالی", "اقتصاد", "شرکت", "بودجه",
+    },
+    "technology": {
+        "technology", "software", "api", "developer", "documentation", "docs",
+        "version", "security", "computer", "programming", "فناوری", "تکنولوژی",
+        "نرم", "افزار", "برنامه", "برنامه نویسی", "مستندات", "نسخه", "امنیت",
+    },
+    "sports": {
+        "sport", "sports", "football", "soccer", "basketball", "tennis",
+        "league", "match", "player", "team", "tournament", "ورزش", "فوتبال",
+        "بسکتبال", "تنیس", "لیگ", "مسابقه", "بازیکن", "تیم",
+    },
+    "entertainment": {
+        "film", "movie", "series", "television", "actor", "actress", "director",
+        "cast", "album", "music", "cinema", "entertainment", "فیلم", "سینما",
+        "سریال", "بازیگر", "کارگردان", "موسیقی", "آلبوم",
+    },
+}
+
+_OFFICIAL_PRIMARY_CUES = (
+    "official", "press release", "newsroom", "investor relations", "annual report",
+    "official statement", "official guidance", "official statistics", "filing",
+    "اطلاعیه رسمی", "بیانیه رسمی", "گزارش سالانه", "آمار رسمی", "راهنمای رسمی",
+)
+_RESEARCH_PRIMARY_CUES = (
+    "peer reviewed", "research paper", "clinical trial", "systematic review",
+    "meta analysis", "journal", "pubmed", "doi", "research", "study", "paper",
+    "پژوهش", "تحقیق", "مطالعه", "کارآزمایی", "مقاله", "مجله علمی",
+)
+_TECHNICAL_DOCUMENTATION_CUES = (
+    "documentation", "developer docs", "developer guide", "api reference",
+    "technical manual", "دکیومنت", "مستندات", "راهنمای توسعه", "راهنمای فنی",
+)
+_EDITORIAL_SECONDARY_CUES = (
+    "news", "analysis", "review", "interview", "commentary", "opinion",
+    "خبر", "تحلیل", "نقد", "مصاحبه", "دیدگاه",
+)
+
+
+def _contains_any_phrase(value: str, phrases: tuple[str, ...]) -> bool:
+    normalized = " ".join(re.findall(r"[a-z0-9\\u0600-\\u06ff]+", str(value or "").casefold()))
+    padded = f" {normalized} "
+    for phrase in phrases:
+        needle = " ".join(re.findall(r"[a-z0-9\\u0600-\\u06ff]+", phrase.casefold()))
+        if needle and f" {needle} " in padded:
+            return True
+    return False
+
+
+def _query_topic(query: str) -> tuple[str, list[str]]:
+    query_tokens = _tokens(query)
+    matches = {
+        topic: sorted(query_tokens & terms)
+        for topic, terms in _TOPIC_TERMS.items()
+        if query_tokens & terms
+    }
+    if not matches:
+        return "general", []
+    highest = max(len(terms) for terms in matches.values())
+    winners = [topic for topic, terms in matches.items() if len(terms) == highest]
+    if len(winners) != 1:
+        return "mixed", sorted({term for topic in winners for term in matches[topic]})
+    topic = winners[0]
+    return topic, matches[topic]
+
+
+def topic_authority_profile(query: str, row: dict) -> dict:
+    """Estimate source-role fit for a topic; this is not publisher verification or a truth score."""
+    topic, matched_terms = _query_topic(query)
+    domain_profile = authority_profile(row)
+    tier = domain_profile["tier"]
+    try:
+        parts = urlsplit(str(row.get("url") or ""))
+        path = parts.path or ""
+    except ValueError:
+        path = ""
+    source_text = " ".join((
+        path, str(row.get("title") or ""), str(row.get("snippet") or ""),
+        str(row.get("text") or ""),
+    ))
+    roles = []
+    if tier == "community_platform":
+        roles.append("community")
+    if _contains_any_phrase(source_text, _TECHNICAL_DOCUMENTATION_CUES):
+        roles.append("technical_documentation")
+    if _contains_any_phrase(source_text, _RESEARCH_PRIMARY_CUES):
+        roles.append("research_primary")
+    if _contains_any_phrase(source_text, _OFFICIAL_PRIMARY_CUES):
+        roles.append("official_primary")
+    if _contains_any_phrase(source_text, _EDITORIAL_SECONDARY_CUES):
+        roles.append("editorial_secondary")
+    if not roles:
+        roles.append("unclassified")
+    if "community" in roles:
+        primary_role = "community"
+    elif "technical_documentation" in roles:
+        primary_role = "technical_documentation"
+    elif "research_primary" in roles:
+        primary_role = "research_primary"
+    elif "official_primary" in roles:
+        primary_role = "official_primary"
+    elif "editorial_secondary" in roles:
+        primary_role = "editorial_secondary"
+    else:
+        primary_role = "unclassified"
+
+    institutional = tier in {
+        "government_domain", "academic_domain", "international_org_domain", "military_domain"
+    }
+    roles_set = set(roles)
+    if topic in {"general", "mixed"}:
+        fit = "not_assessed"
+    elif "community" in roles_set:
+        fit = "weak"
+    elif topic == "health":
+        if (
+            tier in {"government_domain", "international_org_domain"}
+            or (tier == "academic_domain" and "research_primary" in roles_set)
+        ):
+            fit = "strong"
+        elif institutional or roles_set & {"official_primary", "research_primary"}:
+            fit = "possible"
+        elif "editorial_secondary" in roles_set:
+            fit = "limited"
+        else:
+            fit = "unclassified"
+    elif topic == "law_policy":
+        if tier in {"government_domain", "international_org_domain"}:
+            fit = "strong"
+        elif institutional or "official_primary" in roles_set:
+            fit = "possible"
+        elif "editorial_secondary" in roles_set:
+            fit = "limited"
+        else:
+            fit = "unclassified"
+    elif topic == "science":
+        if tier in {"academic_domain", "international_org_domain"} and "research_primary" in roles_set:
+            fit = "strong"
+        elif tier in {"academic_domain", "international_org_domain"} or "research_primary" in roles_set:
+            fit = "possible"
+        elif "editorial_secondary" in roles_set:
+            fit = "limited"
+        else:
+            fit = "unclassified"
+    elif topic == "finance":
+        if tier in {"government_domain", "international_org_domain"} and "official_primary" in roles_set:
+            fit = "strong"
+        elif institutional or roles_set & {"official_primary", "research_primary"}:
+            fit = "possible"
+        elif "editorial_secondary" in roles_set:
+            fit = "limited"
+        else:
+            fit = "unclassified"
+    elif topic == "technology":
+        if "technical_documentation" in roles_set and tier in {"government_domain", "academic_domain"}:
+            fit = "strong"
+        elif roles_set & {"technical_documentation", "official_primary", "research_primary"}:
+            fit = "possible"
+        elif "editorial_secondary" in roles_set:
+            fit = "limited"
+        else:
+            fit = "unclassified"
+    elif topic == "sports":
+        if "official_primary" in roles_set:
+            fit = "possible"
+        elif "editorial_secondary" in roles_set:
+            fit = "limited"
+        else:
+            fit = "unclassified"
+    elif topic == "entertainment":
+        if roles_set & {"official_primary", "editorial_secondary"}:
+            fit = "possible"
+        else:
+            fit = "unclassified"
+    else:
+        fit = "not_assessed"
+
+    basis = [f"domain:{tier}"]
+    basis.extend(f"role:{role}" for role in roles if role != "unclassified")
+    return {
+        "topic": topic,
+        "matched_query_terms": matched_terms,
+        "role": primary_role,
+        "roles": roles,
+        "fit": fit,
+        "basis": basis,
+        "method": "transparent_heuristic",
+    }
+
+
+def _topic_authority_tiebreaker(profile: dict) -> float:
+    """Small topic-fit adjustment; source role never overrides direct evidence or relevance."""
+    if not isinstance(profile, dict):
+        return 0.0
+    return {
+        "strong": 0.035,
+        "possible": 0.015,
+        "weak": -0.010,
+    }.get(profile.get("fit"), 0.0)
+
+
 def relevance_score(query: str, row: dict) -> float:
-    """Relevance heuristic with a small institutional-domain tie-breaker, not a trust score."""
+    """Relevance heuristic with a small topic-role fit tie-breaker, not a trust score."""
     query_tokens = _tokens(query)
     if not query_tokens:
         return 0.0
@@ -215,7 +423,10 @@ def relevance_score(query: str, row: dict) -> float:
         score += 0.16
     if row.get("read") is True and len(body) >= 120:
         score += 0.10
-    score += _authority_tiebreaker(row)
+    profile = row.get("topic_authority")
+    if not isinstance(profile, dict) or profile.get("topic") != _query_topic(query)[0]:
+        profile = topic_authority_profile(query, row)
+    score += _topic_authority_tiebreaker(profile)
     try:
         rank = max(1, int(row.get("_research_rank", row.get("search_rank", 10))))
     except (TypeError, ValueError):
@@ -245,6 +456,7 @@ def rank_and_diversify(rows: list[dict], query: str, *, limit: int = 8, site_res
             continue
         candidate = dict(original)
         candidate["authority"] = authority_profile(candidate)
+        candidate["topic_authority"] = topic_authority_profile(query, candidate)
         score = relevance_score(query, candidate)
         if key in unique:
             old = unique[key]

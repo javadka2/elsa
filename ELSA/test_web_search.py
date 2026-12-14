@@ -14,7 +14,7 @@ from web_search.test_service import main as worker_tests
 from tools import web_tools as web
 from search.web_sources import (
     authority_profile, rank_and_diversify, source_content_similarity,
-    source_independence_profiles, source_relationship,
+    source_independence_profiles, source_relationship, topic_authority_profile,
 )
 from tools.result import ToolResult
 
@@ -147,6 +147,65 @@ def test_source_independence_profiles_and_content_similarity():
     assert profiles[1]["status"] == "likely_syndicated"
     assert profiles[1]["related_source_ids"] == [2]
     assert profiles[3]["status"] == "no_near_duplicate_detected"
+
+
+def test_topic_aware_source_authority_profiles_are_role_specific():
+    health_official = {
+        "url":"https://health.gov/guidance/diabetes",
+        "title":"Official clinical guideline for diabetes treatment",
+        "snippet":"Official health guidance for diagnosis and treatment.",
+    }
+    profile = topic_authority_profile("medical clinical guideline diabetes", health_official)
+    assert profile["topic"] == "health"
+    assert profile["role"] == "official_primary"
+    assert profile["fit"] == "strong"
+
+    academic_research = {
+        "url":"https://university.edu/research/telescope",
+        "title":"Astronomy research paper on distant galaxies",
+        "snippet":"Peer reviewed study of telescope observations.",
+    }
+    profile = topic_authority_profile("astronomy research paper telescope", academic_research)
+    assert profile["topic"] == "science"
+    assert profile["role"] == "research_primary"
+    assert profile["fit"] == "strong"
+
+    developer_docs = {
+        "url":"https://docs.example.com/api/reference",
+        "title":"Developer API documentation",
+        "snippet":"Technical reference for software developers.",
+    }
+    profile = topic_authority_profile("software API documentation", developer_docs)
+    assert profile["topic"] == "technology"
+    assert profile["role"] == "technical_documentation"
+    assert profile["fit"] == "possible"
+
+    community = {
+        "url":"https://reddit.com/r/health",
+        "title":"Medical treatment discussion",
+        "snippet":"Community discussion about clinical treatment.",
+    }
+    assert topic_authority_profile("medical clinical treatment", community)["fit"] == "weak"
+    assert topic_authority_profile("latest world events", developer_docs)["fit"] == "not_assessed"
+
+    editorial = {
+        "url":"https://culture.example.com/film-review",
+        "title":"Film review and director interview",
+        "snippet":"Entertainment news and cast interview.",
+    }
+    profile = topic_authority_profile("film cast director", editorial)
+    assert profile["topic"] == "entertainment"
+    assert profile["role"] == "editorial_secondary"
+    assert profile["fit"] == "possible"
+
+    health_generic = dict(health_official, url="https://example.com/health")
+    ranked = rank_and_diversify(
+        [health_generic, health_official],
+        "medical clinical guideline diabetes",
+        limit=2,
+    )
+    assert ranked[0]["url"] == health_official["url"]
+    assert ranked[0]["topic_authority"]["fit"] == "strong"
 
 
 def test_source_authority_profiles_are_explicit_heuristic_signals():
@@ -572,10 +631,11 @@ def main():
     asyncio.run(test_synthesis_detects_cross_domain_conflicts_and_omits_affected_claims())
     asyncio.run(test_synthesis_audit_omits_unsupported_details_and_flags_conflicts())
     test_source_authority_profiles_are_explicit_heuristic_signals()
+    test_topic_aware_source_authority_profiles_are_role_specific()
     test_source_independence_profiles_and_content_similarity()
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
-    print("Web adapter and router regression checks passed (12/12)")
+    print("Web adapter and router regression checks passed (13/13)")
 
 
 if __name__ == "__main__":

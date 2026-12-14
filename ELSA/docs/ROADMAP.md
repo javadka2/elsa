@@ -77,7 +77,8 @@ Implementation progress (feature/web-search):
 - [x] Cross-domain factual disagreement detection using paired verbatim excerpts, exact shared-proposition and competing-value validation, affected-answer-claim suppression and same-publisher filtering.
 - [x] Transparent domain-based source authority profiles and a small institutional-domain relevance tie-breaker; no universal credibility score is inferred.
 - [x] Cross-domain near-duplicate/syndication signals in retrieval and evidence auditing; avoid counting same-publisher or near-identical copies as independent corroboration.
-- [ ] Broader contradiction extraction beyond the retrieved evidence pairs, topic-specific source-authority validation and permissioned local/web hybrid comparison.
+- [x] Topic-aware source-role fit signals for health, law/policy, science, finance, technology, sports and entertainment; small relevance tie-breaker only, no source-quality verdict.
+- [ ] Broader contradiction extraction beyond the retrieved evidence pairs and permissioned local/web hybrid comparison.
 
 - Add live web search and page retrieval.
 - Cite sources and distinguish retrieved facts from inference.
