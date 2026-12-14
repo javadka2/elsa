@@ -1582,9 +1582,19 @@ async def _hybrid_compare(
 
         documents = prepared.get("documents") or []
         sources = prepared.get("sources") or []
+        blocked_documents = prepared.get("blocked_documents") or []
         if not documents:
-            message = "از نتایج محلی، سند متنیِ قابل‌خواندنی برای مقایسه پیدا نکردم." if language == "fa" else "I couldn't find a readable text document among the local results."
-            return ToolResult(text=message, ok=False, error="no_local_text")
+            if blocked_documents:
+                message = (
+                    "گزیدهٔ اسناد محلی شامل الگوهای حساس مثل مسیر خصوصی، ایمیل یا کلید/توکن بود؛ "
+                    f"این اسناد از مقایسه حذف شدند: {'، '.join(blocked_documents)}. هیچ متن محلی ارسال نشد."
+                    if language == "fa" else
+                    "The local excerpts contained sensitive-looking patterns such as private paths, email addresses or credentials. "
+                    f"These documents were excluded: {', '.join(blocked_documents)}. No local text was sent."
+                )
+            else:
+                message = "از نتایج محلی، سند متنیِ قابل‌خواندنی برای مقایسه پیدا نکردم." if language == "fa" else "I couldn't find a readable text document among the local results."
+            return ToolResult(text=message, ok=False, error="sensitive_local_content" if blocked_documents else "no_local_text")
         if not sources:
             message = "از جست‌وجوی وب، متن عمومی کافی برای مقایسه در دسترس نیست." if language == "fa" else "There is no usable public web evidence to compare."
             return ToolResult(text=message, ok=False, error="no_web_evidence")
@@ -1629,6 +1639,14 @@ async def _hybrid_compare(
                 "this comparison. Note that the global upload setting is also shared with the existing local-file Q&A "
                 "feature. Say “confirm” explicitly to continue; otherwise no file text is transmitted."
             )
+        if blocked_documents:
+            prompt += (
+                "\\n\\nاسناد حذف‌شده به‌دلیل الگوهای حساس (متن آن‌ها ارسال نمی‌شود): "
+                + "، ".join(blocked_documents)
+                if language == "fa" else
+                "\\n\\nExcluded for sensitive-looking content (their text will not be sent): "
+                + ", ".join(blocked_documents)
+            )
         return ToolResult(
             text=prompt,
             data={
@@ -1646,6 +1664,7 @@ async def _hybrid_compare(
                     "local_document_count": len(documents),
                     "web_source_count": len(sources),
                     "local_excerpt_chars": local_chars,
+                    "excluded_sensitive_document_count": len(blocked_documents),
                     "expires_in_seconds": PREPARED_TTL_SECONDS,
                 },
             },
