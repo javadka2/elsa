@@ -9,7 +9,6 @@ import queue
 import threading
 import time
 
-from ..tts.clean import clean_stream
 from emotion.voice import LiveVoiceExpression
 
 _END = object()
@@ -52,7 +51,6 @@ class ChatSpeaker:
         self.ws_url, self.speak, self.stop = ws_url, speak, stop
         self.speak_replies = bool(cfg.get("speak_typed_replies", True))
         self.speak_notices = bool(cfg.get("speak_notices", True))
-        self.max_chars = int(cfg.get("max_spoken_chars", 500))
         self.own_prefix, self.muted = own_prefix, muted
         self._sessions: dict[str, _Stream] = {}
         self._expressions: dict[str, dict] = {}
@@ -166,8 +164,11 @@ class ChatSpeaker:
             self._current = stream
             try:
                 print(f"[voice-latency] reply_queue_ms={(time.monotonic()-stream.created_at)*1000:.0f}", flush=True)
+                # server.say owns the single clean_stream pass. Keeping the
+                # sentence boundaries intact lets live emotion tags change
+                # between spoken sentences without buffering the whole reply.
                 self.speak(
-                    clean_stream(stream.iterate(), self.max_chars),
+                    stream.iterate(),
                     expression=stream.voice_expression,
                 )
             except Exception as e:
