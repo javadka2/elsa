@@ -42,6 +42,16 @@ class SayTTS(TTSEngine):
             speed = max(0.94, min(1.06, speed))
             return max(100, min(300, round(self.base_rate * speed)))
 
+        if isinstance(expression, LiveVoiceExpression):
+            # The live path receives one cleaned sentence per chunk.
+            for chunk in text_chunks:
+                sentence = str(chunk or "").strip()
+                if sentence:
+                    self._say(sentence, current_rate())
+                if self._stopped:
+                    return
+            return
+
         buf = ""
         for chunk in text_chunks:
             buf += chunk
