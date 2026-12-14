@@ -5,6 +5,7 @@ import json
 import socket
 import subprocess
 import threading
+from urllib.parse import urlsplit
 from unittest.mock import patch
 
 from tools.mac import safari_browser as safari
@@ -511,6 +512,7 @@ def test_collect_runs_multiple_queries_in_one_temporary_tab_and_diversifies_sour
     assert "search the web for" in second_search_script
     assert "https://www.google.com/search?q=latest" in second_search_script
     assert "tab 2 of targetWindow" in second_search_script
+    assert "set windowId to id of targetWindow" in second_search_script
     assert "make new tab" not in second_search_script
     assert "https://example.com/a" in runner.scripts[2][0]
 
