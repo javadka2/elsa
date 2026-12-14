@@ -202,6 +202,8 @@ def test_syndicated_near_duplicates_are_not_readded_to_fill_the_source_limit():
     rows = [
         {"url":"https://alpha.example/final","title":"Cup final schedule",
          "snippet":syndicated,"date":"","provider":"fixture"},
+        {"url":"https://alpha.example/final-copy","title":"Cup final schedule duplicate",
+         "snippet":"Copied page: " + syndicated,"date":"","provider":"fixture"},
         {"url":"https://beta.example/final","title":"Cup final schedule republished",
          "snippet":"Republished: " + syndicated,"date":"","provider":"fixture"},
         {"url":"https://gamma.example/finance","title":"Football finance report",
@@ -213,7 +215,8 @@ def test_syndicated_near_duplicates_are_not_readded_to_fill_the_source_limit():
         search_fn=lambda query, site, count: (rows, "fixture"),
     )
     urls = {row["url"] for row in result["sources"]}
-    assert "https://alpha.example/final" in urls
+    assert any(url.startswith("https://alpha.example/") for url in urls)
+    assert sum(url.startswith("https://alpha.example/") for url in urls) == 1
     assert "https://gamma.example/finance" in urls
     assert "https://beta.example/final" not in urls
 
