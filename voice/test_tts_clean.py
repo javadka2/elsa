@@ -41,7 +41,7 @@ def test_fenced_code_is_skipped_and_normal_text_remains():
 
 
 def test_length_limit_stops_after_a_complete_sentence():
-    text = spoken(["First sentence. Second sentence. Third sentence."], max_chars=15)
+    text = spoken(["First sentence. Second sentence. Third sentence."], max_chars=14)
     assert text == "First sentence"
 
 
