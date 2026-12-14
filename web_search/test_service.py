@@ -120,6 +120,86 @@ def test_retrieval_modes_direct_and_progress():
     rejects(lambda: service.collect("test", mode="unbounded"), "invalid_mode")
 
 
+def test_multi_query_collect_deduplicates_and_selects_relevant_diverse_sources():
+    calls = []
+    read = []
+
+    def search(query, site, count):
+        calls.append(query)
+        if query == "main research query":
+            return [
+                {"url":"https://alpha.example/a?utm_source=one","title":"Main research query Alpha","snippet":"Main research query facts","date":"","provider":"fixture"},
+                {"url":"https://beta.example/b","title":"Main research query Beta","snippet":"Main research query facts","date":"","provider":"fixture"},
+            ], "fixture"
+        return [
+            {"url":"https://www.alpha.example/a#copy","title":"Duplicate Alpha","snippet":"Duplicate","date":"","provider":"fixture"},
+            {"url":"https://gamma.example/c","title":"Main research query Gamma","snippet":"Main research query facts","date":"","provider":"fixture"},
+            {"url":"https://beta.example/d","title":"Main research query Beta follow-up","snippet":"Main research query facts","date":"","provider":"fixture"},
+        ], "fixture"
+
+    def reader(row, *, site):
+        read.append(row["url"])
+        return {**row, "read":True, "text":("Verified " + row["title"] + " ") * 20}
+
+    result = service.collect(
+        "main research query",
+        queries=["main research query", "independent research query"],
+        mode="smart",
+        search_fn=search,
+        reader=reader,
+    )
+    assert calls == ["main research query", "independent research query"]
+    assert len(result["sources"]) == 4
+    hosts = [urlsplit(row["url"]).hostname.replace("www.", "") for row in result["sources"]]
+    assert len(set(hosts)) == 3, hosts
+    assert len(read) == 3
+    assert all(row["read"] for row in result["sources"][:3])
+    assert all("_research_rank" not in row for row in result["sources"])
+
+
+def test_multi_query_prefers_non_syndicated_content_when_alternatives_exist():
+    syndicated_text = (
+        "The space telescope launch has entered its final commissioning stage. Engineers are aligning the mirrors, "
+        "testing infrared instruments, and checking communications before science operations begin. The mission team "
+        "will publish the first public images after calibration and expects researchers around the world to use the "
+        "observatory for a multi-year study of distant galaxies and planetary atmospheres."
+    )
+    independent_texts = [
+        "The space telescope launch schedule was confirmed by the mission office. A separate engineering review "
+        "covers ground-station readiness, staffing, and the public science-data release process.",
+        "The space telescope launch will be followed by a public education programme. Museums and universities are "
+        "preparing exhibits about infrared astronomy, orbital operations, and the observatory's first discoveries.",
+        "The space telescope launch is the subject of a new instrument paper. Researchers describe detector cooling, "
+        "spectral calibration, and a separate survey of nearby star-forming regions.",
+    ]
+    rows = [
+        {"url":"https://alpha.example/a","title":"Space telescope launch report Alpha",
+         "snippet":syndicated_text,"date":"","provider":"fixture"},
+        {"url":"https://beta.example/b","title":"Space telescope launch report Beta",
+         "snippet":"Republished: " + syndicated_text,"date":"","provider":"fixture"},
+        {"url":"https://gamma.example/c","title":"Space telescope launch report Gamma",
+         "snippet":independent_texts[0],"date":"","provider":"fixture"},
+        {"url":"https://delta.example/d","title":"Space telescope launch report Delta",
+         "snippet":independent_texts[1],"date":"","provider":"fixture"},
+        {"url":"https://epsilon.example/e","title":"Space telescope launch report Epsilon",
+         "snippet":independent_texts[2],"date":"","provider":"fixture"},
+    ]
+
+    result = service.collect(
+        "space telescope launch",
+        mode="quick",
+        search_fn=lambda query, site, count: (rows, "fixture"),
+    )
+    urls = {row["url"] for row in result["sources"]}
+    assert len(result["sources"]) == 4
+    assert not ({"https://alpha.example/a", "https://beta.example/b"} <= urls)
+    assert {
+        "https://gamma.example/c",
+        "https://delta.example/d",
+        "https://epsilon.example/e",
+    } <= urls
+
+
 def test_redirect_policy_and_body_limit():
     class Response:
         def __init__(self, status, headers, body=b""):

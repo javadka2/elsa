@@ -13,7 +13,7 @@ def main():
     try:
         raw = sys.stdin.readline(12000)
         data = json.loads(raw)
-        if not isinstance(data, dict) or set(data) - {"query", "url", "site", "mode"}:
+        if not isinstance(data, dict) or set(data) - {"query", "url", "site", "mode", "queries"}:
             raise WebError("invalid_request")
         result = collect(**data, progress=lambda **event: emit(type="progress", **event))
         emit(type="result", **result)

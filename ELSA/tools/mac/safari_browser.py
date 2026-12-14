@@ -16,6 +16,7 @@ import time
 from urllib.parse import parse_qs, parse_qsl, unquote, urljoin, urlsplit, urlunsplit
 
 from tools.mac.app_control import AutomationDenied, Runner
+from search.web_sources import rank_and_diversify
 
 
 MODES = {"quick": (4, 0), "smart": (5, 4), "deep": (8, 6)}
@@ -274,6 +275,62 @@ tell application "Safari"
             end if
         end try
         return "{{\\"error\\":\\"script_error\\",\\"message\\":" & my jsonString(errorMessage) & ",\\"number\\":" & errorNumber & "}}"
+    end try
+end tell
+'''
+
+
+def _search_existing_script(query: str, session: dict) -> str:
+    """Run another search in the current temporary tab, never creating a second tab."""
+    helpers = _applescript_json_helpers()
+    window_id = int(session["window_id"])
+    original_index = int(session["original_tab_index"])
+    work_index = int(session["work_tab_index"])
+    original_url = _as_literal(str(session["original_url"]))
+    expected_url = _as_literal(str(session["expected_url"]))
+    return helpers + f'''
+tell application "Safari"
+    try
+        set targetWindow to window id {window_id}
+        set windowId to id of targetWindow
+        set originalTab to tab {original_index} of targetWindow
+        set workTab to tab {work_index} of targetWindow
+        if (URL of originalTab) is not {original_url} then return "{{\\"error\\":\\"session_lost\\"}}"
+        if (URL of workTab) is not {expected_url} then return "{{\\"error\\":\\"session_lost\\"}}"
+        set current tab of targetWindow to workTab
+        set previousURL to URL of workTab
+        search the web for {_as_literal(query)} in workTab
+        repeat 40 times
+            delay 0.25
+            try
+                set currentURL to URL of workTab
+                set currentText to text of workTab
+                if currentURL is not previousURL and (count of currentText) > 50 then exit repeat
+            end try
+        end repeat
+        set resultURL to URL of workTab
+        set resultTitle to name of workTab
+        set resultText to text of workTab
+        set resultSource to ""
+        try
+            set resultSource to source of workTab
+        end try
+        if (count of resultText) > {MAX_SEARCH_TEXT} then set resultText to text 1 thru {MAX_SEARCH_TEXT} of resultText
+        if (count of resultSource) > {MAX_SEARCH_HTML} then set resultSource to text 1 thru {MAX_SEARCH_HTML} of resultSource
+        set domData to ""
+        try
+            set domData to do JavaScript {_as_literal(_JS_CAPTURE)} in workTab
+        end try
+        set sessionJson to "{{\\"window_id\\":" & windowId & ",\\"original_tab_index\\":" & {original_index} & ",\\"work_tab_index\\":" & {work_index} & ",\\"original_url\\":" & my jsonString({original_url}) & ",\\"expected_url\\":" & my jsonString(resultURL) & "}}"
+        set outputJson to "{{\\"url\\":" & my jsonString(resultURL) & ",\\"title\\":" & my jsonString(resultTitle) & ",\\"text\\":" & my jsonString(resultText) & ",\\"source\\":" & my jsonString(resultSource) & ",\\"dom\\":" & my jsonString(domData) & ",\\"session\\":" & sessionJson & "}}"
+        return outputJson
+    on error errorMessage number errorNumber
+        set currentURL to {expected_url}
+        try
+            set currentURL to URL of workTab
+        end try
+        set sessionJson to "{{\\"window_id\\":" & {window_id} & ",\\"original_tab_index\\":" & {original_index} & ",\\"work_tab_index\\":" & {work_index} & ",\\"original_url\\":" & my jsonString({original_url}) & ",\\"expected_url\\":" & my jsonString(currentURL) & "}}"
+        return "{{\\"error\\":\\"script_error\\",\\"message\\":" & my jsonString(errorMessage) & ",\\"number\\":" & errorNumber & ",\\"session\\":" & sessionJson & "}}"
     end try
 end tell
 '''
@@ -1057,16 +1114,6 @@ def _normalise_search_query(query: str, site: str = "") -> tuple[str, str]:
         if not site and re.fullmatch(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+", target, re.I):
             site = target.lower().removeprefix("www.")
 
-    if site == "imdb.com":
-        value = re.sub(
-            r"\b(?:tell me about|give me (?:some )?(?:details|information) (?:about|on)|what do we know about|what is|details about|information about)\b",
-            " ", value, flags=re.I,
-        )
-        value = re.sub(r"\b(?:in|on|from|at)\s+(?:the\s+)?imdb\b", " ", value, flags=re.I)
-        value = re.sub(r"[:?]", " ", value)
-        value = re.sub(r"\s+", " ", value).strip()
-        if value and not re.search(r"\b(?:plot|cast|release|director|runtime|rating|genre|story|trailer)\b", value, re.I):
-            value += " plot cast release date director runtime rating"
     return value, site
 
 
@@ -1242,6 +1289,27 @@ class SafariBrowser:
             raise
         return data, session
 
+    def search_existing_page(self, query: str, session: dict) -> tuple[dict, dict]:
+        """Search again in the existing temporary tab and advance its session guard."""
+        self._ensure_running()
+        try:
+            raw = self.runner.osascript(_search_existing_script(query, session), timeout=20)
+        except AutomationDenied:
+            raise SafariError("automation_denied") from None
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            if "timeout" in str(error).lower():
+                raise SafariError("browser_timeout") from None
+            raise SafariError("search_failed", str(error)) from None
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            raise SafariError("search_results_unreadable") from None
+        if isinstance(data, dict) and isinstance(data.get("session"), dict):
+            session.update(data["session"])
+        data = self._decode(raw)
+        self._check_cancelled()
+        return data, session
+
     def open_page(self, url: str) -> tuple[dict, dict]:
         self._ensure_running()
         try:
@@ -1354,7 +1422,7 @@ def open_link(url: str, runner: Runner | None = None) -> dict:
     return SafariBrowser(runner).open_link(url)
 
 
-def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", runner: Runner | None = None, progress=lambda **_: None, cancel_event=None) -> dict:
+def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", queries: list[str] | None = None, runner: Runner | None = None, progress=lambda **_: None, cancel_event=None) -> dict:
     if not isinstance(query, str) or not query.strip() or len(query) > 1000:
         raise SafariError("invalid_query")
     if mode not in MODES:
@@ -1396,16 +1464,49 @@ def collect(query: str, *, site: str = "", url: str = "", mode: str = "smart", r
         finally:
             browser.close_session(session)
 
-    if site:
-        search_query += " site:" + site
+    search_terms = [search_query]
+    if queries is not None:
+        if not isinstance(queries, list) or not queries or len(queries) > 3:
+            raise SafariError("invalid_query")
+        search_terms = []
+        for candidate in queries:
+            if not isinstance(candidate, str) or not candidate.strip() or len(candidate) > 700:
+                raise SafariError("invalid_query")
+            term, _ = _normalise_search_query(candidate, site)
+            term = " ".join(term.split())
+            if term and term not in search_terms:
+                search_terms.append(term)
+        if search_query not in search_terms:
+            search_terms.insert(0, search_query)
+        search_terms = search_terms[:3]
 
-    progress(stage="searching", mode=mode, provider="safari")
-    search_data, session = browser.search_page(search_query)
+    if site:
+        search_terms = [
+            term if re.search(r"(?i)\bsite:" + re.escape(site) + r"\b", term)
+            else term + " site:" + site
+            for term in search_terms
+        ]
+
+    progress(stage="searching", mode=mode, provider="safari", total=len(search_terms))
+    session = None
+    all_rows = []
     try:
-        browser._check_cancelled()
-        if _page_is_blocked(str(search_data.get("title", "")), str(search_data.get("text", ""))):
-            raise SafariError("search_blocked")
-        rows = _search_links(search_data, site, count)
+        for query_index, term in enumerate(search_terms):
+            browser._check_cancelled()
+            if query_index == 0:
+                search_data, session = browser.search_page(term)
+            else:
+                search_data, session = browser.search_existing_page(term, session)
+            if _page_is_blocked(str(search_data.get("title", "")), str(search_data.get("text", ""))):
+                raise SafariError("search_blocked")
+            found = _search_links(search_data, site, count)
+            for search_rank, row in enumerate(found, start=1):
+                all_rows.append({
+                    **row,
+                    "_research_query_index": query_index,
+                    "_research_rank": search_rank,
+                })
+        rows = rank_and_diversify(all_rows, search_query, limit=count, site_restricted=bool(site))
         if not rows:
             raise SafariError("no_results")
 

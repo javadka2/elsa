@@ -70,6 +70,28 @@ def snapshot(destination):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         copied.append(target)
+
+    # Emotion is also a sibling package imported by the conversation engine.
+    # Include only tracked Python sources in the isolated snapshot; never copy
+    # local state, credentials, or arbitrary untracked files.
+    emotion_root = repo / "emotion"
+    if (emotion_root / "__init__.py").is_file():
+        emotion_files = subprocess.check_output(["git", "ls-files", "-z", "--", "emotion"], cwd=repo)
+        for name in emotion_files.split(b"\0"):
+            if not name:
+                continue
+            relative = Path(os.fsdecode(name))
+            if relative.suffix != ".py":
+                continue
+            source = repo / relative
+            if not source.is_file() or source.is_symlink() or not source.resolve().is_relative_to(emotion_root):
+                continue
+            target = destination.parent / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            copied.append(target)
+        if not (destination.parent / "emotion" / "__init__.py").is_file():
+            raise RuntimeError("isolated snapshot is missing the tracked Emotion package")
     return copied
 
 

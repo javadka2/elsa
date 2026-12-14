@@ -368,6 +368,13 @@ SPECS.append(ToolSpec(
 ))
 
 SPECS.append(ToolSpec(
+    "hybrid_search", "web", "read",
+    "جست‌وجوی هم‌زمان و کنترل‌شده در فایل‌های محلی و وب با منشأ جدا",
+    "Search local files and public web as separate evidence lanes. Content comparison is a separate action that requires the global file-upload setting and one-time explicit user approval; paths and filenames are never sent to Groq.",
+    '{"query":"explicit dual-scope request or comparison follow-up","action":"search|compare","confirm":false,"location":"computer|home|desktop|documents|downloads|path","types":"","limit":8,"mode":"quick|smart|deep"}',
+))
+
+SPECS.append(ToolSpec(
     "web_link_action", "web", "read",
     "فهرست، باز کردن یا پخش لینک استخراج‌شده از صفحهٔ اخیر",
     "List, open or play a link extracted from the latest verified public page",
@@ -384,14 +391,14 @@ CATEGORY_HEADINGS = {
     "mac_apps": "برنامه‌های مک و هوا:",
     "apps": "کنترل داخل برنامه‌ها:",
     "time": "زمان و خودکارسازی:",
-    "web": "Web Intelligence (public search, reading and verified links):",
+    "web": "Web & Hybrid Intelligence (public search, local/web research and verified links):",
 }
 
 # Which request words make a category relevant (matched against the normalised text).
-from tools.web_tools import WEB_PATTERN
+from tools.web_tools import WEB_PATTERN, HYBRID_PUBLIC_PATTERN
 
 CATEGORY_TRIGGERS = {
-    "web": WEB_PATTERN,
+    "web": WEB_PATTERN + "|" + HYBRID_PUBLIC_PATTERN,
     "files": r"فایل|پوشه|فولدر|file|folder|pdf|عکس|تصویر|ویدیو|فیلم|آهنگ|پروژه|دسکتاپ|دانلود|داکیومنت|desktop|downloads|documents|پیدا|بگرد|جست|سرچ|search|find|کجا|where|بزرگ|جدید|قدیم|اخیر|ایندکس|index|رندوم|تصادفی|random|چند تا|چند|how many|count|اولی|دومی|سومی|آخری|همون|اون|first|second|last|photo|image|video|code|کد",
     "mac": r"باز کن|بازش|open|کپی|copy|move|rename|trash|پاک|حذف|منتقل|فشرده|zip|برنامه|\bapp\b|صدا|volume|mute|روشنایی|brightness|کلیپ|clipboard|اسکرین|screenshot|آهنگ|موزیک|music|spotify|باتری|battery|\bرم\b|\bram\b|cpu|disk|دیسک|شبکه|network|wifi|قفل|lock|sleep|shutdown|restart|خاموش|ریستارت",
     "knowledge": r"سیستم|مک|کامپیوتر|لپ ?تاپ|mac|specs|مشخصات|اطلاعات|نصب|install|صفحه|مانیتور|اسکرین|screen|عکس|تصویر|image|photo|توی فایل|از روی|بر اساس|خلاصه|summar|قبلا|earlier|previously|کار(?:ی|ها)|می ?تونی|بلدی|can you|what can|capabilit|دسترسی|اجازه|permission|access|پوشه|پروژه|folder|project",

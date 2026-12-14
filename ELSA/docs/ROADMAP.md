@@ -71,13 +71,23 @@ Implementation progress (feature/web-search):
 - [x] Short-lived per-engine source context/cache and top-left HUD module, source opening and cancellation events.
 - [x] Offline worker contracts; integrated router/adapter and HUD build/live acceptance pending.
 - [ ] Dedicated verified browser automation for JavaScript-only pages and playback; existing named-browser App Agent remains available.
-- [ ] Multi-query research planning, evidence ranking and permissioned local/web hybrid comparison.
+- [x] Bounded multi-query research planning, cross-query URL deduplication, relevance ranking and domain-diverse source selection.
+- [x] Sentence-level lexical/numeric evidence checks, unsupported-sentence omission and possible cross-source release-year conflict flags.
+- [x] Model-assisted sentence/claim verification with exact retrieved-excerpt quote validation and lexical/numeric fallback when the verifier is unavailable.
+- [x] Cross-domain factual disagreement detection using paired verbatim excerpts, exact shared-proposition and competing-value validation, affected-answer-claim suppression and same-publisher filtering.
+- [x] Transparent domain-based source authority profiles and a small institutional-domain relevance tie-breaker; no universal credibility score is inferred.
+- [x] Cross-domain near-duplicate/syndication signals in retrieval and evidence auditing; avoid counting same-publisher or near-identical copies as independent corroboration.
+- [x] Topic-aware source-role fit signals for health, law/policy, science, finance, technology, sports and entertainment; small relevance tie-breaker only, no source-quality verdict.
+- [x] Broader semantic contradiction detection across differently worded source claims, with canonical relation/value matching, shared subject and comparable-scope checks, exact quote validation and affected-claim suppression.
+- [x] Explicit dual-scope Hybrid Search orchestration: local Deep Search and public Web Search run as separate evidence lanes with provenance retained.
+- [x] Privacy boundary: only the user-authored topic reaches Web Search; local file contents, paths, names and index records stay local.
+- [x] Content-level comparison of selected local excerpts with remote evidence, behind a separate explicit consent step and the existing global file-upload opt-in.
 
 - Add live web search and page retrieval.
 - Cite sources and distinguish retrieved facts from inference.
 - Support follow-up questions over retrieved pages.
-- Combine local Deep Search and Web Search when the user asks a question that needs both, while keeping local and remote sources distinguishable.
-- Respect privacy boundaries before sending local file content to remote services.
+- [x] Combine local Deep Search and Web Search only when the user explicitly requests both, while keeping local and remote sources distinguishable.
+- [x] Respect privacy boundaries: no local file content is sent to remote services by Hybrid Search.
 
 ## 4. Voice
 
