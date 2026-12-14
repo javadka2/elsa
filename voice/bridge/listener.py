@@ -102,8 +102,9 @@ class ChatSpeaker:
             profile = self._expression_from_event(d)
             if profile:
                 self._default_expression.update(profile)
-                active = self._sessions.get(mid) or self._queued_streams.get(mid)
-                if mid and not mid.startswith(self.own_prefix) and active is not None:
+                session = self._sessions.get(mid)
+                active = session or self._queued_streams.get(mid)
+                if mid and not mid.startswith(self.own_prefix) and session is not None:
                     self._expressions[mid] = profile
                 if active is None and self._current is not None:
                     if not mid or self._current.message_id == mid:
@@ -175,9 +176,9 @@ class ChatSpeaker:
                 stream = self._jobs.get(timeout=1)
             except queue.Empty:
                 continue
+            self._current = stream
             if stream.message_id:
                 self._queued_streams.pop(stream.message_id, None)
-            self._current = stream
             try:
                 print(f"[voice-latency] reply_queue_ms={(time.monotonic()-stream.created_at)*1000:.0f}", flush=True)
                 # server.say owns the single clean_stream pass. Keeping the
