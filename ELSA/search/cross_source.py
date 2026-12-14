@@ -328,8 +328,16 @@ def _validate_findings(payload: dict, prepared: dict) -> list[dict]:
     return findings
 
 
-async def compare_cross_source(topic: str, prepared: dict, language: str = "fa") -> dict:
-    """Send only approved, bounded excerpts to the configured cloud model and validate quotes."""
+async def compare_cross_source(
+    topic: str,
+    prepared: dict,
+    language: str = "fa",
+    *,
+    approved: bool = False,
+) -> dict:
+    """Send bounded excerpts only after both global opt-in and one-time approval."""
+    if approved is not True:
+        raise PermissionError("one_time_consent_required")
     if not GROQ_ALLOW_FILE_CONTENT_UPLOAD:
         raise PermissionError("file_content_upload_disabled")
     if not prepared_snapshot_is_current(prepared):
