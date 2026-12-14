@@ -16,6 +16,7 @@ on:
       - "voice/config.yaml"
       - "voice/requirements.txt"
       - "voice/test_emotion_voice.py"
+      - "voice/fish_emotion_smoke.py"
       - "ui/**"
       - ".github/workflows/emotion-engine.yml"
 
@@ -30,7 +31,7 @@ jobs:
       - name: Compile Emotion Engine and minimal host seam
         run: python -m py_compile emotion/*.py ELSA/conversation/engine.py ELSA/llm/groq_provider.py ELSA/llm/rate_budget.py ELSA/bridge.py
       - name: Compile voice adapters
-        run: python -m py_compile voice/server.py voice/bridge/*.py voice/tts/*.py
+        run: python -m py_compile voice/server.py voice/bridge/*.py voice/tts/*.py voice/fish_emotion_smoke.py
       - name: Run isolated Emotion Engine tests
         run: python -m unittest discover -s emotion/tests -v
       - name: Run voice expression integration tests
