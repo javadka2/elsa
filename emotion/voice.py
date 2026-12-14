@@ -102,7 +102,12 @@ class LiveVoiceExpression:
         with self._condition:
             return self._pending
 
-    def update(self, payload: Mapping[str, Any] | VoiceExpressionProfile | None) -> bool:
+    def update(
+        self,
+        payload: Mapping[str, Any] | VoiceExpressionProfile | None,
+        *,
+        clear_pending: bool = True,
+    ) -> bool:
         if payload is None:
             return False
         profile = (
@@ -111,13 +116,14 @@ class LiveVoiceExpression:
         )
         with self._condition:
             if profile == self._profile:
-                if self._pending:
+                if clear_pending and self._pending:
                     self._pending = False
                     self._condition.notify_all()
                 return False
             self._profile = profile
             self._revision += 1
-            self._pending = False
+            if clear_pending:
+                self._pending = False
             self._condition.notify_all()
             return True
 
