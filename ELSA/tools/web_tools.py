@@ -1672,6 +1672,7 @@ async def _hybrid_compare(
             str(hybrid.get("query") or ""),
             prepared,
             language=language,
+            approved=True,
         )
     except PermissionError:
         message = "تنظیم اجازهٔ ارسال متن فایل غیرفعال شد؛ هیچ مقایسه‌ای انجام نشد." if language == "fa" else "The file-upload permission is disabled; no comparison was performed."
