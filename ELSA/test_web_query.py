@@ -1,6 +1,33 @@
 """Offline tests for universal public-web query understanding and planning."""
 from search.web_query import understand_web_query, requested_site, research_queries
+from conversation.normalize import expand_english_slang, routing_text
 from tools import web_tools as web
+
+
+def test_english_chat_shorthand_is_expanded_for_understanding_only():
+    assert expand_english_slang("u r awesome lol") == "you are awesome laugh out loud"
+    assert expand_english_slang("r u ready rn?") == "are you ready right now?"
+    assert expand_english_slang("ur phone is here") == "your phone is here"
+    assert expand_english_slang("ur amazing") == "you're amazing"
+    assert expand_english_slang("idk tbh, pls lmk asap") == "I don't know to be honest, please let me know as soon as possible"
+    assert expand_english_slang("gonna wanna gotta kinda") == "going to want to got to kind of"
+    assert routing_text("u r awesome lol") == "you are awesome laugh out loud"
+
+    # Code, paths, URLs, file names and capital single-letter identifiers are
+    # not rewritten as chat slang.
+    protected = "Use \x60u r\x60 in ~/u/r.txt and https://example.com/u; R&D uses U.S. rules."
+    assert expand_english_slang(protected) == protected
+
+
+def test_abbreviated_english_news_questions_keep_their_actual_topic():
+    request = "can u tell me latest news about AI rn"
+    plan = understand_web_query(request)
+    assert plan.should_search
+    assert plan.intent == "news"
+    assert plan.subject == "AI"
+    assert plan.search_query == "AI latest news today"
+    route = web.direct_web_request(request)
+    assert route and route["tool"] == "web_search"
 
 
 def test_person_questions_route_without_a_site_or_search_command():
