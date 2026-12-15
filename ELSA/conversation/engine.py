@@ -42,6 +42,7 @@ from llm.groq_provider import (
     GroqToolCallError, GroqRequestBudgetError,
 )
 from llm.runtime import set_llm
+from llm.model_router import choose_shadow_route, log_shadow_route
 from memory.recall import relevant_memories
 from memory.service import (
     delete_message,
@@ -306,6 +307,11 @@ class ConversationEngine:
         )
 
         action_type = action.get("type")
+        # Shadow routing is local metadata only: it never changes the provider or sends a request.
+        try:
+            log_shadow_route(choose_shadow_route(text, action))
+        except Exception as error:
+            print(f"[model-router-shadow] skipped ({type(error).__name__})", flush=True)
         print(f"[latency] routing_ms={(time.monotonic()-route_started)*1000:.0f}", flush=True)
         print(f"[engine] route: {action_type}" + (f" -> {action.get('tool')}" if action_type == "tool" else ""), flush=True)
 
