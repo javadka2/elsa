@@ -42,7 +42,7 @@ from llm.groq_provider import (
     GroqToolCallError, GroqRequestBudgetError,
 )
 from llm.runtime import set_llm
-from llm.model_router import choose_shadow_route, log_shadow_route
+from llm.model_router import ShadowRoute, choose_shadow_route, log_shadow_route
 from memory.recall import relevant_memories
 from memory.service import (
     delete_message,
@@ -127,6 +127,14 @@ class ConversationEngine:
             except Exception:
                 pass
 
+    @staticmethod
+    def _log_shadow_route(route: ShadowRoute) -> None:
+        """Shadow telemetry must never affect the live conversation path."""
+        try:
+            log_shadow_route(route)
+        except Exception as error:
+            print(f"[model-router-shadow] skipped ({type(error).__name__})", flush=True)
+
     def emotion_snapshot(self) -> dict | None:
         """Return the current UI-safe emotion snapshot for the initial HUD handshake."""
         try:
@@ -166,6 +174,10 @@ class ConversationEngine:
         self, user_text: str, recent: list[str], turn_id: str | None = None
     ) -> None:
         """Appraise in the background; the live reply never waits for Groq emotion analysis."""
+        self._log_shadow_route(ShadowRoute(
+            stage="background", task="emotion_appraisal", provider="groq", model=CHAT_MODEL,
+            reason="the existing Emotion Engine runs after the user-facing reply",
+        ))
         try:
             snapshot = await self.emotion_runtime.process_user_message(
                 user_text,
@@ -308,10 +320,7 @@ class ConversationEngine:
 
         action_type = action.get("type")
         # Shadow routing is local metadata only: it never changes the provider or sends a request.
-        try:
-            log_shadow_route(choose_shadow_route(text, action))
-        except Exception as error:
-            print(f"[model-router-shadow] skipped ({type(error).__name__})", flush=True)
+        self._log_shadow_route(choose_shadow_route(text, action))
         print(f"[latency] routing_ms={(time.monotonic()-route_started)*1000:.0f}", flush=True)
         print(f"[engine] route: {action_type}" + (f" -> {action.get('tool')}" if action_type == "tool" else ""), flush=True)
 
@@ -972,6 +981,10 @@ class ConversationEngine:
             },
         ]
 
+        self._log_shadow_route(ShadowRoute(
+            stage="response_postprocess", task="expert_rewrite", provider="groq", model=CHAT_MODEL,
+            reason="the existing expert rewrite step is preserved",
+        ))
         try:
             rewritten = await self.llm.chat(
                 model=CHAT_MODEL,
@@ -1156,6 +1169,10 @@ class ConversationEngine:
                 for m in self.messages[:cut]
             ]
             transcript = "\n".join(lines)[-5000:]
+            self._log_shadow_route(ShadowRoute(
+                stage="background", task="conversation_summary", provider="groq", model=CHAT_MODEL,
+                reason="the existing summary job is preserved and remains separately gated",
+            ))
             text = await self.llm.chat(
                 model=CHAT_MODEL,
                 messages=[
