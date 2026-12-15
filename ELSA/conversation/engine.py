@@ -32,6 +32,7 @@ from conversation.prompts import (
     EXPERT_REWRITE_PROMPT,
 )
 from conversation.router import Router
+from conversation.normalize import expand_english_slang
 from conversation.language import PERSIAN_LETTERS_RE, detect_language
 from conversation.tone import TEMPERATURE, detect_mode, style_hint
 from conversation.working_memory import working_memory
@@ -1012,6 +1013,19 @@ class ConversationEngine:
         english = self.last_language == "en"
 
         sections = [primary_prompt]
+
+        latest_user_text = self._last_user_message()
+        interpreted_user_text = expand_english_slang(latest_user_text)
+        if interpreted_user_text != latest_user_text:
+            sections.append(
+                "Meaning aid for the latest user message (interpretation only; the original wording is authoritative):\\n"
+                + interpreted_user_text
+            )
+        if english:
+            sections.append(
+                "When replying in English, use standard spelling and complete words. "
+                "Do not imitate chat abbreviations or shorthand unless the user explicitly asks you to."
+            )
 
         if self.device and (not getattr(self.llm, 'is_remote', False) or GROQ_SEND_DEVICE_PROFILE):
             sections.append(
