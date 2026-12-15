@@ -20,6 +20,106 @@ _SPLIT_WORDS = (("چندتا", "چند تا"), ("چندتایی", "چند تای
 _PLURAL_NOUNS = "عکس|فایل|پوشه|ویدیو|فیلم|آهنگ|سند|پروژه|برنامه|اپ|دانلود|اسکرین ?شات|تصویر|مقاله|کتاب|گزارش|فونت|پی ?دی ?اف"
 _COLLOQUIAL_PLURAL = re.compile(rf"(?<![آ-ی])({_PLURAL_NOUNS})(?:های|هام|ایی|ها|ای|ا)(?![آ-ی])")
 _PATHLIKE = re.compile(r"[/\\~]|\.\w{1,5}\b")
+_PROTECTED_SPAN = re.compile(
+    r"\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]*\x60|(?:https?://|www\.)[^\s<>]+|"
+    r"(?<![\w.+-])[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|"
+    r"(?<!\w)(?:[A-Za-z]:[\\/]|~?/)[^\s]+|"
+    r"\b[\w-]+\.[A-Za-z0-9]{1,8}\b"
+)
+_SLANG_WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+_ARE_SUBJECTS = {
+    "u", "you", "we", "they", "these", "those", "who", "what", "where",
+    "how", "there", "people", "everyone", "guys", "folks", "yall", "y'all",
+}
+_UR_YOURE_NEXT = {
+    "not", "so", "very", "really", "too", "always", "never", "also", "just",
+    "probably", "definitely", "actually", "still", "already", "going", "coming",
+    "doing", "being", "ready", "right", "wrong", "welcome", "kidding", "joking",
+    "late", "early", "amazing", "awesome", "cool", "funny", "smart", "kind",
+    "nice", "beautiful", "great", "good", "bad", "fine", "okay", "ok", "here",
+    "there", "back", "sure", "sick", "cute", "crazy", "mean", "lucky", "the",
+    "a", "an", "all", "my",
+}
+_CHAT_ABBREVIATIONS = {
+    "lol": "laugh out loud",
+    "lmao": "laughing my ass off",
+    "rofl": "rolling on the floor laughing",
+    "omg": "oh my god",
+    "wtf": "what the fuck",
+    "idk": "I don't know",
+    "idc": "I don't care",
+    "imo": "in my opinion",
+    "imho": "in my humble opinion",
+    "tbh": "to be honest",
+    "ngl": "not gonna lie",
+    "btw": "by the way",
+    "fyi": "for your information",
+    "afaik": "as far as I know",
+    "fwiw": "for what it's worth",
+    "tbf": "to be fair",
+    "rn": "right now",
+    "asap": "as soon as possible",
+    "brb": "be right back",
+    "bbl": "be back later",
+    "afk": "away from keyboard",
+    "gtg": "got to go",
+    "g2g": "got to go",
+    "ttyl": "talk to you later",
+    "cya": "see you",
+    "omw": "on my way",
+    "wyd": "what are you doing",
+    "wdym": "what do you mean",
+    "wym": "what do you mean",
+    "hbu": "how about you",
+    "wbu": "what about you",
+    "wya": "where are you",
+    "lmk": "let me know",
+    "ikr": "I know, right",
+    "smh": "shaking my head",
+    "nvm": "never mind",
+    "np": "no problem",
+    "ty": "thank you",
+    "tysm": "thank you so much",
+    "thx": "thanks",
+    "pls": "please",
+    "plz": "please",
+    "ppl": "people",
+    "bc": "because",
+    "cuz": "because",
+    "coz": "because",
+    "bcuz": "because",
+    "abt": "about",
+    "tho": "though",
+    "tmr": "tomorrow",
+    "tmrw": "tomorrow",
+    "tomo": "tomorrow",
+    "irl": "in real life",
+    "ofc": "of course",
+    "obv": "obviously",
+    "tldr": "too long; didn't read",
+    "jk": "just kidding",
+    "bday": "birthday",
+    "msg": "message",
+    "smth": "something",
+    "sth": "something",
+    "yall": "you all",
+    "y'all": "you all",
+    "im": "I'm",
+    "u've": "you've",
+    "u'll": "you'll",
+    "u'd": "you'd",
+    "u're": "you're",
+    "gonna": "going to",
+    "wanna": "want to",
+    "gotta": "got to",
+    "kinda": "kind of",
+    "sorta": "sort of",
+    "lemme": "let me",
+    "gimme": "give me",
+    "dunno": "don't know",
+    "imma": "I'm going to",
+    "cmon": "come on",
+}
 
 VOCABULARY = tuple(sorted(set("""
 فایل پوشه دسکتاپ دانلود دانلودها داکیومنت داکیومنتها عکس عکسها تصویر ویدیو فیلم آهنگ موزیک سند پروژه برنامه
@@ -45,6 +145,55 @@ def normalize_text(text: str) -> str:
         text = text.replace(joined, split)
     text = _COLLOQUIAL_PLURAL.sub(lambda m: m.group(1) + " ها", text)   # عکسا -> عکس ها
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _expand_plain_english(value: str) -> str:
+    matches = list(_SLANG_WORD.finditer(value))
+    if not matches:
+        return value
+    pieces: list[str] = []
+    cursor = 0
+    for index, match in enumerate(matches):
+        pieces.append(value[cursor:match.start()])
+        token = match.group(0)
+        folded = token.casefold()
+        previous = matches[index - 1].group(0).casefold() if index else ""
+        following = matches[index + 1].group(0).casefold() if index + 1 < len(matches) else ""
+        replacement = None
+
+        # Single-letter shortcuts are deliberately case-sensitive: capital R
+        # and U commonly denote variables, ratings, or product names.
+        if token == "u":
+            replacement = "you"
+        elif token == "r" and (previous in _ARE_SUBJECTS or following == "u"):
+            replacement = "are"
+        elif folded == "ur":
+            replacement = "you're" if following in _UR_YOURE_NEXT else "your"
+        else:
+            replacement = _CHAT_ABBREVIATIONS.get(folded)
+
+        pieces.append(replacement if replacement is not None else token)
+        cursor = match.end()
+    pieces.append(value[cursor:])
+    return "".join(pieces)
+
+
+def expand_english_slang(text: str) -> str:
+    """Expand common English chat shorthand for comprehension, not display.
+
+    Code, URLs, email addresses, paths, and file names are kept byte-for-byte.
+    The caller must retain the original user text and use this only as a
+    secondary interpretation aid or for intent/query understanding.
+    """
+    value = str(text or "")
+    pieces: list[str] = []
+    cursor = 0
+    for match in _PROTECTED_SPAN.finditer(value):
+        pieces.append(_expand_plain_english(value[cursor:match.start()]))
+        pieces.append(match.group(0))
+        cursor = match.end()
+    pieces.append(_expand_plain_english(value[cursor:]))
+    return "".join(pieces)
 
 
 def _edit_distance(a: str, b: str) -> int:
@@ -91,4 +240,4 @@ def correct_typos(text: str, extra_vocabulary: tuple[str, ...] = (), cutoff: flo
 
 
 def routing_text(text: str, extra_vocabulary: tuple[str, ...] = ()) -> str:
-    return correct_typos(normalize_text(text), extra_vocabulary)
+    return correct_typos(expand_english_slang(normalize_text(text)), extra_vocabulary)
