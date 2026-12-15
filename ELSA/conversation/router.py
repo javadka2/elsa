@@ -1187,6 +1187,8 @@ class Router:
                 provider="groq",
                 model=ROUTER_MODEL,
                 reason="the existing semantic tool router was invoked",
+                active_provider="groq",
+                active_model=ROUTER_MODEL,
             ))
         except Exception as error:
             print(f"[model-router-shadow] router log skipped ({type(error).__name__})", flush=True)
