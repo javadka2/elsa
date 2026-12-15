@@ -240,4 +240,4 @@ def correct_typos(text: str, extra_vocabulary: tuple[str, ...] = (), cutoff: flo
 
 
 def routing_text(text: str, extra_vocabulary: tuple[str, ...] = ()) -> str:
-    return correct_typos(expand_english_slang(normalize_text(text)), extra_vocabulary)
+    return expand_english_slang(correct_typos(normalize_text(text), extra_vocabulary))
