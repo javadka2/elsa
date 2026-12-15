@@ -105,6 +105,7 @@ async def main():
     assert "do not imitate the user's chat shorthand" in shorthand_context[0]["content"]
     assert engine.messages[0]["content"] == "u r awesome lol"
     engine.messages = []
+    engine.last_language = "fa"
 
     # rolling summary: folds the oldest messages once, keeps the newest, and appears in the prompt
     engine.messages = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"پیام {i}"} for i in range(eng.SUMMARY_TRIGGER + 2)]
