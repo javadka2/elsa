@@ -11,6 +11,7 @@ def main():
     assert simple.task == "light_chat"
     assert simple.provider == "cloudflare_workers_ai"
     assert simple.model == "pending_access_and_benchmark"
+    assert simple.active_provider == "groq" and simple.active_model == CHAT_MODEL
 
     complex_route = choose_shadow_route(
         "لطفاً معماری این پروژه را تحلیل کن و با گزینه دوم مقایسه کن.",
