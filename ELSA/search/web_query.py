@@ -260,8 +260,8 @@ def _extract_news_subject(value: str) -> str:
             continue
         subject = _clean_subject(match.group(1))
         subject = re.sub(
-            r"\\s+(?:right now|now|today|currently|at the moment|this week|this month)\\s*$|"
-            r"\\s+(?:الان|همین الان|امروز|این هفته|این ماه)\\s*$",
+            r"\s+(?:right now|now|today|currently|at the moment|this week|this month)\s*$|"
+            r"\s+(?:الان|همین الان|امروز|این هفته|این ماه)\s*$",
             "",
             subject,
             flags=re.I,
