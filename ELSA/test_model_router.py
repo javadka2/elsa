@@ -30,7 +30,10 @@ def main():
     assert vision.task == "vision" and vision.model == VISION_MODEL
 
     web = choose_shadow_route("search this", {"type": "tool", "tool": "web_search"})
-    assert web.task == "web_research" and web.model == "none"
+    assert web.task == "web_research" and web.model == "unchanged"
+
+    specialist = choose_shadow_route("summarize this document", {"type": "tool", "tool": "ask_document"})
+    assert specialist.provider == "existing_toolchain" and specialist.model == "unchanged"
 
     local = choose_shadow_route("go there", {"type": "navigate"})
     assert local.provider == "local" and local.model == "none"
