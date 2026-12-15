@@ -96,6 +96,16 @@ async def main():
     assert system.count("MacBook Pro") == 1 and "اسم سگم مکسه" in system and "خلاصه‌ی گفتگوی قبلی" not in system
     assert [m["role"] for m in context] == ["system"]
 
+    # Chat shorthand is supplied as a small interpretation aid only; the
+    # original user message remains unchanged in conversation history.
+    engine.messages = [{"role": "user", "content": "u r awesome lol"}]
+    engine.last_language = "en"
+    shorthand_context = await engine._build_context("PROMPT")
+    assert "you are awesome laugh out loud" in shorthand_context[0]["content"]
+    assert "do not imitate the user's chat shorthand" in shorthand_context[0]["content"]
+    assert engine.messages[0]["content"] == "u r awesome lol"
+    engine.messages = []
+
     # rolling summary: folds the oldest messages once, keeps the newest, and appears in the prompt
     engine.messages = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"پیام {i}"} for i in range(eng.SUMMARY_TRIGGER + 2)]
     newest = list(engine.messages[-eng.SUMMARY_KEEP:])
