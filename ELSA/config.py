@@ -68,6 +68,9 @@ else:
 # Primary language model: Groq Cloud. No automatic Ollama fallback is allowed.
 # Ollama remains an optional local embedding service for semantic file search.
 # ---------------------------------------------------------------------------
+# Shadow-only model routing: local classification/logging only; never changes the active provider.
+MODEL_ROUTER_SHADOW_ENABLED = env_bool("MODEL_ROUTER_SHADOW_ENABLED", True)
+
 LLM_PROVIDER = "groq"
 GROQ_API_BASE_URL = os.getenv(
     "GROQ_API_BASE_URL", "https://api.groq.com/openai/v1"
