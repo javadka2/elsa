@@ -1020,6 +1020,22 @@ async def test_router_dispatches_hybrid_comparison_followup():
     assert fresh_search["arguments"].get("action", "search") == "search"
 
 
+
+def test_index_pages_are_demoted_and_site_descriptions_rejected():
+    from search.web_sources import page_kind
+    hub = {"url": "https://gamefa.com/cinema/cinema-news/", "title": "اخبار سینما", "snippet": "سایت گیمفا جدیدترین اخبار فیلم را ارائه می‌دهد."}
+    google = {"url": "https://filmnet.ir/news/category/news/", "title": "Foo - Google Search", "snippet": ""}
+    article = {"url": "https://example.com/news/2026/12/new-film-trailer", "title": "New film trailer released", "snippet": "The studio released the first trailer for the film on Monday."}
+    assert page_kind(hub) == "index" and page_kind(google) == "search_page" and page_kind(article) == "article"
+    ranked = rank_and_diversify([hub, google, article], "latest movie news", limit=3)
+    assert ranked[0]["url"] == article["url"]
+    named = rank_and_diversify([hub, article], "gamefa movie news", limit=2, site_restricted=True)
+    assert {r["url"] for r in named} == {hub["url"], article["url"]}
+    sources = [hub, article]
+    assert web._answer_describes_sites("سایت گیمفا جدیدترین اخبار فیلم را ارائه می‌دهد. زوم‌جی نیز اخبار سینما را پوشش می‌دهد.", sources)
+    assert not web._answer_describes_sites("The studio released the first trailer for the film on Monday.", sources)
+
+
 def main():
     worker_tests()
     cross_source_tests()
@@ -1046,8 +1062,10 @@ def main():
     test_source_independence_profiles_and_content_similarity()
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
+    test_index_pages_are_demoted_and_site_descriptions_rejected()
     print("Web adapter, router and consented cross-source verification checks passed")
 
 
 if __name__ == "__main__":
     main()
+

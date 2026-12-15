@@ -446,6 +446,41 @@ def _topic_authority_tiebreaker(profile: dict) -> float:
     }.get(profile.get("fit"), 0.0)
 
 
+_INDEX_PATH = re.compile(
+    r"(?i)/(?:category|categories|tag|tags|topic|topics|archive|archives|section|sections|"
+    r"cinema-news|movie-news|news-category|browse|latest|feed|page/\d+)(?:/|$)"
+)
+_SITE_SELF_DESCRIPTION = re.compile(
+    r"(?i)(?:\b(?:provides?|offers?|publishes|features|covers|is a (?:website|site|portal))\b.{0,60}\b(?:news|reviews?|articles)\b"
+    r"|سایت\s+\S+.{0,40}(?:ارائه|منتشر|پوشش)\s*(?:می‌?\s?دهد|می‌?\s?کند)"
+    r"|(?:معرفی|نقد)\s+فیلم\s+و\s+سریال,?\s*اخبار)"
+)
+_SEARCH_PAGE_TITLE = re.compile(r"(?i)\b(?:google|bing|yahoo|duckduckgo)\s+search\b|جست[\u200c ]?و?جو")
+
+
+def page_kind(row: dict) -> str:
+    """Classify a result as article, index (homepage/category/site blurb) or search_page.
+
+    Index pages describe a site or list headlines; they are weak evidence for a
+    concrete event and must not be summarised as if they were the news itself.
+    """
+    if not isinstance(row, dict):
+        return "article"
+    title = str(row.get("title") or "")
+    if _SEARCH_PAGE_TITLE.search(title):
+        return "search_page"
+    try:
+        parts = urlsplit(str(row.get("url") or ""))
+    except ValueError:
+        return "article"
+    path = (parts.path or "/").rstrip("/")
+    if not path or _INDEX_PATH.search(parts.path or ""):
+        return "index"
+    if _SITE_SELF_DESCRIPTION.search(str(row.get("snippet") or "")[:400]):
+        return "index"
+    return "article"
+
+
 def relevance_score(query: str, row: dict) -> float:
     """Relevance heuristic with a small topic-role fit tie-breaker, not a trust score."""
     query_tokens = _tokens(query)
@@ -472,6 +507,11 @@ def relevance_score(query: str, row: dict) -> float:
         rank = max(1, int(row.get("_research_rank", row.get("search_rank", 10))))
     except (TypeError, ValueError):
         rank = 10
+    kind = page_kind(row)
+    if kind == "search_page":
+        score -= 0.35
+    elif kind == "index" and not row.get("_site_named"):
+        score -= 0.18
     return score + 0.08 / rank
 
 
@@ -496,6 +536,8 @@ def rank_and_diversify(rows: list[dict], query: str, *, limit: int = 8, site_res
         if not key:
             continue
         candidate = dict(original)
+        if site_restricted:
+            candidate["_site_named"] = True
         candidate["authority"] = authority_profile(candidate)
         candidate["topic_authority"] = topic_authority_profile(query, candidate)
         score = relevance_score(query, candidate)
@@ -557,6 +599,6 @@ def rank_and_diversify(rows: list[dict], query: str, *, limit: int = 8, site_res
                     break
 
     return [
-        {key: value for key, value in row.items() if not key.startswith("_research_")}
+        {key: value for key, value in row.items() if not key.startswith(("_research_", "_site_"))}
         for _, row in selected[:limit]
     ]
