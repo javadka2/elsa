@@ -21,6 +21,8 @@ class ShadowRoute:
     provider: str
     model: str
     reason: str
+    active_provider: str = "existing_toolchain"
+    active_model: str = "unchanged"
 
 
 _COMPLEX_PATTERNS = (
@@ -53,6 +55,8 @@ def choose_shadow_route(user_text: str, action: dict | None) -> ShadowRoute:
             provider="local",
             model="none",
             reason="the existing engine can answer this path without a chat model",
+            active_provider="local",
+            active_model="none",
         )
 
     if action_type == "expert":
@@ -62,6 +66,8 @@ def choose_shadow_route(user_text: str, action: dict | None) -> ShadowRoute:
             provider="groq",
             model=EXPERT_MODEL,
             reason="the existing expert route was selected",
+            active_provider="groq",
+            active_model=EXPERT_MODEL,
         )
 
     if action_type == "tool":
@@ -72,6 +78,8 @@ def choose_shadow_route(user_text: str, action: dict | None) -> ShadowRoute:
                 provider="groq",
                 model=CHAT_MODEL,
                 reason="the app agent currently plans with the configured chat model",
+                active_provider="groq",
+                active_model=CHAT_MODEL,
             )
         if tool in {"describe_screen", "describe_image"}:
             return ShadowRoute(
@@ -80,6 +88,8 @@ def choose_shadow_route(user_text: str, action: dict | None) -> ShadowRoute:
                 provider="groq",
                 model=VISION_MODEL,
                 reason="the existing vision tool uses its dedicated vision model",
+                active_provider="groq",
+                active_model=VISION_MODEL,
             )
         if tool in {"web_search", "hybrid_search", "web_link_action"}:
             return ShadowRoute(
@@ -88,6 +98,8 @@ def choose_shadow_route(user_text: str, action: dict | None) -> ShadowRoute:
                 provider="existing_web_toolchain",
                 model="unchanged",
                 reason="the existing browser/search pipeline is preserved in shadow mode",
+                active_provider="existing_web_toolchain",
+                active_model="unchanged",
             )
         return ShadowRoute(
             stage="tool_execution",
@@ -95,6 +107,8 @@ def choose_shadow_route(user_text: str, action: dict | None) -> ShadowRoute:
             provider="existing_toolchain",
             model="unchanged",
             reason="the registered tool owns its workflow; no model substitution is proposed",
+            active_provider="existing_toolchain",
+            active_model="unchanged",
         )
 
     complex_request, signal = _is_complex_request(user_text)
@@ -105,6 +119,8 @@ def choose_shadow_route(user_text: str, action: dict | None) -> ShadowRoute:
             provider="groq",
             model=EXPERT_MODEL,
             reason=signal,
+            active_provider="groq",
+            active_model=CHAT_MODEL,
         )
 
     return ShadowRoute(
@@ -113,6 +129,8 @@ def choose_shadow_route(user_text: str, action: dict | None) -> ShadowRoute:
         provider="cloudflare_workers_ai",
         model="pending_access_and_benchmark",
         reason=signal,
+        active_provider="groq",
+        active_model=CHAT_MODEL,
     )
 
 
