@@ -177,6 +177,7 @@ class ConversationEngine:
         self._log_shadow_route(ShadowRoute(
             stage="background", task="emotion_appraisal", provider="groq", model=CHAT_MODEL,
             reason="the existing Emotion Engine runs after the user-facing reply",
+            active_provider="groq", active_model=CHAT_MODEL,
         ))
         try:
             snapshot = await self.emotion_runtime.process_user_message(
@@ -987,6 +988,7 @@ class ConversationEngine:
         self._log_shadow_route(ShadowRoute(
             stage="response_postprocess", task="expert_rewrite", provider="groq", model=CHAT_MODEL,
             reason="the existing expert rewrite step is preserved",
+            active_provider="groq", active_model=CHAT_MODEL,
         ))
         try:
             rewritten = await self.llm.chat(
@@ -1175,6 +1177,7 @@ class ConversationEngine:
             self._log_shadow_route(ShadowRoute(
                 stage="background", task="conversation_summary", provider="groq", model=CHAT_MODEL,
                 reason="the existing summary job is preserved and remains separately gated",
+                active_provider="groq", active_model=CHAT_MODEL,
             ))
             text = await self.llm.chat(
                 model=CHAT_MODEL,
