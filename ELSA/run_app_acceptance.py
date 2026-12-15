@@ -26,7 +26,7 @@ TESTS = (
     "test_groq_provider.py", "test_groq_invalid_json.py", "test_groq_resilience.py",
     "test_rate_budget.py", "test_conversation_reliability.py",
     "test_live_app_regressions.py", "test_web_search.py", "test_safari_browser.py", "test_identity.py",
-    "test_engine_v33.py",
+    "test_model_router.py", "test_engine_v33.py",
 )
 BOOTSTRAP = '''
 import runpy, sys
