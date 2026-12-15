@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
-from conversation.normalize import normalize_text
+from conversation.normalize import expand_english_slang, normalize_text
 
 
 _SITE_ALIASES = (
@@ -259,6 +259,13 @@ def _extract_news_subject(value: str) -> str:
         if not match:
             continue
         subject = _clean_subject(match.group(1))
+        subject = re.sub(
+            r"\\s+(?:right now|now|today|currently|at the moment|this week|this month)\\s*$|"
+            r"\\s+(?:الان|همین الان|امروز|این هفته|این ماه)\\s*$",
+            "",
+            subject,
+            flags=re.I,
+        ).strip()
         if subject and not _private_subject(subject):
             return subject
     return ""
@@ -321,7 +328,7 @@ def understand_web_query(text: str) -> WebQueryPlan:
     extraction, so providers receive the actual subject rather than the
     sentence used to ask for the search.
     """
-    raw = normalize_text(str(text or "")).strip()
+    raw = normalize_text(expand_english_slang(str(text or ""))).strip()
     language = "fa" if re.search(r"[\u0600-\u06ff]", raw) else "en"
     site = requested_site(raw)
     explicit = bool(_EXPLICIT_PREFIX.match(raw))
