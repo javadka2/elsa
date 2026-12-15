@@ -1020,11 +1020,8 @@ class ConversationEngine:
             sections.append(
                 "Meaning aid for the latest user message (interpretation only; the original wording is authoritative):\n"
                 + interpreted_user_text
-            )
-        if english:
-            sections.append(
-                "When replying in English, use standard spelling and complete words. "
-                "Do not imitate chat abbreviations or shorthand unless the user explicitly asks you to."
+                + ("\nWhen replying in English, use standard spelling and complete words; "
+                   "do not imitate the user's chat shorthand." if english else "")
             )
 
         if self.device and (not getattr(self.llm, 'is_remote', False) or GROQ_SEND_DEVICE_PROFILE):
