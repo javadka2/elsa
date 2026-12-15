@@ -21,6 +21,7 @@ from search.nlquery import parse_file_question, needs_file_scope
 from typing import Any
 
 from llm.groq_provider import GroqError, GroqInvalidJSONError, GroqProvider
+from llm.model_router import ShadowRoute, log_shadow_route
 
 
 class Router:
@@ -1177,6 +1178,18 @@ class Router:
             })
         if user_turns:
             router_messages.append(user_turns[-1])
+
+        # Record the existing semantic-router call without changing its model or prompt.
+        try:
+            log_shadow_route(ShadowRoute(
+                stage="intent_router",
+                task="semantic_tool_intent",
+                provider="groq",
+                model=ROUTER_MODEL,
+                reason="the existing semantic tool router was invoked",
+            ))
+        except Exception as error:
+            print(f"[model-router-shadow] router log skipped ({type(error).__name__})", flush=True)
 
         try:
             raw = None
