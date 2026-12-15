@@ -1018,7 +1018,7 @@ class ConversationEngine:
         interpreted_user_text = expand_english_slang(latest_user_text)
         if interpreted_user_text != latest_user_text:
             sections.append(
-                "Meaning aid for the latest user message (interpretation only; the original wording is authoritative):\\n"
+                "Meaning aid for the latest user message (interpretation only; the original wording is authoritative):\n"
                 + interpreted_user_text
             )
         if english:
