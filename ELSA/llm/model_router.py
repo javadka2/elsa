@@ -86,15 +86,15 @@ def choose_shadow_route(user_text: str, action: dict | None) -> ShadowRoute:
                 stage="tool_execution",
                 task="web_research",
                 provider="existing_web_toolchain",
-                model="none",
-                reason="the registered browser/search pipeline runs independently of chat generation",
+                model="unchanged",
+                reason="the existing browser/search pipeline is preserved in shadow mode",
             )
         return ShadowRoute(
             stage="tool_execution",
             task="registered_tool",
-            provider="local_toolchain",
-            model="none",
-            reason="the registered tool owns execution; no model substitution is proposed",
+            provider="existing_toolchain",
+            model="unchanged",
+            reason="the registered tool owns its workflow; no model substitution is proposed",
         )
 
     complex_request, signal = _is_complex_request(user_text)
