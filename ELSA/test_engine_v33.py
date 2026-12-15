@@ -193,4 +193,5 @@ async def main():
     print("Engine v33 tests passed ✅")
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
