@@ -11,7 +11,7 @@ from config import (
     ROUTER_NUM_CTX,
 )
 from conversation.prompts import ROUTER_PROMPT, build_router_prompt
-from conversation.normalize import routing_text
+from conversation.normalize import expand_english_slang, routing_text
 from conversation.language import detect_language
 from conversation.directory_context import (
     DirectoryResolutionError, resolve_directory_target, resolve_directory_tool_path,
@@ -157,6 +157,7 @@ class Router:
         tool_activity: list[dict] | None = None,
         active_directory: str | None = None,
     ) -> dict:
+        interpreted_text = expand_english_slang(text)
         normalized = routing_text(text).strip().casefold()
         from tools.web_tools import (
             web_candidate, explicit_web_candidate, web_followup_candidate,
@@ -169,22 +170,22 @@ class Router:
                              and tool_activity[-1].get("status") in {"completed", "awaiting_confirmation"})
         # A fresh explicit dual-scope query takes precedence over a comparison
         # follow-up, even when the previous turn was already a Hybrid Search.
-        direct_hybrid = direct_hybrid_request(text)
+        direct_hybrid = direct_hybrid_request(interpreted_text)
         if direct_hybrid is not None:
             return direct_hybrid
-        direct_compare = direct_hybrid_compare_request(text, recent_hybrid)
+        direct_compare = direct_hybrid_compare_request(interpreted_text, recent_hybrid)
         if direct_compare is not None:
             return direct_compare
         # A clearly explicit public web request must not be interpreted as a
         # filesystem query or an installed-app launch. Semantic routing still
         # distinguishes questions, site search and browser interaction.
-        direct_link_action = direct_web_link_action(text, recent_web)
+        direct_link_action = direct_web_link_action(interpreted_text, recent_web)
         if direct_link_action is not None:
             return direct_link_action
-        direct_web = direct_web_request(text)
+        direct_web = direct_web_request(interpreted_text)
         if direct_web is not None:
             return direct_web
-        if explicit_web_candidate(text) or web_followup_candidate(text, recent_web):
+        if explicit_web_candidate(interpreted_text) or web_followup_candidate(interpreted_text, recent_web):
             return await self._route_tool(messages, tool_activity=tool_activity or [],
                                           active_directory=active_directory)
 
@@ -1041,15 +1042,16 @@ class Router:
         now = datetime.now().astimezone()
         from tools.web_tools import web_candidate, explicit_web_candidate, web_followup_candidate, explicit_urls, direct_web_link_action
         current = next((str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"), "")
+        interpreted_current = expand_english_slang(current)
         recent_web = bool(tool_activity and tool_activity[-1].get("tool") in {"web_search", "web_link_action", "hybrid_search"}
                           and tool_activity[-1].get("status") == "completed")
-        is_web_followup = web_followup_candidate(current, recent_web)
+        is_web_followup = web_followup_candidate(interpreted_current, recent_web)
 
         router_messages = [
             {
                 "role": "system",
                 "content": build_router_prompt(
-                    current if web_candidate(current) or explicit_web_candidate(current) or is_web_followup else routing_text(current), web_followup=is_web_followup
+                    interpreted_current if web_candidate(interpreted_current) or explicit_web_candidate(interpreted_current) or is_web_followup else routing_text(interpreted_current), web_followup=is_web_followup
                 ),
             },
             {
