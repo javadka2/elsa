@@ -34,3 +34,6 @@ Thumbs.db
 
 # Generated live Fish Audio emotion samples
 voice/emotion_samples/
+
+# Generated Cloudflare benchmark reports (may contain model outputs)
+ELSA/eval/cloudflare-*.json
