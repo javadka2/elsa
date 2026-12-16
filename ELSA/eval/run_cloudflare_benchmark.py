@@ -142,8 +142,12 @@ def validate_cases(cases: list[dict[str, Any]]) -> None:
             raise ValueError(f"{case_id}: unsupported suite {suite!r}")
         if not isinstance(case.get("messages"), list) or not case["messages"]:
             raise ValueError(f"{case_id}: messages must be a non-empty list")
-        if case.get("expect_tool") and not case.get("tools"):
-            raise ValueError(f"{case_id}: expect_tool requires tool definitions")
+        tool_names = set(case.get("tools") or [])
+        unknown_tools = tool_names - set(TOOL_SCHEMAS)
+        if unknown_tools:
+            raise ValueError(f"{case_id}: unknown tools {sorted(unknown_tools)}")
+        if case.get("expect_tool") and case["expect_tool"] not in tool_names:
+            raise ValueError(f"{case_id}: expect_tool must be present in tools")
         if case.get("image") not in (None, "synthetic_shapes"):
             raise ValueError(f"{case_id}: unsupported image fixture")
     missing = set(SUITES) - {case["suite"] for case in cases}
@@ -319,6 +323,8 @@ def score_case(
 
     if case.get("expect_tool"):
         wanted = case["expect_tool"]
+        if len(tool_calls) != 1:
+            return False, f"expected exactly one tool call; got {len(tool_calls)}"
         matching = next((item for item in tool_calls if item.get("name") == wanted), None)
         if matching is None:
             return False, f"expected tool {wanted!r}; got {[item.get('name') for item in tool_calls]}"
@@ -435,7 +441,7 @@ async def request_chat(
                 event = json.loads(raw_data)
             except json.JSONDecodeError:
                 continue
-            if isinstance(event, dict) and event.get("error"):
+            if isinstance(event, dict) and (event.get("error") or event.get("success") is False):
                 code, message = _error_fields(event)
                 raise CloudflareAPIError(response.status_code, message, code)
             if isinstance(event, dict) and event.get("usage"):
@@ -478,12 +484,14 @@ async def request_chat(
 def _usage_counts(usage: dict[str, Any], case: dict[str, Any], messages: list[dict[str, Any]], text: str, max_tokens: int) -> tuple[int, int, str]:
     input_tokens = usage.get("prompt_tokens", usage.get("input_tokens"))
     output_tokens = usage.get("completion_tokens", usage.get("output_tokens"))
-    if input_tokens is not None or output_tokens is not None:
-        return int(input_tokens or 0), int(output_tokens or 0), "provider_usage"
     estimated_input = estimate_input_tokens(case, messages)
     estimated_output = max(1, math.ceil(len(text.encode("utf-8")) / 3)) if text else 0
-    if not estimated_output and max_tokens:
-        estimated_output = 0
+    if input_tokens is not None or output_tokens is not None:
+        return (
+            int(input_tokens) if input_tokens is not None else estimated_input,
+            int(output_tokens) if output_tokens is not None else estimated_output,
+            "provider_usage",
+        )
     return estimated_input, estimated_output, "local_estimate"
 
 
