@@ -126,7 +126,7 @@ them to .env, source code, benchmark cases, or JSON reports:
 
 ~~~bash
 read -r -p "Cloudflare Account ID: " CLOUDFLARE_ACCOUNT_ID
-read -r -s -p "Cloudflare API token: " CLOUDFLARE_API_TOKEN; printf '\\n'
+read -r -s -p "Cloudflare API token: " CLOUDFLARE_API_TOKEN; printf '\n'
 export CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
 ~~~
 
