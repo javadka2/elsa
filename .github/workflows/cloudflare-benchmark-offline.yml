@@ -1,0 +1,40 @@
+name: Cloudflare benchmark offline validation
+
+on:
+  push:
+    branches:
+      - fix/web-search-quality
+    paths:
+      - "ELSA/eval/run_cloudflare_benchmark.py"
+      - "ELSA/eval/cloudflare_model_cases.jsonl"
+      - "ELSA/llm/cloudflare_credentials.py"
+      - "ELSA/setup_cloudflare.py"
+      - "ELSA/test_cloudflare_benchmark.py"
+      - "ELSA/run_tests.py"
+      - "ELSA/docs/MODEL_BENCHMARK.md"
+      - ".github/workflows/cloudflare-benchmark-offline.yml"
+  pull_request:
+    branches:
+      - fix/web-search-quality
+
+jobs:
+  cloudflare-benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the benchmark HTTP dependency
+        run: python -m pip install "httpx[socks]>=0.27,<1"
+      - name: Compile isolated benchmark files
+        run: |
+          python -m py_compile \
+            ELSA/llm/cloudflare_credentials.py \
+            ELSA/setup_cloudflare.py \
+            ELSA/eval/run_cloudflare_benchmark.py \
+            ELSA/test_cloudflare_benchmark.py
+      - name: Run offline benchmark validation
+        run: cd ELSA && PYTHONPATH=. python eval/run_cloudflare_benchmark.py --check
+      - name: Run mocked Cloudflare benchmark regression tests
+        run: cd ELSA && PYTHONPATH=. python test_cloudflare_benchmark.py
