@@ -87,3 +87,145 @@ Official references:
 - https://console.groq.com/docs/rate-limits
 - https://console.groq.com/docs/tool-use/overview
 - https://console.groq.com/docs/structured-outputs
+
+
+## Isolated Cloudflare Workers AI benchmark
+
+The Cloudflare benchmark is a separate evaluation path. It does not import or modify
+the active Groq provider, production router, conversation engine, web-search code,
+or ELSA model settings. Function calls are scored as plans and are never executed.
+The vision case uses a synthetic image generated locally by the runner; no user
+image, local file, screenshot, or app content is uploaded.
+
+### Models under test
+
+- GLM-4.7 Flash: @cf/zai-org/glm-4.7-flash
+- Gemma 4 26B A4B: @cf/google/gemma-4-26b-a4b-it
+- Granite 4.0 H Micro: @cf/ibm-granite/granite-4.0-h-micro
+
+All three models are tested on the same text-only chat, routing/function-call,
+and reasoning cases. The synthetic vision case is run only on Gemma 4, whose
+Workers AI model page advertises vision support. The router suite only checks
+whether the model selected the expected mock tool and preserved its arguments;
+it never calls app_do, web_search, or ask_document.
+
+### Configure credentials
+
+On macOS, from the ELSA directory:
+
+~~~bash
+python3 setup_cloudflare.py
+python3 setup_cloudflare.py --check
+~~~
+
+The helper stores the Account ID and API token in macOS Keychain under the ELSA
+service. The token is entered with hidden input and is never printed.
+
+On other systems, provide both values as environment variables. Do not commit
+them to .env, source code, benchmark cases, or JSON reports:
+
+~~~bash
+export CLOUDFLARE_ACCOUNT_ID="your-account-id"
+export CLOUDFLARE_API_TOKEN="your-api-token"
+~~~
+
+Use a Cloudflare API token with permission to run Workers AI. Never paste the
+token into chat or put it in a command-line argument.
+
+### Offline validation (no credentials and no API calls)
+
+~~~bash
+PYTHONPATH=. python eval/run_cloudflare_benchmark.py --check
+PYTHONPATH=. python test_cloudflare_benchmark.py
+~~~
+
+The tests use a mocked HTTP transport. They do not contact Cloudflare.
+
+### First live smoke test
+
+Start with the default small run. The explicit --live flag is required before
+any network request can be sent:
+
+~~~bash
+PYTHONPATH=. python eval/run_cloudflare_benchmark.py \
+  --live --suite all --limit 3 --max-neurons 2000 \
+  --output eval/cloudflare-smoke.json
+~~~
+
+The default run tests up to three cases per suite and per model. It runs text
+cases on all three models and the vision case on Gemma only. Requests are
+sequential, spaced by one second, and are not automatically retried. A 429,
+daily-quota error, or paid-plan restriction stops the run.
+
+For a smaller first request:
+
+~~~bash
+PYTHONPATH=. python eval/run_cloudflare_benchmark.py \
+  --live --suite chat --models glm --limit 1 --max-neurons 2000
+~~~
+
+### Full benchmark
+
+After reviewing the smoke-test report and Cloudflare dashboard usage:
+
+~~~bash
+PYTHONPATH=. python eval/run_cloudflare_benchmark.py \
+  --live --suite all --limit 0 --max-neurons 2000 \
+  --output eval/cloudflare-full.json
+~~~
+
+Useful focused runs:
+
+~~~bash
+PYTHONPATH=. python eval/run_cloudflare_benchmark.py --live --suite chat --limit 0
+PYTHONPATH=. python eval/run_cloudflare_benchmark.py --live --suite router --limit 0
+PYTHONPATH=. python eval/run_cloudflare_benchmark.py --live --suite reasoning --limit 0
+PYTHONPATH=. python eval/run_cloudflare_benchmark.py --live --suite vision --limit 0
+~~~
+
+Use --models glm,gemma or an exact model ID to narrow the model list.
+Use --no-stream if you need to diagnose a streaming-specific issue; TTFT is
+not measured in non-streaming mode. Use --delay 2 to increase the gap between
+requests, or --timeout 90 for a slower connection.
+
+### What the report contains
+
+- Pass/fail against explicit case rubrics; tool-call name and argument checks.
+- HTTP status, provider error code, request ID headers, and network failures.
+- Total latency, time to first streamed content/tool call, and P95 latency.
+- Input/output tokens when Cloudflare returns usage metadata.
+- Estimated Neurons calculated from the published per-model token rates.
+- A short response excerpt and the parsed tool calls for manual review.
+
+Automatic rubric scores are not a substitute for human review of Persian fluency,
+helpfulness, factuality, and tool-call safety. Compare the same cases across
+models; do not compare a model's vision score against another model's text score.
+
+### Free-plan and cost guardrails
+
+Cloudflare's Workers AI pricing documentation (checked 2026-12-14) lists a
+10,000-Neuron daily free allocation shared across Workers AI usage, resetting
+at 00:00 UTC. The runner defaults to a local 2,000-Neuron estimated budget,
+but it cannot see usage from other Cloudflare projects or workers. Check the
+Cloudflare dashboard before and after each run; the dashboard is authoritative.
+The local budget is a safety guard, not a reservation or guarantee of remaining
+account quota.
+
+Published rates used for estimates (Neurons per one million tokens):
+
+| Model | Input | Output |
+|---|---:|---:|
+| GLM-4.7 Flash | 5,500 | 36,400 |
+| Gemma 4 26B A4B | 9,091 | 27,273 |
+| Granite 4.0 H Micro | 1,542 | 10,158 |
+
+Rates and model access can change. Estimates may differ from actual billed
+usage, especially for multimodal requests. Verify the current model catalog,
+pricing page, and account eligibility before a large run.
+
+Official Cloudflare references:
+- https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/
+- https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/
+- https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/
+- https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/
+- https://developers.cloudflare.com/workers-ai/platform/pricing/
