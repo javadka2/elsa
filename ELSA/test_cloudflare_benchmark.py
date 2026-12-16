@@ -108,11 +108,11 @@ class CloudflareHTTPMockTests(unittest.TestCase):
     def test_streaming_request_uses_mock_transport_only(self):
         async def run():
             events = (
-                'data: {"choices":[{"delta":{"content":"سلام"}}]}\\n\\n'
-                'data: {"choices":[{"delta":{"content":" دنیا"}}]}\\n\\n'
-                'data: [DONE]\\n\\n'
+                'data: {"choices":[{"delta":{"content":"سلام"}}]}\n\n'
+                'data: {"choices":[{"delta":{"content":" دنیا"}}]}\n\n'
+                'data: [DONE]\n\n'
             )
-            async def handler(request):
+            def handler(request):
                 self.assertEqual(request.url.path, "/chat/completions")
                 self.assertEqual(request.headers["authorization"], "Bearer test-token")
                 return httpx.Response(
@@ -139,7 +139,7 @@ class CloudflareHTTPMockTests(unittest.TestCase):
     def test_rate_limit_is_reported_without_retry(self):
         async def run():
             calls = []
-            async def handler(request):
+            def handler(request):
                 calls.append(request)
                 return httpx.Response(
                     429,
