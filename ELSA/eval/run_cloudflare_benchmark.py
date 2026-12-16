@@ -609,7 +609,7 @@ async def run_live(args: argparse.Namespace) -> dict[str, Any]:
                 payload: dict[str, Any] = {
                     "model": spec["id"],
                     "messages": messages,
-                    "max_completion_tokens": output_budget,
+                    "max_tokens": output_budget,
                     "temperature": 0.1,
                     "stream": not args.no_stream,
                 }
