@@ -1036,6 +1036,84 @@ def test_index_pages_are_demoted_and_site_descriptions_rejected():
     assert not web._answer_describes_sites("The studio released the first trailer for the film on Monday.", sources)
 
 
+BBC_LIKE = "\n".join([
+    "Home Hot Topics UK World Gaza Ukraine Iran Climate Crisis AI Business Football Sport Entertainment Tech",
+    "Sign in", "Missing: announc Feedback Refresh",
+    "Arsenal extend lead at the top after narrow win over Brentford",
+    "Manager confirms striker will miss the next three league matches",
+    "Chelsea complete signing of young midfielder on a long contract",
+    "Referee body explains controversial penalty decision from Sunday",
+    "Champions League draw sets up heavyweight last sixteen ties",
+    "Football news, scores, results, fixtures and videos from the Premier League",
+])
+PERSIAN_HUB = "\n".join([
+    "ورود | ثبت نام", "بیشتر بخوانید",
+    "فیلم جدید کریستوفر نولان تاریخ اکران رسمی خود را دریافت کرد",
+    "فصل دوم سریال محبوب پلتفرم‌های خارجی با تیزر تازه معرفی شد",
+])
+
+
+def test_headlines_skip_chrome_in_english_and_persian():
+    from search.web_sources import extract_headlines
+    en = extract_headlines(BBC_LIKE)
+    assert en[0] == "Arsenal extend lead at the top after narrow win over Brentford" and len(en) == 5
+    assert not any("Football news, scores" in x or "Hot Topics" in x for x in en)
+    fa = extract_headlines(PERSIAN_HUB)
+    assert len(fa) == 2 and all("ورود" not in x for x in fa)
+
+
+def test_index_page_evidence_and_fallback_use_headlines_only():
+    hub = {"id": 1, "url": "https://www.bbc.co.uk/sport/football", "title": "Football - BBC Sport",
+           "read": True, "text": BBC_LIKE, "snippet": "Football news, scores, results and fixtures."}
+    google = {"id": 2, "url": "https://www.google.com/search?q=x", "title": "x - Google Search", "read": True,
+              "text": "Web results Missing: announc Feedback Refresh Sign in"}
+    evidence = web._evidence_text(hub)
+    assert evidence.startswith("Headlines listed") and "Hot Topics" not in evidence and "Sign in" not in evidence
+    assert web._evidence_text(google) == ""
+    answer = web._fallback([google, hub], "en", query="Search the web: what are latest news about football")
+    assert "Arsenal extend lead" in answer and "Hot Topics" not in answer and "Sign in" not in answer
+    fa_hub = {"id": 1, "url": "https://example.ir/cinema/cinema-news/", "title": "اخبار سینما", "read": True, "text": PERSIAN_HUB}
+    fa_answer = web._fallback([fa_hub], "fa", query="جدیدترین اخبار فیلم و سریال")
+    assert "نولان" in fa_answer and "ورود" not in fa_answer
+
+
+def test_news_query_variants_are_article_oriented():
+    from search.web_query import research_queries
+    for q in ("Search the web: what are latest news about football",
+              "Search the web: جدیدترین اخبار فیلم و سریال"):
+        variants = research_queries(q, mode="smart")
+        assert len(variants) == 2 and variants[0] != variants[1]
+        assert not any("official announc" in v or "اطلاعیه" in v for v in variants)
+
+
+async def test_retry_runs_once_when_only_index_pages_come_back():
+    index_only = {"type": "result", "provider": "fixture", "sources": [
+        {"id": 1, "url": "https://site.example/football/news", "title": "Football news", "snippet": "", "text": "", "read": False}]}
+    article = {"type": "result", "provider": "fixture", "sources": [
+        {"id": 1, "url": "https://site.example/2026/12/arsenal-win", "title": "Arsenal win again",
+         "snippet": "Arsenal won 2-0 on Saturday and moved four points clear.", "text": "", "read": False}]}
+    worker = AsyncMock(side_effect=[index_only, article])
+    context = {"request": "Search the web: what are latest news about football", "cache": {}, "emit": lambda event: None}
+    token = web.web_context.set(context)
+    try:
+        with patch.dict(os.environ, {"WEB_SEARCH_ENABLED": "true", "WEB_SEARCH_PROVIDER": "brave"}, clear=True), \
+             patch.object(web, "_worker", new=worker), \
+             patch.object(web, "_synthesize", new=AsyncMock(return_value="Arsenal won 2-0.")):
+            result = await web.web_search("Search the web: what are latest news about football", language="en")
+        assert result.ok and worker.await_count == 2
+        assert result.data["web_sources"][0]["url"].endswith("arsenal-win")
+        worker.reset_mock(side_effect=True)
+        worker.side_effect = [article]
+        context["cache"].clear()
+        with patch.dict(os.environ, {"WEB_SEARCH_ENABLED": "true", "WEB_SEARCH_PROVIDER": "brave"}, clear=True), \
+             patch.object(web, "_worker", new=worker), \
+             patch.object(web, "_synthesize", new=AsyncMock(return_value="Arsenal won 2-0.")):
+            await web.web_search("Search the web: what are latest news about football", language="en")
+        assert worker.await_count == 1
+    finally:
+        web.web_context.reset(token)
+
+
 def main():
     worker_tests()
     cross_source_tests()
@@ -1063,6 +1141,10 @@ def main():
     asyncio.run(test_actual_router_dispatch_and_site_scope())
     asyncio.run(test_web_link_action_uses_only_recent_extracted_links())
     test_index_pages_are_demoted_and_site_descriptions_rejected()
+    test_headlines_skip_chrome_in_english_and_persian()
+    test_index_page_evidence_and_fallback_use_headlines_only()
+    test_news_query_variants_are_article_oriented()
+    asyncio.run(test_retry_runs_once_when_only_index_pages_come_back())
     print("Web adapter, router and consented cross-source verification checks passed")
 
 

@@ -474,11 +474,68 @@ def page_kind(row: dict) -> str:
     except ValueError:
         return "article"
     path = (parts.path or "/").rstrip("/")
-    if not path or _INDEX_PATH.search(parts.path or ""):
+    if not path or _INDEX_PATH.search(parts.path or "") or re.search(r"(?i)/(?:news|latest|headlines)$", path):
         return "index"
     if _SITE_SELF_DESCRIPTION.search(str(row.get("snippet") or "")[:400]):
         return "index"
+    text = str(row.get("text") or "")
+    if row.get("read") is True and text:
+        # A page that is only a column of short headlines, with no real paragraph,
+        # is a listing even when its URL looks like an article path.
+        lines = [x for x in text.splitlines() if x.strip()]
+        if not any(len(x) > 250 for x in lines) and len(extract_headlines(text, limit=5)) >= 5:
+            return "index"
     return "article"
+
+
+_CHROME_TOKENS = re.compile(
+    r"(?i)\b(?:sign in|log ?in|subscribe|skip to|hot topics|cookies?|privacy|terms|feedback|refresh|"
+    r"missing:|newsletter|advertisement|follow us|read more)\b"
+    r"|ورود|ثبت[\u200c ]?نام|عضویت|منو|تبلیغات|حریم خصوصی|ادامه مطلب|بیشتر بخوانید"
+)
+
+
+_BLURB_WORDS = re.compile(
+    r"(?i)\b(?:news|scores?|results?|fixtures?|videos?|highlights|reviews?|trailers?|features|transfers?)\b"
+    r"|اخبار|نقد|بررسی|تریلر|تیزر|معرفی|گزارش‌ها"
+)
+
+
+def looks_like_blurb(line: str) -> bool:
+    """Site self-description such as 'News, scores, results and videos from X'."""
+    return len(_BLURB_WORDS.findall(str(line or ""))) >= 3
+
+
+def looks_like_chrome(line: str) -> bool:
+    """True for navigation/boilerplate lines (menus, sign-in links, tag clouds)."""
+    line = str(line or "")
+    if _CHROME_TOKENS.search(line):
+        return True
+    latin = [w for w in line.split() if w[:1].isalpha() and w[:1].isascii()]
+    if len(latin) >= 8:
+        return sum(1 for w in latin if w[:1].isupper()) / len(latin) >= 0.7
+    return False
+
+
+def extract_headlines(text: str, limit: int = 8) -> list[str]:
+    """Pull headline-like lines out of an index/category page, language-agnostic."""
+    found, seen = [], set()
+    for raw in re.split(r"[\r\n]+", str(text or "")):
+        line = re.sub(r"\s+", " ", raw).strip(" \t-–—|•·›»")
+        if not 28 <= len(line) <= 180 or len(line.split()) < 4:
+            continue
+        if looks_like_chrome(line) or looks_like_blurb(line) or re.search(r"(?i)https?://|www\.", line):
+            continue
+        if re.fullmatch(r"[\d\s:/.\-–]+", line):
+            continue
+        key = re.sub(r"\W+", " ", line.casefold()).strip()
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(line)
+        if len(found) >= limit:
+            break
+    return found
 
 
 def relevance_score(query: str, row: dict) -> float:

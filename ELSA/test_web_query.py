@@ -132,7 +132,7 @@ def test_latest_news_requests_extract_the_subject_in_english_and_persian():
     assert football.time_scope == "current"
     football_queries = research_queries(football_request, mode="smart")
     assert football_queries[0] == "football latest news today"
-    assert "official announcements" in football_queries[1]
+    assert "announced report" in football_queries[1] and "official announcements" not in football_queries[1]
 
     film_request = "Search the web: میتونی راجب جدیدترین اخبار فیلم و سریال بهم بگی؟"
     films = understand_web_query(film_request)
@@ -143,7 +143,7 @@ def test_latest_news_requests_extract_the_subject_in_english_and_persian():
     assert films.language == "fa"
     film_queries = research_queries(film_request, mode="smart")
     assert film_queries[0] == films.search_query
-    assert "اطلاعیه های رسمی" in film_queries[1]
+    assert "گزارش خبری" in film_queries[1] and "اطلاعیه های رسمی" not in film_queries[1]
 
     natural_persian = "میتونی راجب جدیدترین اخبار فیلم و سریال بهم بگی؟"
     route = web.direct_web_request(natural_persian)

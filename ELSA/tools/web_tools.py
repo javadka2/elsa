@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from tools.result import ToolResult
 from search.web_query import requested_site, understand_web_query, research_queries
 from search.web_sources import (
-    authority_profile, canonical_url, domain_key, page_kind, source_content_similarity,
+    authority_profile, canonical_url, domain_key, extract_headlines, looks_like_chrome, page_kind, source_content_similarity,
     source_independence_profiles, source_relationship, topic_authority_profile,
 )
 
@@ -592,6 +592,31 @@ _FALLBACK_DIRECTORY_HEADLINE = re.compile(
 )
 
 
+def _evidence_text(row):
+    """Text of a source that may enter the model's evidence pack.
+
+    Search-result pages are dropped. Index/category pages contribute only the
+    headlines they list (never their menus or the site's self-description).
+    Article text loses navigation lines so chrome cannot crowd out content.
+    """
+    kind = page_kind(row)
+    text = str(row.get("text") or "")
+    snippet = str(row.get("snippet") or "")
+    if kind == "search_page":
+        return ""
+    if kind == "index":
+        headlines = extract_headlines(text) if row.get("read") is True else []
+        if not headlines:
+            return ""
+        return "Headlines listed on this index page: " + " | ".join(headlines)
+    if text.strip():
+        lines = [x for x in text.splitlines() if x.strip() and not looks_like_chrome(x)]
+        cleaned = "\n".join(lines).strip()
+        if cleaned:
+            return cleaned
+    return "" if looks_like_chrome(snippet) else snippet
+
+
 def _fallback(sources, language, reason="unavailable", query=""):
     """Return a short evidence-led fallback, never a dump of search-page chrome."""
     plan = understand_web_query(query) if query else None
@@ -603,6 +628,21 @@ def _fallback(sources, language, reason="unavailable", query=""):
         if not isinstance(row, dict):
             continue
         page_read = row.get("read") is True
+        kind = page_kind(row)
+        if kind == "search_page":
+            continue
+        if kind == "index":
+            for headline in (extract_headlines(row.get("text")) if page_read else []):
+                if _FALLBACK_UI_NOISE.search(headline) or _SITE_OFFER_SENTENCE.search(headline):
+                    continue
+                candidates.append({
+                    "sentence": headline.rstrip(" .!?؟") + ".",
+                    "source_index": source_index,
+                    "full_page": True,
+                    "headline": True,
+                    "score": 0.5 + min(len(_evidence_tokens(headline)), 24) * 0.01,
+                })
+            continue
         values = []
         if page_read and str(row.get("text") or "").strip():
             values.append((str(row.get("text") or ""), True))
@@ -647,6 +687,8 @@ def _fallback(sources, language, reason="unavailable", query=""):
     used_sources = set()
     for item in candidates:
         sentence = item["sentence"]
+        if item.get("headline"):
+            continue
         if item["source_index"] in used_sources:
             continue
         if _is_redundant_sentence(sentence, [row["sentence"] for row in selected]):
@@ -656,6 +698,22 @@ def _fallback(sources, language, reason="unavailable", query=""):
         if len(selected) == 3:
             break
 
+    if not selected:
+        # No article text: fall back to concrete headlines listed on index pages.
+        headline_items = [item for item in candidates if item.get("headline")]
+        if headline_items:
+            best_source = headline_items[0]["source_index"]
+            chosen = []
+            for item in sorted((x for x in headline_items if x["source_index"] == best_source),
+                               key=lambda x: -x["score"]):
+                if not _is_redundant_sentence(item["sentence"], [x["sentence"] for x in chosen]):
+                    chosen.append(item)
+                if len(chosen) == 4:
+                    break
+            intro = ("تیترهای فعلی که در صفحه‌ی خبری خوانده‌شده آمده‌اند (متن کامل خبرها خوانده نشده): "
+                     if language == "fa" else
+                     "Headlines currently listed on a retrieved news page (the full stories were not read): ")
+            return intro + " ".join("• " + x["sentence"] for x in chosen)
     if not selected:
         return (
             "چند صفحه مرتبط پیدا شد، اما متن قابل‌خواندن و کافی برای استخراج خبرهای مشخص به دست نیامد. "
@@ -1291,7 +1349,9 @@ async def _synthesize(query, sources, language, previous=None, audit_out=None):
     }
     evidence = []
     for row in sources[:max_sources]:
-        raw = row.get("text") or row.get("snippet") or ""
+        raw = _evidence_text(row)
+        if not raw:
+            continue
         available = max(0, min(max_source_bytes, remaining))
         if not available:
             break
@@ -1416,6 +1476,31 @@ async def _synthesize(query, sources, language, previous=None, audit_out=None):
     return answer
 
 
+def _has_article_evidence(rows):
+    return any(
+        isinstance(row, dict) and page_kind(row) == "article"
+        and (row.get("read") is True or str(row.get("snippet") or "").strip())
+        for row in rows or []
+    )
+
+
+async def _retry_for_articles(result, plan, payload):
+    """One extra article-oriented search when a news query returned only index pages."""
+    if _has_article_evidence(result.get("sources")):
+        return result
+    subject = plan.subject or plan.search_query or payload["query"]
+    year = time.localtime().tm_year
+    query = f"{subject} آخرین اخبار {year}" if plan.language == "fa" else f"{subject} breaking news {year}"
+    retry = {**payload, "query": query, "queries": [query], "mode": "quick"}
+    try:
+        second = await (_safari_worker(retry) if _selected_provider() == "safari" else _worker(retry))
+    except (OSError, ValueError, TypeError):
+        return result
+    if not isinstance(second, dict) or second.get("type") == "error":
+        return result
+    return {**result, "sources": list(result.get("sources", [])) + list(second.get("sources", []))}
+
+
 async def web_search(query: str, site: str = "", url: str = "", mode: str = "smart",
                      followup: bool = False, language: str = "fa") -> ToolResult:
     started = time.monotonic()
@@ -1458,8 +1543,16 @@ async def web_search(query: str, site: str = "", url: str = "", mode: str = "sma
             return _failure("network_or_provider_error", language)
         if result.get("type") == "error":
             return _failure(result.get("code", "network_or_provider_error"), language)
+        if not url and not site and plan.intent in {"news", "current"}:
+            result = await _retry_for_articles(result, plan, payload)
     source_by_url = {}
-    for row in result.get("sources", [])[:8]:
+    ordered_rows = list(result.get("sources", []))
+    if not site:
+        # Real articles first; index/search pages only fill what is left.
+        ordered_rows.sort(key=lambda row: (
+            (page_kind(row) != "article", not (row.get("read") is True or str(row.get("snippet") or "").strip()))
+            if isinstance(row, dict) else (True, True)))
+    for row in ordered_rows[:8]:
         if not _safe_source(row):
             continue
         canonical = canonical_url(row["url"])

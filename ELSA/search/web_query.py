@@ -471,8 +471,8 @@ def research_queries(text: str, mode: str = "smart") -> list[str]:
             variants = [f"{primary} روش رتبه بندی داده ها منابع",
                         f"{primary} آمار تاریخی معیارهای مقایسه"]
         elif plan.intent == "news":
-            variants = [f"{subject} اطلاعیه های رسمی و اخبار امروز",
-                        f"{subject} تحولات اخیر گزارش های خبری مستقل"]
+            variants = [f"{subject} گزارش خبری تازه اعلام شد",
+                        f"{subject} خبر امروز"]
         elif plan.intent == "current":
             variants = [f"{primary} تازه ترین اطلاعیه ها اخبار رسمی",
                         f"{primary} به روزرسانی های اخیر تاریخ انتشار"]
@@ -493,8 +493,8 @@ def research_queries(text: str, mode: str = "smart") -> list[str]:
             variants = [f"{primary} ranking methodology data sources",
                         f"{primary} historical statistics independent datasets"]
         elif plan.intent == "news":
-            variants = [f"{subject} latest news official announcements",
-                        f"{subject} recent developments independent reports"]
+            variants = [f"{subject} announced report this week",
+                        f"{subject} news today"]
         elif plan.intent == "current":
             variants = [f"{primary} latest official announcements updates",
                         f"{primary} recent developments release dates"]
