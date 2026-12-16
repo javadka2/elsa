@@ -129,8 +129,10 @@ export CLOUDFLARE_ACCOUNT_ID="your-account-id"
 export CLOUDFLARE_API_TOKEN="your-api-token"
 ~~~
 
-Use a Cloudflare API token with permission to run Workers AI. Never paste the
-token into chat or put it in a command-line argument.
+In the Cloudflare dashboard, the easiest option is Workers AI > Use REST API >
+Create a Workers AI API Token. If creating a custom token, Cloudflare's current
+REST API guide asks for Workers AI Read and Workers AI Edit permissions. Never
+paste the token into chat or put it in a command-line argument.
 
 ### Offline validation (no credentials and no API calls)
 
@@ -140,6 +142,14 @@ PYTHONPATH=. python test_cloudflare_benchmark.py
 ~~~
 
 The tests use a mocked HTTP transport. They do not contact Cloudflare.
+
+To run the existing ELSA offline regression suite as well (after installing
+the project requirements), use:
+
+~~~bash
+python3 -m pip install -r requirements.txt
+PYTHONPATH=. python run_tests.py
+~~~
 
 ### First live smoke test
 
