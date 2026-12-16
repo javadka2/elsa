@@ -125,8 +125,9 @@ On other systems, provide both values as environment variables. Do not commit
 them to .env, source code, benchmark cases, or JSON reports:
 
 ~~~bash
-export CLOUDFLARE_ACCOUNT_ID="your-account-id"
-export CLOUDFLARE_API_TOKEN="your-api-token"
+read -r -p "Cloudflare Account ID: " CLOUDFLARE_ACCOUNT_ID
+read -r -s -p "Cloudflare API token: " CLOUDFLARE_API_TOKEN; printf '\\n'
+export CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
 ~~~
 
 In the Cloudflare dashboard, the easiest option is Workers AI > Use REST API >
