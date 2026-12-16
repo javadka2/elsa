@@ -166,6 +166,12 @@ def test_multi_query_planning_is_bounded_and_intent_aware():
     assert len(site) == 2 and all("site:" not in item for item in site)
 
 
+def test_bare_pronoun_subjects_are_not_web_searches():
+    for text in ("تعدادشون رو بگو", "tell me about them", "tell me about those"):
+        assert understand_web_query(text).should_search is False, text
+    assert understand_web_query("tell me about Python").should_search is True
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

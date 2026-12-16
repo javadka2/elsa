@@ -201,6 +201,9 @@ _RELATIVE_SCOPE = re.compile(
     r"|\b(?:here|in it|inside it|in there|inside there|in this one|in that one)\b"
     r"|(?:همین|همون|همان|این|اون|آن)\s*(?:پوشه|فولدر|مسیر|جا)"
     r"|اینجا|اونجا|آنجا|داخلش|درونش|توش"
+    # Follow-ups about the previous listing ("how many of them are folders?").
+    r"|تاشون|(?:از|بین)\s*(?:اینا|اونا|این\s*ها|اون\s*ها|همشون)"
+    r"|\b(?:of|among)\s+(?:them|these|those)\b"
 )
 
 

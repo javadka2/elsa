@@ -74,11 +74,26 @@ def test_running_apps_list_and_status():
         action = route(text)
         assert action['tool'] == 'app_action' and action['arguments']['action'] == 'status', (text, action)
         assert action['arguments']['app_name'] == expected, (text, action)
-    with patch('tools.mac.apps.apple_script', return_value='IINA, Finder, Safari'):
-        assert 'IINA' in app_action('list')
-        assert 'بله' in app_action('status', 'iina')
-        assert 'نه' in app_action('status', 'Photoshop')
-        assert 'not running' in app_action('status', 'Photoshop', language='en')
+    # app_action reads a structured live snapshot now (see test_app_runtime.py).
+    snapshot = [
+        {'name': 'IINA', 'bundle_id': 'com.colliderli.iina', 'frontmost': False,
+         'visible': True, 'background_only': False},
+        {'name': 'Finder', 'bundle_id': 'com.apple.finder', 'frontmost': True,
+         'visible': True, 'background_only': False},
+        {'name': 'Safari', 'bundle_id': 'com.apple.Safari', 'frontmost': False,
+         'visible': True, 'background_only': False},
+    ]
+    catalog = [
+        {'name': 'IINA', 'file_name': 'IINA.app', 'bundle_id': 'com.colliderli.iina'},
+        {'name': 'Photoshop', 'file_name': 'Photoshop.app', 'bundle_id': 'com.adobe.Photoshop'},
+    ]
+    import tools.mac.apps as mac_apps
+    with patch.object(mac_apps, 'running_processes', return_value=snapshot), \
+         patch.object(mac_apps.app_catalog, 'load_catalog', return_value=catalog):
+        assert 'IINA' in str(app_action('list'))
+        assert 'آره' in str(app_action('status', 'iina'))
+        assert 'نه' in str(app_action('status', 'Photoshop'))
+        assert "isn't running" in str(app_action('status', 'Photoshop', language='en'))
     class OrdinaryChatLLM:
         async def chat(self, **kwargs):
             return '{"type":"message","intent":"conversation","confidence":0.99}'
@@ -288,7 +303,8 @@ def test_engine_end_to_end_offline():
         engine.llm = scripted
         engine.router.llm = scripted
         first = await engine.process('برو Downloads و بگو چه فایل هایی داخلش هست؟')
-        assert 'محتویات Downloads:' in first, first
+        # The paginated listing header is now «محتویات <dir> (N مورد؛ نمایش a–b):».
+        assert 'محتویات' in first and 'Downloads' in first and '3 مورد' in first, first
         assert engine.active_directory == str((home / 'Downloads').resolve())
         second = await engine.process('خب چندتاشون پوشه یا فولدر هستن؟')
         assert second.startswith('2 پوشه'), second
@@ -319,7 +335,11 @@ def test_engine_end_to_end_offline():
         with patch.object(Path, 'home', return_value=home), \
              patch.object(common, 'HOME', home), \
              patch.dict(common.ROOT_ALIASES, new_roots, clear=True), \
-             patch('tools.mac.apps.apple_script', return_value='Finder, IINA'):
+             patch('tools.mac.apps.running_processes', return_value=[
+                 {'name': 'Finder', 'bundle_id': 'com.apple.finder', 'frontmost': True,
+                  'visible': True, 'background_only': False},
+                 {'name': 'IINA', 'bundle_id': 'com.colliderli.iina', 'frontmost': False,
+                  'visible': True, 'background_only': False}]):
             asyncio.run(scenario(home))
 
 

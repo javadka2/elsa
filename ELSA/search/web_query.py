@@ -371,6 +371,11 @@ def understand_web_query(text: str) -> WebQueryPlan:
         re.search(r"\b(?:news|research|study|report|industry|market)\b|خبر|تحقیق|گزارش", query_text, re.I)
     )
     private = bool(subject and _private_subject(subject))
+    # A bare pronoun ("their count", "tell me those") refers to an earlier turn;
+    # it is not a researchable subject and must not become a public search.
+    pronoun_only = bool(subject and re.fullmatch(
+        r"(?:\S*(?:شون|شان)|اینا|اونا|این\s*ها|اون\s*ها|them|those|these|it|that|this|ones?)",
+        subject.strip(), re.I))
     personal_query = bool(_PERSONAL_QUERY.search(query_text))
     local_file_query = bool(_LOCAL_FILE_QUERY.search(query_text)) and not site
     live_app_query = bool(_LIVE_APP_QUERY.search(query_text))
@@ -383,7 +388,7 @@ def understand_web_query(text: str) -> WebQueryPlan:
             and (
                 ranking
                 or (current and not weather_only)
-                or (subject_kind and not private and not weather_only)
+                or (subject_kind and not private and not pronoun_only and not weather_only)
                 or (site and not weather_only)
                 or (comparison and not weather_only)
             )

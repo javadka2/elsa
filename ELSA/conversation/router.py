@@ -272,7 +272,11 @@ class Router:
         # broad parser otherwise defaults to Home/computer and loses scope.
         # Keep these on the directory-aware semantic route; without context,
         # clarify rather than scan an unrelated location.
-        if needs_file_scope(text):
+        # "Go to Downloads and list what's inside it" names its own target, so the
+        # relative wording ("inside it") is resolved by the navigation in the same turn.
+        navigates_here = bool(re.search(
+            r"(?:^|\s)(?:برو|وارد\s*شو|go\s+(?:to|into)|navigate\s+to|enter|open)\s+\S+", text, re.I))
+        if needs_file_scope(text) and not navigates_here:
             if not active_directory:
                 language = detect_language(text, fallback="en")
                 return {"type": "clarify", "response": (
@@ -286,15 +290,25 @@ class Router:
 
         # A fresh public-information request without filesystem objects must
         # not be stolen by the local file parser (e.g. latest films on a site).
-        if web_candidate(text) and not re.search(r"\b(?:file|files|folder|folders|directory|directories|desktop|downloads|documents)\b|فایل|پوشه|فولدر|دسکتاپ", text, re.I):
+        # A short pronoun follow-up inside a verified directory ("how many of
+        # them?") refers to the previous listing, never to a public search.
+        listing_followup = bool(active_directory) and len(text.split()) <= 6 and bool(
+            re.search(r"شون(?!\w)|\b(?:them|those|these)\b", text, re.I))
+        if web_candidate(text) and not listing_followup and not re.search(r"\b(?:file|files|folder|folders|directory|directories|desktop|downloads|documents)\b|فایل|پوشه|فولدر|دسکتاپ", text, re.I):
             return await self._route_tool(messages, tool_activity=tool_activity or [],
                                           active_directory=active_directory)
 
         # Well-formed natural-language file queries are parsed locally before
         # the semantic router. This avoids Groq for ordinary list/count/filter
         # requests and keeps their type, location and recursive scope explicit.
+        # "Analyze this project folder" is project analysis, not a file listing
+        # or filter: leave it to the semantic route so analyze_project is chosen.
+        project_analysis = bool(
+            re.search(r"(?i)تحلیل|\banaly[sz]e\b|\banalysis\b", text)
+            and re.search(r"(?i)پروژه|\bproject\b", text)
+        )
         try:
-            parsed_file_question = parse_file_question(text)
+            parsed_file_question = None if project_analysis else parse_file_question(text)
         except Exception:
             parsed_file_question = None
         if parsed_file_question is not None:
