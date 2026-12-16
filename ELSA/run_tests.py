@@ -18,6 +18,7 @@ TESTS = (
     "test_tools_v33.py",
     "test_engine_v33.py",
     "test_groq_provider.py",
+    "test_cloudflare_benchmark.py",
     "test_groq_invalid_json.py",
     "test_groq_resilience.py",
     "test_rate_budget.py",
