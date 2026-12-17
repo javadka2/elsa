@@ -182,6 +182,13 @@ def test_natural_language_file_queries_and_project_intelligence():
             assert "main.py" in project.text
 
 
+def test_working_memory_prompt_block_handles_items_without_a_name():
+    memory = WorkingMemory()
+    memory.remember_items([{"path": "/tmp/report.pdf"}, {"name": "photo.jpg", "path": "/tmp/photo.jpg"}], source="test")
+    block = memory.prompt_block("en")
+    assert "1) report.pdf" in block and "2) photo.jpg" in block, block
+
+
 def test_working_memory_resolves_only_real_recent_paths():
     with tempfile.TemporaryDirectory() as tmp:
         first = Path(tmp) / "first.jpg"
@@ -343,6 +350,7 @@ if __name__ == "__main__":
         test_file_query_count_sort_and_random_are_bounded,
         test_natural_language_file_queries_and_project_intelligence,
         test_working_memory_resolves_only_real_recent_paths,
+        test_working_memory_prompt_block_handles_items_without_a_name,
         test_router_uses_fast_file_parser_and_capability_tools,
         test_capability_and_permission_results_are_structured,
         test_read_only_path_recovery_never_retries_writes,

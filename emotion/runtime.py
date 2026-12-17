@@ -5,6 +5,7 @@ import asyncio
 import json
 import math
 import os
+import shutil
 import sys
 import time
 import uuid
@@ -214,7 +215,14 @@ class EmotionRuntime:
                 raise ValueError("Saved emotion state must be a JSON object")
             return EmotionEngine.from_state(payload)
         except Exception as error:
-            print(f"[emotion] saved state could not be loaded ({type(error).__name__}); using initial profile", flush=True)
+            # The next save would overwrite this file, so keep the unreadable copy.
+            backup = self.state_path.with_suffix(self.state_path.suffix + f".corrupt-{int(time.time())}")
+            try:
+                shutil.copy2(self.state_path, backup)
+                kept = f"; unreadable copy kept as {backup.name}"
+            except OSError:
+                kept = ""
+            print(f"[emotion] saved state could not be loaded ({type(error).__name__}); using initial profile{kept}", flush=True)
             return EmotionEngine()
 
     def _save_state(self) -> None:

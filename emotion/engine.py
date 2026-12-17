@@ -332,21 +332,30 @@ class EmotionEngine:
             for raw in raw_memories:
                 if not isinstance(raw, Mapping):
                     continue
-                context = raw.get("emotion_context", {})
-                memories.append(
-                    EmotionalMemoryEntry(
-                        memory_id=str(raw.get("memory_id", "")),
-                        summary=str(raw.get("summary", "")),
-                        importance=float(raw.get("importance", 0.0)),
-                        occurred_at=datetime.fromisoformat(str(raw["occurred_at"])),
-                        tags=tuple(raw.get("tags", ())),
-                        event_type=str(raw.get("event_type", "interaction")),
-                        emotion_context=context if isinstance(context, Mapping) else {},
-                        resolved=bool(raw.get("resolved", False)),
-                        behavioral_stance=str(raw.get("behavioral_stance", "open")),
-                        release_condition=str(raw.get("release_condition", "acknowledgement_or_apology")),
+                # One damaged memory must not discard the whole saved state: skip it.
+                try:
+                    context = raw.get("emotion_context", {})
+                    raw_tags = raw.get("tags", ())
+                    tags = (raw_tags,) if isinstance(raw_tags, str) else tuple(raw_tags)
+                    occurred_at = datetime.fromisoformat(str(raw["occurred_at"]))
+                    if occurred_at.tzinfo is None:  # older saves wrote naive timestamps
+                        occurred_at = occurred_at.replace(tzinfo=timezone.utc)
+                    memories.append(
+                        EmotionalMemoryEntry(
+                            memory_id=str(raw.get("memory_id", "")),
+                            summary=str(raw.get("summary", "")),
+                            importance=float(raw.get("importance", 0.0)),
+                            occurred_at=occurred_at,
+                            tags=tags,
+                            event_type=str(raw.get("event_type", "interaction")),
+                            emotion_context=context if isinstance(context, Mapping) else {},
+                            resolved=bool(raw.get("resolved", False)),
+                            behavioral_stance=str(raw.get("behavioral_stance", "open")),
+                            release_condition=str(raw.get("release_condition", "acknowledgement_or_apology")),
+                        )
                     )
-                )
+                except (KeyError, TypeError, ValueError):
+                    continue
 
         return cls(
             config=config,

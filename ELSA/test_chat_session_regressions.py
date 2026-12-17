@@ -75,15 +75,25 @@ def test_reply_language_guard():
     assert ok("Okay.", "برو Downloads")
 
 
-def _provider():
-    return gp.GroqProvider.__new__(gp.GroqProvider)
+def _provider(slept=None):
+    """Provider whose shared RateBudget waits through a fake, recorded sleep.
+
+    Rate-limit waiting lives in RateBudget.slot (one wait, not two), so the
+    sleep must be injected there rather than patched on groq_provider.asyncio.
+    """
+    from llm.rate_budget import RateBudget
+
+    async def fake_sleep(seconds):
+        if slept is not None:
+            slept.append(seconds)
+
+    provider = gp.GroqProvider.__new__(gp.GroqProvider)
+    provider._budget = RateBudget(sleep=fake_sleep)
+    return provider
 
 
 def test_short_rate_limit_is_retried_once():
     calls, slept = {"n": 0}, []
-
-    async def fake_sleep(seconds):
-        slept.append(seconds)
 
     async def once(self, model, messages, **kw):
         calls["n"] += 1
@@ -91,13 +101,14 @@ def test_short_rate_limit_is_retried_once():
             raise gp.GroqRateLimitError("slow", retry_after_seconds=5)
         return "hello"
 
-    real_sleep, real_once = gp.asyncio.sleep, gp.GroqProvider._chat_once
-    gp.asyncio.sleep, gp.GroqProvider._chat_once = fake_sleep, once
+    real_once = gp.GroqProvider._chat_once
+    gp.GroqProvider._chat_once = once
     try:
-        assert asyncio.run(_provider().chat("m", [])) == "hello"
+        assert asyncio.run(_provider(slept).chat("m", [])) == "hello"
     finally:
-        gp.asyncio.sleep, gp.GroqProvider._chat_once = real_sleep, real_once
-    assert calls["n"] == 2 and 5 <= slept[0] < 6, (calls, slept)
+        gp.GroqProvider._chat_once = real_once
+    # exactly one retry, and exactly one wait (the advisory 5s plus a small margin)
+    assert calls["n"] == 2 and len(slept) == 1 and 5 <= slept[0] < 6, (calls, slept)
 
 
 def test_long_rate_limit_is_not_waited_out():
@@ -130,8 +141,8 @@ def test_stream_retry_only_before_first_chunk():
     async def collect():
         return [c async for c in _provider().chat_stream("m", [])]
 
-    real_sleep, real_once = gp.asyncio.sleep, gp.GroqProvider._chat_stream_once
-    gp.asyncio.sleep, gp.GroqProvider._chat_stream_once = fake_sleep, stream_once
+    real_once = gp.GroqProvider._chat_stream_once
+    gp.GroqProvider._chat_stream_once = stream_once
     try:
         assert asyncio.run(collect()) == ["ok"] and state["n"] == 2
         # a limit hit AFTER text was already streamed must surface, not replay the answer
@@ -149,7 +160,7 @@ def test_stream_retry_only_before_first_chunk():
         else:
             raise AssertionError("mid-stream limit must not be retried")
     finally:
-        gp.asyncio.sleep, gp.GroqProvider._chat_stream_once = real_sleep, real_once
+        gp.GroqProvider._chat_stream_once = real_once
 
 
 if __name__ == "__main__":

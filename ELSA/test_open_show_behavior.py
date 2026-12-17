@@ -86,7 +86,9 @@ def test_opening_a_folder_makes_it_the_active_folder():
 
 def test_router_prompt_teaches_open_vs_navigate_vs_list():
     prompt = build_router_prompt("show it to me")
-    assert "action=open" in prompt and "show it" in prompt
+    # The compact router prompt states the rule as «Open/show … uses file_action open».
+    assert "file_action open" in prompt and "Open/show" in prompt
+    assert "reveal" in prompt                                           # reveal is distinct from open
     assert "list_directory" in prompt and "navigate" in prompt          # still distinguishes all three
     assert "active_directory_path" in prompt
 

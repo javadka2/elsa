@@ -87,7 +87,7 @@ def test_malformed_or_confirmation_requiring_calls_are_not_run():
 
 def test_router_tool_list_uses_real_newlines():
     prompt = build_router_prompt("Where is the deployment guide for my project?")
-    tail = prompt[prompt.index("Additional EDITH-derived"):]
+    tail = prompt[prompt.index("Registered tool argument schemas:"):]
     assert "\\n" not in tail                                        # no literal backslash-n text
     lines = tail.split("\n")
     assert any(l.startswith("deep_search ->") for l in lines) and any(l.startswith("ask_computer ->") for l in lines)

@@ -205,6 +205,16 @@ class EmotionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(llm.calls, 2)
             self.assertEqual(runtime._rate_limit_streak, 0)
 
+    async def test_unreadable_saved_state_is_backed_up_before_it_can_be_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state.json"
+            path.write_text('{"version": 99, "values": {}}', encoding="utf-8")
+            runtime = EmotionRuntime(llm=FakeLLM({"changes": {}}), model="test", state_path=path)
+            runtime.snapshot()
+            backups = list(Path(directory).glob("state.json.corrupt-*"))
+            self.assertEqual(len(backups), 1)
+            self.assertIn('"version": 99', backups[0].read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

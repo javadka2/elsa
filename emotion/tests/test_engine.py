@@ -191,6 +191,22 @@ class EmotionEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             EmotionAssessment(changes={"telepathy": 4.0})
 
+    def test_one_damaged_memory_does_not_discard_saved_state(self):
+        state = EmotionEngine().export_state()
+        state["memories"] = [
+            {"memory_id": "ok", "summary": "kept", "importance": 0.5,
+             "occurred_at": "2026-12-01T10:00:00+00:00"},
+            {"memory_id": "no-date", "summary": "dropped"},
+            {"memory_id": "bad-importance", "summary": "dropped", "importance": "high",
+             "occurred_at": "2026-12-01T10:00:00+00:00"},
+            {"memory_id": "naive", "summary": "kept as UTC", "importance": 0.2,
+             "occurred_at": "2026-12-01T11:00:00", "tags": "single-tag"},
+        ]
+        restored = EmotionEngine.from_state(state)
+        self.assertEqual([m.memory_id for m in restored.memories], ["ok", "naive"])
+        self.assertEqual(restored.memories[1].occurred_at.tzinfo, timezone.utc)
+        self.assertEqual(restored.memories[1].tags, ("single-tag",))
+
 
 if __name__ == "__main__":
     unittest.main()

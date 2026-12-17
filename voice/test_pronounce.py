@@ -24,7 +24,7 @@ def test_manager_applies_it_to_every_engine():
     class Engine(TTSEngine):
         name = "fake"
 
-        def speak(self, chunks):
+        def speak(self, chunks, *, expression=None):   # TTSEngine contract
             spoken.append("".join(chunks))
 
     manager = TTSManager({"engine_order": ["fake"], "pronunciations": {"Javad": "Jahvahd"}}, {})

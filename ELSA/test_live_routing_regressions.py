@@ -174,10 +174,10 @@ def test_directory_followup_general_types_and_no_home_fallback():
             ('چند فایل داخلش هست؟', 8, 'file', ''),
             ('تعدادشون رو بگو', 10, 'all', ''),
         )
-        for text, number, kind, types in cases:
+        for text, number, kind, type_filter in cases:
             arguments = {'path': '.', 'kind': kind}
-            if types:
-                arguments['types'] = types
+            if type_filter:
+                arguments['types'] = type_filter
             response = {
                 'type': 'tool', 'intent': 'execute', 'confidence': 0.98,
                 'tool': 'count_directory_items',
