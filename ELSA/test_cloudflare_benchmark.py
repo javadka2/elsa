@@ -11,6 +11,7 @@ from eval.run_cloudflare_benchmark import (
     _merge_tool_call_delta,
     _tool_calls_from_message,
     build_messages,
+    completion_budget,
     estimate_neurons,
     load_cases,
     make_test_png_data_uri,
@@ -90,6 +91,38 @@ class CloudflareBenchmarkTests(unittest.TestCase):
         with self.assertRaises(Exception):
             parse_models("not-a-model")
 
+    def test_double_encoded_tool_arguments(self):
+        expected = {"app": "Spotify", "request": "Play Tabar"}
+        for args in (expected, json.dumps(expected), json.dumps(json.dumps(expected))):
+            calls = _tool_calls_from_message({"tool_calls": [
+                {"function": {"name": "app_do", "arguments": args}}
+            ]})
+            self.assertEqual(calls[0]["arguments"], expected)
+        bad = _tool_calls_from_message({"tool_calls": [
+            {"function": {"name": "app_do", "arguments": "not JSON"}}
+        ]})
+        self.assertFalse(score_case({"expect_tool": "app_do"}, "", bad)[0])
+
+    def test_persian_digits_and_action_synonyms(self):
+        cases = {case["id"]: case for case in load_cases()}
+        self.assertTrue(score_case(cases["router-no-tool"], "در یک روز ۱۴۴۰ دقیقه است.")[0])
+        self.assertFalse(score_case(cases["router-no-tool"], "")[0])
+        self.assertTrue(score_case(cases["router-quit-app"], "", [
+            {"name": "app_do", "arguments": {"app": "Slack", "request": "Quit Slack"}}
+        ])[0])
+        self.assertFalse(score_case(cases["router-quit-app"], "", [
+            {"name": "app_do", "arguments": {"app": "Slack", "request": "Open Slack"}}
+        ])[0])
+
+    def test_model_aware_token_budget_and_override(self):
+        cases = {case["id"]: case for case in load_cases()}
+        chat = cases["chat-fa-greeting"]
+        reasoning = cases["reasoning-arithmetic"]
+        self.assertEqual(completion_budget("glm", chat), 512)
+        self.assertEqual(completion_budget("gemma", reasoning), 1024)
+        self.assertEqual(completion_budget("granite", chat), 128)
+        self.assertEqual(completion_budget("glm", reasoning, 2048), 2048)
+
     def test_summary_metrics(self):
         rows = [
             {"model": "m", "suite": "chat", "score": True, "status": 200,
@@ -136,6 +169,43 @@ class CloudflareHTTPMockTests(unittest.TestCase):
             self.assertIsNotNone(result["first_token_ms"])
         asyncio.run(run())
 
+    def test_nonstream_reasoning_is_not_a_final_answer(self):
+        async def run():
+            def handler(request):
+                return httpx.Response(200, json={"choices": [{
+                    "message": {"content": None, "reasoning_content": "internal"},
+                    "finish_reason": "length",
+                }], "usage": {"completion_tokens": 128}})
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                result = await request_chat(client, "https://example.invalid/chat/completions",
+                                            "test", {}, streaming=False)
+            self.assertEqual(result["text"], "")
+            self.assertEqual(result["finish_reason"], "length")
+            self.assertTrue(result["reasoning_present"])
+            self.assertNotIn("internal", str(result))
+        asyncio.run(run())
+
+    def test_stream_double_encoded_arguments_and_finish_reason(self):
+        async def run():
+            args = {"app": "Spotify", "request": "Play Tabar"}
+            events = [
+                {"choices": [{"delta": {"reasoning": "internal"}}]},
+                {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {
+                    "name": "app_do", "arguments": json.dumps(json.dumps(args))
+                }}]}, "finish_reason": "tool_calls"}]},
+            ]
+            body = "".join("data: " + json.dumps(event) + "\n\n" for event in events) + "data: [DONE]\n\n"
+            def handler(request):
+                return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                result = await request_chat(client, "https://example.invalid/chat/completions",
+                                            "test", {}, streaming=True)
+            self.assertEqual(result["tool_calls"][0]["arguments"], args)
+            self.assertEqual(result["finish_reason"], "tool_calls")
+            self.assertTrue(result["reasoning_present"])
+            self.assertNotIn("internal", str(result))
+        asyncio.run(run())
+
     def test_rate_limit_is_reported_without_retry(self):
         async def run():
             calls = []
@@ -165,3 +235,4 @@ class CloudflareHTTPMockTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
