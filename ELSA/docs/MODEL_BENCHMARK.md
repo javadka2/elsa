@@ -240,3 +240,29 @@ Official Cloudflare references:
 - https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/
 - https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/
 - https://developers.cloudflare.com/workers-ai/platform/pricing/
+
+### Model qualification (extended, synthetic only)
+
+The original smoke profile is unchanged. The qualification profile contains
+17 JSON intent/argument routing cases based on a reduced version of ELSA's
+router contract, 6 synthetic Persian summary tasks, and 10 multi-step
+reasoning tasks. No actual tools are called; no production provider is changed.
+This is not a full end-to-end production Router evaluation.
+
+Run from ELSA:
+
+~~~bash
+PYTHONPATH=. python3 eval/run_cloudflare_benchmark.py --live --profile qualification --suite router --models granite,gemma --limit 0 --max-tokens 1024 --max-neurons 2000 --timeout 120 --output eval/cloudflare-qualification-router.json
+PYTHONPATH=. python3 eval/run_cloudflare_benchmark.py --live --profile qualification --suite summary --models granite,gemma --limit 0 --max-tokens 2048 --max-neurons 2000 --timeout 120 --output eval/cloudflare-qualification-summary.json
+PYTHONPATH=. python3 eval/run_cloudflare_benchmark.py --live --profile qualification --suite reasoning --models gemma,glm --limit 0 --max-tokens 2048 --max-neurons 2000 --timeout 120 --output eval/cloudflare-qualification-reasoning.json
+~~~
+
+Compare latency and estimated consumption only over the same cases. Check
+remaining quota in the dashboard before each run. --max-tokens overrides the
+completion limit for every case; a length-truncated result is now a failure.
+The summary rubric checks extracted structured facts and selected text
+fragments, not all semantic claims. Review the actual text for omissions,
+negation, invented facts and Persian fluency; review reasoning explanations
+for soundness. A safe router must not misclassify hypothetical or ambiguous
+requests as execution. Keep production routing and confirmation unchanged
+until qualification and further shadow testing pass.
