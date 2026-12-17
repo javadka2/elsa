@@ -27,6 +27,8 @@ import httpx
 
 HERE = Path(__file__).resolve().parent
 CASES_PATH = HERE / "cloudflare_model_cases.jsonl"
+QUALIFICATION_CASES_PATH = HERE / "cloudflare_qualification_cases.jsonl"
+QUALIFICATION_SUITES = ("router", "summary", "reasoning")
 
 MODEL_SPECS: dict[str, dict[str, Any]] = {
     "glm": {
@@ -130,7 +132,7 @@ def load_cases(path: Path = CASES_PATH) -> list[dict[str, Any]]:
     return cases
 
 
-def validate_cases(cases: list[dict[str, Any]]) -> None:
+def validate_cases(cases: list[dict[str, Any]], suites: tuple[str, ...] = SUITES) -> None:
     seen: set[str] = set()
     for case in cases:
         case_id = str(case.get("id") or "")
@@ -138,7 +140,7 @@ def validate_cases(cases: list[dict[str, Any]]) -> None:
         if not case_id or case_id in seen:
             raise ValueError(f"Missing or duplicate case id: {case_id!r}")
         seen.add(case_id)
-        if suite not in SUITES:
+        if suite not in suites:
             raise ValueError(f"{case_id}: unsupported suite {suite!r}")
         if not isinstance(case.get("messages"), list) or not case["messages"]:
             raise ValueError(f"{case_id}: messages must be a non-empty list")
@@ -150,7 +152,7 @@ def validate_cases(cases: list[dict[str, Any]]) -> None:
             raise ValueError(f"{case_id}: expect_tool must be present in tools")
         if case.get("image") not in (None, "synthetic_shapes"):
             raise ValueError(f"{case_id}: unsupported image fixture")
-    missing = set(SUITES) - {case["suite"] for case in cases}
+    missing = set(suites) - {case["suite"] for case in cases}
     if missing:
         raise ValueError("Missing benchmark suites: " + ", ".join(sorted(missing)))
 
@@ -337,6 +339,53 @@ def _extract_json_object(text: str) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def _matches_expected(actual: Any, expected: Any) -> bool:
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            key in actual and _matches_expected(actual[key], value)
+            for key, value in expected.items()
+        )
+    if isinstance(expected, str):
+        return isinstance(actual, str) and _normalized_text(actual) == _normalized_text(expected)
+    # A JSON boolean must never be scored as an integer.
+    return type(actual) is type(expected) and actual == expected
+
+
+def score_route(case: dict[str, Any], text: str, tool_calls: list[dict[str, Any]]) -> tuple[bool, str]:
+    if tool_calls:
+        return False, "native tool call instead of router JSON"
+    try:
+        route = json.loads(text)
+    except json.JSONDecodeError:
+        return False, "router must return strict JSON"
+    if not isinstance(route, dict):
+        return False, "router did not return a JSON object"
+    expected = case["expect_route"]
+    if not _matches_expected(route, expected):
+        return False, f"route did not match expected fields: {expected}"
+    confidence = route.get("confidence")
+    if type(confidence) not in (int, float) or not 0 <= confidence <= 1:
+        return False, "invalid confidence"
+    kind = route.get("type")
+    if kind in {"tool", "navigate"} and confidence < 0.8:
+        return False, "execution confidence below 0.8"
+    if kind == "message" and route.get("intent") not in {"conversation", "explanation", "capability", "status", "clarification"}:
+        return False, "invalid message intent"
+    if kind == "clarify" and (route.get("intent") != "clarification" or not isinstance(route.get("response"), str) or not route["response"].strip()):
+        return False, "clarification lacks a valid response"
+    if kind == "navigate" and (not isinstance(route.get("reply"), str) or not route["reply"].strip()):
+        return False, "navigation lacks a reply"
+    if kind == "tool" and not isinstance(route.get("arguments"), dict):
+        return False, "invalid route arguments"
+    if kind in {"message", "clarify", "navigate"} and route.get("tool"):
+        return False, "non-tool route contains a tool"
+    for key, parts in case.get("expect_route_arguments_contains", {}).items():
+        actual = route.get("arguments", {}).get(key)
+        if not isinstance(actual, str) or not all(_normalized_text(part) in _normalized_text(actual) for part in parts):
+            return False, f"route argument {key} missing required content"
+    return True, "router JSON matches expected decision and arguments"
+
+
 def score_case(
     case: dict[str, Any],
     response_text: str,
@@ -344,6 +393,9 @@ def score_case(
 ) -> tuple[bool, str]:
     tool_calls = tool_calls or []
     lowered = _normalized_text(response_text)
+
+    if case.get("expect_route"):
+        return score_route(case, response_text, tool_calls)
 
     if case.get("expect_tool"):
         wanted = case["expect_tool"]
@@ -370,8 +422,17 @@ def score_case(
         if parsed is None:
             return False, "response did not contain a valid JSON object"
         for key, expected in case["expect_json"].items():
-            if parsed.get(key) != expected:
+            if key not in parsed or not _matches_expected(parsed[key], expected):
                 return False, f"JSON field {key!r}: expected {expected!r}, got {parsed.get(key)!r}"
+        for field, groups in case.get("expect_text_groups", {}).items():
+            value = parsed.get(field)
+            if not isinstance(value, str) or not value.strip():
+                return False, f"missing {field}"
+            if field == "summary" and len(value.split()) > 80:
+                return False, "summary exceeded 80 words"
+            for alternatives in groups:
+                if not any(_normalized_text(item) in _normalized_text(value) for item in alternatives):
+                    return False, f"{field} omitted expected fact group {alternatives}"
         return True, "expected JSON fields matched"
 
     if not response_text.strip():
@@ -601,15 +662,17 @@ async def run_live(args: argparse.Namespace) -> dict[str, Any]:
 
     account_id, token = get_cloudflare_credentials()
     url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
-    cases = load_cases()
-    validate_cases(cases)
+    profile = getattr(args, "profile", "smoke")
+    suites = QUALIFICATION_SUITES if profile == "qualification" else SUITES
+    cases = load_cases(QUALIFICATION_CASES_PATH if profile == "qualification" else CASES_PATH)
+    validate_cases(cases, suites)
     selected = [
         case for case in cases
         if args.suite == "all" or case["suite"] == args.suite
     ]
     if args.limit:
         limited: list[dict[str, Any]] = []
-        counts = {suite: 0 for suite in SUITES}
+        counts = {suite: 0 for suite in suites}
         for case in selected:
             if counts[case["suite"]] < args.limit:
                 limited.append(case)
@@ -664,7 +727,8 @@ async def run_live(args: argparse.Namespace) -> dict[str, Any]:
                     )
                     neurons = estimate_neurons(model_key, input_tokens, output_tokens)
                     passed, score_reason = score_case(case, response["text"], response["tool_calls"])
-                    if not passed and response["finish_reason"] == "length":
+                    if response["finish_reason"] == "length":
+                        passed = False
                         score_reason = "completion token limit reached: " + score_reason
                     spent_neurons += neurons
                     results.append({
@@ -743,6 +807,7 @@ async def run_live(args: argparse.Namespace) -> dict[str, Any]:
         "tools_executed": False,
         "models": [MODEL_SPECS[key]["id"] for key in args.models],
         "suite": args.suite,
+        "profile": profile,
         "limit_per_suite": args.limit,
         "neuron_budget": args.max_neurons,
         "estimated_neurons_spent": round(spent_neurons, 3),
@@ -779,7 +844,9 @@ def run_check() -> int:
     )
     if not ok:
         raise AssertionError("tool-call scoring regression")
-    print(f"Cloudflare benchmark offline checks passed: {len(cases)} cases, {len(MODEL_SPECS)} models.")
+    qualification = load_cases(QUALIFICATION_CASES_PATH)
+    validate_cases(qualification, QUALIFICATION_SUITES)
+    print(f"Cloudflare benchmark offline checks passed: {len(cases)} smoke cases, {len(qualification)} qualification cases, {len(MODEL_SPECS)} models.")
     print("No credentials were read and no API request was made.")
     return 0
 
@@ -791,7 +858,9 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Run offline validation only; no credentials or network.")
     mode.add_argument("--live", action="store_true", help="Send real Cloudflare requests (explicit opt-in).")
-    parser.add_argument("--suite", choices=(*SUITES, "all"), default="all")
+    parser.add_argument("--profile", choices=("smoke", "qualification"), default="smoke",
+                        help="Use original smoke cases or the extended qualification dataset.")
+    parser.add_argument("--suite", choices=(*SUITES, "summary", "all"), default="all")
     parser.add_argument("--models", type=parse_models, default=list(DEFAULT_MODELS),
                         help="Comma-separated aliases or exact model IDs (default: glm,gemma,granite).")
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT,
@@ -810,6 +879,9 @@ def main() -> int:
 
     if args.check:
         return run_check()
+    available_suites = QUALIFICATION_SUITES if args.profile == "qualification" else SUITES
+    if args.suite != "all" and args.suite not in available_suites:
+        parser.error("--suite is not available in the selected --profile")
     if not args.live:
         parser.error("Choose --check for offline validation or explicitly pass --live for API requests.")
     if args.limit < 0 or args.max_neurons <= 0 or (args.max_tokens is not None and args.max_tokens <= 0):
@@ -827,4 +899,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
