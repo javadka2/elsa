@@ -7,6 +7,7 @@ on:
     paths:
       - "ELSA/eval/run_cloudflare_benchmark.py"
       - "ELSA/eval/cloudflare_model_cases.jsonl"
+      - "ELSA/eval/cloudflare_qualification_cases.jsonl"
       - "ELSA/llm/cloudflare_credentials.py"
       - "ELSA/setup_cloudflare.py"
       - "ELSA/test_cloudflare_benchmark.py"
