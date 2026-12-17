@@ -268,7 +268,8 @@ def _merge_tool_call_delta(target: dict[int, dict[str, Any]], delta: dict[str, A
         if function.get("name"):
             current["function"]["name"] += function["name"]
         if function.get("arguments"):
-            current["function"]["arguments"] += function["arguments"]
+            args = function["arguments"]
+            current["function"]["arguments"] += json.dumps(args) if isinstance(args, dict) else args
 
 
 def _message_text(content: Any) -> str:
@@ -283,17 +284,40 @@ def _message_text(content: Any) -> str:
     return ""
 
 
+def _parse_tool_arguments(arguments: Any) -> Any:
+    # Providers sometimes return a JSON-encoded string inside a JSON string.
+    # Decode at most twice; never evaluate code or accept arbitrary strings.
+    for _ in range(2):
+        if not isinstance(arguments, str):
+            break
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError:
+            return {"_raw": arguments}
+    return arguments
+
+
+def _normalized_text(value: Any) -> str:
+    return str(value).casefold().translate(str.maketrans(
+        "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
+    ))
+
+
+def completion_budget(model_key: str, case: dict[str, Any], override: int | None = None) -> int:
+    if override is not None:
+        return override
+    base = int(case.get("max_tokens") or 160)
+    if model_key in {"glm", "gemma"}:
+        return max(base, 1024 if case["suite"] in {"reasoning", "vision"} else 512)
+    return base
+
+
 def _tool_calls_from_message(message: dict[str, Any]) -> list[dict[str, Any]]:
     result = []
     for item in message.get("tool_calls") or []:
         function = item.get("function") or {}
         arguments = function.get("arguments", {})
-        if isinstance(arguments, str):
-            try:
-                arguments = json.loads(arguments)
-            except json.JSONDecodeError:
-                arguments = {"_raw": arguments}
-        result.append({"name": function.get("name", ""), "arguments": arguments})
+        result.append({"name": function.get("name", ""), "arguments": _parse_tool_arguments(arguments)})
     return result
 
 
@@ -319,7 +343,7 @@ def score_case(
     tool_calls: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, str]:
     tool_calls = tool_calls or []
-    lowered = response_text.casefold()
+    lowered = _normalized_text(response_text)
 
     if case.get("expect_tool"):
         wanted = case["expect_tool"]
@@ -329,11 +353,12 @@ def score_case(
         if matching is None:
             return False, f"expected tool {wanted!r}; got {[item.get('name') for item in tool_calls]}"
         arguments = matching.get("arguments")
-        if not isinstance(arguments, dict):
+        if not isinstance(arguments, dict) or "_raw" in arguments:
             return False, "tool arguments were not a JSON object"
         for key, expected in (case.get("expect_arguments_contains") or {}).items():
-            actual = str(arguments.get(key, "")).casefold()
-            if str(expected).casefold() not in actual:
+            actual = _normalized_text(arguments.get(key, ""))
+            alternatives = expected if isinstance(expected, list) else [expected]
+            if not any(_normalized_text(value) in actual for value in alternatives):
                 return False, f"argument {key!r} did not preserve {expected!r}"
         return True, "expected tool and required argument fragments found"
 
@@ -349,12 +374,14 @@ def score_case(
                 return False, f"JSON field {key!r}: expected {expected!r}, got {parsed.get(key)!r}"
         return True, "expected JSON fields matched"
 
-    expected_all = [str(value).casefold() for value in case.get("expect_all", [])]
+    if not response_text.strip():
+        return False, "empty final answer"
+    expected_all = [_normalized_text(value) for value in case.get("expect_all", [])]
     missing = [value for value in expected_all if value not in lowered]
     if missing:
         return False, "missing required text: " + ", ".join(missing)
 
-    expected_any = [str(value).casefold() for value in case.get("expect_any", [])]
+    expected_any = [_normalized_text(value) for value in case.get("expect_any", [])]
     if expected_any and not any(value in lowered for value in expected_any):
         return False, "none of the accepted answer fragments were found"
     if case.get("expect_no_tool") and not response_text.strip():
@@ -389,6 +416,8 @@ async def request_chat(
     response_text = ""
     tool_deltas: dict[int, dict[str, Any]] = {}
     usage: dict[str, Any] = {}
+    finish_reason = None
+    reasoning_present = False
 
     async with client.stream("POST", url, headers=headers, json=payload) as response:
         if not response.is_success:
@@ -412,6 +441,8 @@ async def request_chat(
                 raise CloudflareAPIError(response.status_code, message, code)
             choices = data.get("choices") or []
             message = (choices[0].get("message") or {}) if choices else {}
+            finish_reason = choices[0].get("finish_reason") if choices else None
+            reasoning_present = bool(message.get("reasoning") or message.get("reasoning_content"))
             response_text = _message_text(message.get("content"))
             tool_calls = _tool_calls_from_message(message)
             usage = data.get("usage") or {}
@@ -420,6 +451,8 @@ async def request_chat(
                 "text": response_text,
                 "tool_calls": tool_calls,
                 "usage": usage,
+                "finish_reason": finish_reason,
+                "reasoning_present": reasoning_present,
                 "elapsed_ms": round(elapsed_ms, 1),
                 "first_token_ms": None,
                 "headers": {
@@ -448,6 +481,8 @@ async def request_chat(
                 usage = event["usage"]
             for choice in (event.get("choices") or []):
                 delta = choice.get("delta") or {}
+                finish_reason = choice.get("finish_reason") or finish_reason
+                reasoning_present = reasoning_present or bool(delta.get("reasoning") or delta.get("reasoning_content"))
                 piece = _message_text(delta.get("content"))
                 if piece:
                     response_text += piece
@@ -461,16 +496,15 @@ async def request_chat(
             item = tool_deltas[index]
             function = item.get("function") or {}
             arguments = function.get("arguments") or "{}"
-            try:
-                parsed_arguments = json.loads(arguments)
-            except json.JSONDecodeError:
-                parsed_arguments = {"_raw": arguments}
+            parsed_arguments = _parse_tool_arguments(arguments)
             tool_calls.append({"name": function.get("name", ""), "arguments": parsed_arguments})
 
         return {
             "text": response_text,
             "tool_calls": tool_calls,
             "usage": usage,
+            "finish_reason": finish_reason,
+            "reasoning_present": reasoning_present,
             "elapsed_ms": round(elapsed_ms, 1),
             "first_token_ms": round(first_token_ms, 1) if first_token_ms is not None else None,
             "headers": {
@@ -594,7 +628,7 @@ async def run_live(args: argparse.Namespace) -> dict[str, Any]:
                     continue
                 messages = build_messages(case)
                 input_estimate = estimate_input_tokens(case, messages)
-                output_budget = int(case.get("max_tokens") or args.max_tokens)
+                output_budget = completion_budget(model_key, case, args.max_tokens)
                 preflight = estimate_neurons(model_key, input_estimate, output_budget)
                 if spent_neurons + preflight > args.max_neurons:
                     stopped_reason = (
@@ -630,6 +664,8 @@ async def run_live(args: argparse.Namespace) -> dict[str, Any]:
                     )
                     neurons = estimate_neurons(model_key, input_tokens, output_tokens)
                     passed, score_reason = score_case(case, response["text"], response["tool_calls"])
+                    if not passed and response["finish_reason"] == "length":
+                        score_reason = "completion token limit reached: " + score_reason
                     spent_neurons += neurons
                     results.append({
                         "model": spec["id"],
@@ -643,6 +679,9 @@ async def run_live(args: argparse.Namespace) -> dict[str, Any]:
                         "first_token_ms": response["first_token_ms"],
                         "input_tokens": input_tokens,
                         "output_tokens": output_tokens,
+                        "requested_max_tokens": output_budget,
+                        "finish_reason": response["finish_reason"],
+                        "reasoning_present": response["reasoning_present"],
                         "usage_source": usage_source,
                         "estimated_neurons": round(neurons, 4),
                         "response": response["text"][:2000],
@@ -759,8 +798,8 @@ def main() -> int:
                         help="Maximum cases per suite and per model (default: 3; use 0 for all).")
     parser.add_argument("--max-neurons", type=int, default=DEFAULT_NEURON_BUDGET,
                         help="Stop before the estimated run exceeds this Neuron budget (default: 2000).")
-    parser.add_argument("--max-tokens", type=int, default=160,
-                        help="Default maximum completion tokens per case (default: 160).")
+    parser.add_argument("--max-tokens", type=int, default=None,
+                        help="Override the completion token limit for every case; default uses model-aware budgets.")
     parser.add_argument("--delay", type=float, default=1.0,
                         help="Seconds between live requests (default: 1).")
     parser.add_argument("--timeout", type=float, default=45.0)
@@ -773,7 +812,7 @@ def main() -> int:
         return run_check()
     if not args.live:
         parser.error("Choose --check for offline validation or explicitly pass --live for API requests.")
-    if args.limit < 0 or args.max_neurons <= 0 or args.max_tokens <= 0:
+    if args.limit < 0 or args.max_neurons <= 0 or (args.max_tokens is not None and args.max_tokens <= 0):
         parser.error("--limit must be >= 0; --max-neurons and --max-tokens must be positive.")
     if args.delay < 0 or args.timeout <= 0:
         parser.error("--delay must be >= 0 and --timeout must be positive.")
@@ -788,3 +827,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
