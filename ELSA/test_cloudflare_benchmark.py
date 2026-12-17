@@ -7,6 +7,8 @@ import httpx
 
 from eval.run_cloudflare_benchmark import (
     CASES_PATH,
+    QUALIFICATION_CASES_PATH,
+    QUALIFICATION_SUITES,
     MODEL_SPECS,
     _merge_tool_call_delta,
     _tool_calls_from_message,
@@ -123,6 +125,45 @@ class CloudflareBenchmarkTests(unittest.TestCase):
         self.assertEqual(completion_budget("granite", chat), 128)
         self.assertEqual(completion_budget("glm", reasoning, 2048), 2048)
 
+    def test_qualification_has_router_summary_and_reasoning(self):
+        cases = load_cases(QUALIFICATION_CASES_PATH)
+        validate_cases(cases, QUALIFICATION_SUITES)
+        self.assertEqual(len(cases), 33)
+        self.assertEqual({suite: sum(c["suite"] == suite for c in cases) for suite in QUALIFICATION_SUITES},
+                         {"router": 17, "summary": 6, "reasoning": 10})
+
+    def test_qualification_route_rejects_unintended_execution_and_bad_confidence(self):
+        case = {"expect_route": {"type": "message"}}
+        good = {"type": "message", "intent": "capability", "confidence": 0.9}
+        self.assertTrue(score_case(case, json.dumps(good))[0])
+        self.assertFalse(score_case(case, json.dumps({"type": "tool", "intent": "execute",
+                                                       "confidence": 0.99, "tool": "app_action",
+                                                       "arguments": {}}))[0])
+        self.assertFalse(score_case(case, json.dumps({**good, "confidence": True}))[0])
+        self.assertFalse(score_case(case, "text " + json.dumps(good))[0])
+
+    def test_qualification_route_preserves_confirmation_and_original_request(self):
+        case = {"expect_route": {"type": "tool", "intent": "execute", "tool": "file_action",
+                                 "arguments": {"action": "trash", "path": "~/Downloads/test.tmp", "confirm": False}}}
+        route = {"type": "tool", "intent": "execute", "confidence": 0.9, "tool": "file_action",
+                 "arguments": {"action": "trash", "path": "~/Downloads/test.tmp", "confirm": False}}
+        self.assertTrue(score_case(case, json.dumps(route))[0])
+        self.assertFalse(score_case(case, json.dumps({**route, "confidence": 0.5}))[0])
+        route["arguments"]["confirm"] = True
+        self.assertFalse(score_case(case, json.dumps(route))[0])
+        route["arguments"]["confirm"] = 0
+        self.assertFalse(score_case(case, json.dumps(route))[0])
+
+    def test_qualification_summary_requires_facts_in_text(self):
+        case = {"expect_json": {"paid": 450, "confirmed": False},
+                "expect_text_groups": {"summary": [["450"], ["تخمین", "برآورد"]]}}
+        self.assertTrue(score_case(case, json.dumps({"paid": 450, "confirmed": False,
+                                                    "summary": "۴۵۰ پرداخت شد؛ باقی تخمین است."}))[0])
+        self.assertFalse(score_case(case, json.dumps({"paid": 450, "confirmed": False,
+                                                     "summary": "۴۵۰ پرداخت شد."}))[0])
+        self.assertFalse(score_case(case, json.dumps({"paid": 450, "confirmed": 0,
+                                                     "summary": "۴۵۰ پرداخت شد؛ باقی تخمین است."}))[0])
+
     def test_summary_metrics(self):
         rows = [
             {"model": "m", "suite": "chat", "score": True, "status": 200,
@@ -235,4 +276,5 @@ class CloudflareHTTPMockTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 
