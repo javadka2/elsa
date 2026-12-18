@@ -1114,6 +1114,25 @@ async def test_retry_runs_once_when_only_index_pages_come_back():
         web.web_context.reset(token)
 
 
+def test_omission_note_only_for_substantial_omissions_and_absence_lines_are_not_answers():
+    # One stray unsupported sentence must not put a disclaimer on every answer.
+    assert not web._omission_note_needed(["a", "b", "c"], ["x"])
+    assert not web._omission_note_needed(["a"], ["x"])
+    assert web._omission_note_needed(["a"], ["x", "y"])
+    # «No other releases were detailed» is not a verified answer by itself.
+    only_absence = ["No other new movie releases for him were detailed in the available sources."]
+    assert web._drop_empty_kept(only_absence, [{"s": 1}]) == ([], [])
+    fa_absence = ["منابع جزئیات بیشتری ذکر نکردن."]
+    assert web._drop_empty_kept(fa_absence, [{}]) == ([], [])
+    real = ["He stars in Avengers: Doomsday.", only_absence[0]]
+    assert web._drop_empty_kept(real, [{}, {}])[0] == real
+    # and the fallback then reports real source text instead of a bare absence note
+    source = {"id": 1, "url": "https://example.com/rdj", "title": "RDJ", "read": True,
+              "text": "Robert Downey Jr.'s latest movie is Avengers: Doomsday, where he plays Doctor Doom, scheduled for release in December 2026."}
+    answer = web._fallback([source], "en", query="what is Robert downey jr's latest movies?")
+    assert "Doomsday" in answer and "detailed in the available sources" not in answer
+
+
 def main():
     worker_tests()
     cross_source_tests()
@@ -1144,6 +1163,7 @@ def main():
     test_headlines_skip_chrome_in_english_and_persian()
     test_index_page_evidence_and_fallback_use_headlines_only()
     test_news_query_variants_are_article_oriented()
+    test_omission_note_only_for_substantial_omissions_and_absence_lines_are_not_answers()
     asyncio.run(test_retry_runs_once_when_only_index_pages_come_back())
     print("Web adapter, router and consented cross-source verification checks passed")
 

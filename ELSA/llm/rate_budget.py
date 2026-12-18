@@ -138,13 +138,18 @@ class RateBudget:
                     now = self.clock()
                     estimated = estimate_input(messages)
                     needed = estimated + estimated_output if estimated else 0
-                    remaining = b.remaining if b.reset > now else None
+                    window_open = b.reset > now
+                    # Once the provider's window has elapsed the budget has refilled.
+                    # Treating that as "unknown" starved background work for good.
+                    remaining = b.remaining if window_open else (b.limit or None)
                     if b.requests == 0 and b.requests_reset > now:
                         raise AdmissionDeferred("daily request limit", b.requests_reset - now)
                     wait = max(0.0, b.blocked_until - now)
                     reserve = max(1024, int((b.limit or 0) * .4))
                     if not needed or remaining is None or remaining < needed + reserve or wait:
-                        raise AdmissionDeferred("background deferred")
+                        # Tell the caller when trying again can succeed (window reset).
+                        retry_after = max(wait, (b.reset - now) + .5 if window_open else 0.0)
+                        raise AdmissionDeferred("background deferred", retry_after or None)
                     yield
                 finally:
                     if current_task is not None and self.background_tasks.get(model) is current_task:

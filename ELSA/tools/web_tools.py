@@ -617,6 +617,35 @@ def _evidence_text(row):
     return "" if looks_like_chrome(snippet) else snippet
 
 
+_ABSENCE_STATEMENT = re.compile(
+    r"(?i)\b(?:no (?:other|further|more|additional)\b.{0,80}\b(?:detailed|mentioned|found|available|listed|reported)"
+    r"|(?:not|n't)\s+(?:detailed|mentioned|listed|reported|specified)\b.{0,40}\b(?:sources?|results?|pages?)"
+    r"|sources?\s+(?:do|does)\s+not\b)"
+    r"|(?:منابع|نتایج|صفحات).{0,40}(?:ذکر|اشاره|جزئیاتی)\s*(?:نکرد|نشده|نداد)"
+    r"|(?:مورد|اطلاعات)\s+(?:دیگه‌ای|دیگری|بیشتری)\b.{0,40}(?:پیدا|ذکر|گزارش)\s*نشد"
+)
+
+
+def _drop_empty_kept(kept, support):
+    """A sentence that only says 'the sources list nothing else' is not an answer.
+
+    When it is all that survived verification, report no verified claims so the
+    caller falls back to real text from the sources instead of a bare absence note.
+    """
+    if kept and all(_ABSENCE_STATEMENT.search(item) for item in kept):
+        return [], []
+    return kept, support
+
+
+def _omission_note_needed(kept, omitted):
+    """Mention omitted details only when they are a substantial part of the answer.
+
+    The answer already contains only verified sentences, so dropping one stray
+    sentence is not worth a disclaimer on every reply.
+    """
+    return len(omitted) >= max(2, len(kept))
+
+
 def _fallback(sources, language, reason="unavailable", query=""):
     """Return a short evidence-led fallback, never a dump of search-page chrome."""
     plan = understand_web_query(query) if query else None
@@ -983,11 +1012,12 @@ def _audit_synthesis_answer(answer, sources, language, query=""):
             "source_ids": [row["id"] for row in matches[:3] if isinstance(row.get("id"), int)],
             "evidence_type": "full_page_text" if any(row.get("read") is True for row in matches) else "search_result_snippet_only",
         })
+    kept, support = _drop_empty_kept(kept, support)
     if kept:
         result = " ".join(kept)
     else:
         result = _fallback(sources, language, "no_sentence_level_evidence", query=query)
-    if omitted and kept:
+    if kept and _omission_note_needed(kept, omitted):
         result += (
             " بعضی جزئیات رو که در متن منابع قابل‌دسترسی تأیید نشدن، وارد پاسخ نکردم."
             if language == "fa" else
@@ -1267,11 +1297,12 @@ def _apply_semantic_verification(answer, evidence, sources, language, payload, q
             ),
         })
 
+    kept, support = _drop_empty_kept(kept, support)
     if kept:
         result = " ".join(kept)
     else:
         result = _fallback(sources, language, "no_semantically_verified_claims", query=query)
-    if omitted and kept:
+    if kept and _omission_note_needed(kept, omitted):
         result += (
             " بعضی جزئیات رو که شواهد مستقیم کافی براشون پیدا نشد، وارد پاسخ نکردم."
             if language == "fa" else

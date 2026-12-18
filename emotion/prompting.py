@@ -145,9 +145,9 @@ def build_response_context(snapshot: EmotionSnapshot) -> str:
     return (
         "ALEXA EMOTIONAL STYLE (simulated, not consciousness): "
         + compact
-        + "\nTreat an active behavioral stance as a continuity constraint across turns, "
-          "not a one-line mood. Keep it until its specific release condition is met. "
-          "Apply it only to expression, never facts, permissions, safety or helpfulness. "
-          "Never manipulate, punish, threaten, create dependency or withhold help. "
-          "In serious situations, prioritize empathy, accuracy and practical help."
+        + "\nA stance persists until its release condition is met; it shapes expression "
+          "only, never facts, safety or helpfulness. Never manipulate, punish, threaten, "
+          "create dependency or withhold help; in serious situations prioritize empathy "
+          "and practical help. This state predates the user's newest message: if that "
+          "message is emotional, answer it directly and sincerely first; never be flat."
     )

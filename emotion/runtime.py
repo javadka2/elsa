@@ -256,57 +256,81 @@ class EmotionRuntime:
             return False
         return True
 
+    @staticmethod
+    def is_deferral(error: Exception) -> bool:
+        """True when the provider declined to send the request (nothing was spent)."""
+        return getattr(error, "code", None) == "admission_deferred"
+
     async def process_user_message(self, message: str, *,
                                   conversation_context: Sequence[str] = ()) -> EmotionSnapshot:
         if not isinstance(message, str) or not message.strip():
             raise ValueError("message must be a non-empty string")
         async with self._lock:
-            current = self.engine.snapshot()
             # Every user turn remains eligible for emotional appraisal. The
             # host schedules this method after its answer has completed, and
             # Groq treats the request as cancellable low-priority background work.
             self._pending_messages.append(message.strip())
-            now = self._clock()
-            if not self._request_budget_available(now):
-                self._save_state()
-                return current
+            return await self._appraise_pending(conversation_context)
 
-            batch = tuple(self._pending_messages)
-            self._pending_messages.clear()
-            appraisal_message = _compact_message_batch(batch)
-            self._appraisal_times.append(now)
-            self._last_appraisal_at = now
-            try:
-                assessment = await self.appraiser.assess(
-                    appraisal_message,
-                    current_state=current,
-                    personality=self.engine.personality,
-                    emotional_memories=self.engine.memories,
-                    conversation_context=conversation_context,
-                    source_message=message.strip(),
-                )
-            except asyncio.CancelledError:
-                # A foreground Groq request may preempt this background
-                # appraisal. Preserve its user messages for the next idle slot.
-                for pending in batch:
-                    self._pending_messages.append(pending)
-                self._save_state()
-                raise
-            except Exception as error:
-                for pending in batch:
-                    self._pending_messages.append(pending)
-                if _is_rate_limit_error(error):
-                    self._rate_limit_streak += 1
-                    delay = min(30.0 * (2 ** (self._rate_limit_streak - 1)), 300.0)
-                    self._rate_limit_until = self._clock() + delay
-                    print(
-                        f"[emotion] Groq appraisal rate-limited; retry deferred for {delay:.0f}s",
-                        flush=True,
-                    )
-                raise
+    async def retry_pending(self, *, conversation_context: Sequence[str] = ()) -> EmotionSnapshot:
+        """Appraise messages whose earlier attempt was deferred, without a new message."""
+        async with self._lock:
+            if not self._pending_messages:
+                return self.engine.snapshot()
+            return await self._appraise_pending(conversation_context)
 
-            self._rate_limit_streak = 0
-            self._rate_limit_until = 0.0
-            updated = self.engine.observe(assessment)
+    async def _appraise_pending(self, conversation_context: Sequence[str]) -> EmotionSnapshot:
+        current = self.engine.snapshot()
+        now = self._clock()
+        if not self._request_budget_available(now):
             self._save_state()
-            return updated
+            return current
+
+        batch = tuple(self._pending_messages)
+        self._pending_messages.clear()
+        appraisal_message = _compact_message_batch(batch)
+        previous_last = self._last_appraisal_at
+        self._appraisal_times.append(now)
+        self._last_appraisal_at = now
+
+        def refund() -> None:
+            # The request never left the host, so it must not use up the allowance.
+            if self._appraisal_times and self._appraisal_times[-1] == now:
+                self._appraisal_times.pop()
+            self._last_appraisal_at = previous_last
+
+        try:
+            assessment = await self.appraiser.assess(
+                appraisal_message,
+                current_state=current,
+                personality=self.engine.personality,
+                emotional_memories=self.engine.memories,
+                conversation_context=conversation_context,
+                source_message=batch[-1],
+            )
+        except asyncio.CancelledError:
+            # A foreground Groq request may preempt this background
+            # appraisal. Preserve its user messages for the next idle slot.
+            refund()
+            self._pending_messages.extendleft(reversed(batch))
+            self._save_state()
+            raise
+        except Exception as error:
+            self._pending_messages.extendleft(reversed(batch))
+            if self.is_deferral(error):
+                refund()
+            elif _is_rate_limit_error(error):
+                self._rate_limit_streak += 1
+                delay = min(30.0 * (2 ** (self._rate_limit_streak - 1)), 300.0)
+                self._rate_limit_until = self._clock() + delay
+                print(
+                    f"[emotion] Groq appraisal rate-limited; retry deferred for {delay:.0f}s",
+                    flush=True,
+                )
+            raise
+
+        self._rate_limit_streak = 0
+        self._rate_limit_until = 0.0
+        updated = self.engine.observe(assessment)
+        self._save_state()
+        return updated

@@ -161,27 +161,53 @@ class ConversationEngine:
         self._background.add(task)
         task.add_done_callback(self._background.discard)
 
+    # A deferred appraisal is retried when the provider window should have reset.
+    EMOTION_RETRY_LIMIT = 4
+
+    @classmethod
+    def _emotion_retry_delay(cls, error: Exception, attempt: int) -> float | None:
+        """Seconds to wait before retrying, or None when retrying cannot help."""
+        if attempt >= cls.EMOTION_RETRY_LIMIT or not EmotionRuntime.is_deferral(error):
+            return None
+        advised = getattr(error, "retry_after_seconds", None)
+        if isinstance(advised, (int, float)) and 0 <= advised <= 90:
+            return max(2.0, float(advised))
+        return min(10.0 * (2 ** attempt), 60.0)
+
     async def _update_emotion_state(
-        self, user_text: str, recent: list[str], turn_id: str | None = None
+        self, user_text: str, recent: list[str], turn_id: str | None = None,
+        *, attempt: int = 0, delay: float = 0.0,
     ) -> None:
         """Appraise in the background; the live reply never waits for Groq emotion analysis."""
-        try:
-            snapshot = await self.emotion_runtime.process_user_message(
-                user_text,
-                conversation_context=recent,
-            )
-        except asyncio.CancelledError:
-            pending_event = {"type": "emotion_pending", "pending": False}
+        def pending(flag: bool) -> None:
+            event = {"type": "emotion_pending", "pending": flag}
             if turn_id:
-                pending_event["id"] = turn_id
-            self._emit(pending_event)
+                event["id"] = turn_id
+            self._emit(event)
+
+        try:
+            if attempt:
+                # Retry of an appraisal the provider deferred: wait for its window.
+                await asyncio.sleep(delay)
+                pending(True)
+                snapshot = await self.emotion_runtime.retry_pending(conversation_context=recent)
+            else:
+                snapshot = await self.emotion_runtime.process_user_message(
+                    user_text,
+                    conversation_context=recent,
+                )
+        except asyncio.CancelledError:
+            pending(False)
             raise
         except Exception as error:
             print(f"[emotion] background appraisal deferred ({type(error).__name__}); keeping pending state", flush=True)
-            pending_event = {"type": "emotion_pending", "pending": False}
-            if turn_id:
-                pending_event["id"] = turn_id
-            self._emit(pending_event)
+            pending(False)
+            retry_delay = self._emotion_retry_delay(error, attempt)
+            if retry_delay is not None:
+                task = asyncio.create_task(self._update_emotion_state(
+                    user_text, recent, turn_id, attempt=attempt + 1, delay=retry_delay))
+                self._background.add(task)
+                task.add_done_callback(self._background.discard)
             return
         event = {"type": "emotion", "snapshot": snapshot.to_dict()}
         if turn_id:

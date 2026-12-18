@@ -207,6 +207,12 @@ class EmotionEngineTests(unittest.TestCase):
         self.assertEqual(restored.memories[1].occurred_at.tzinfo, timezone.utc)
         self.assertEqual(restored.memories[1].tags, ("single-tag",))
 
+    def test_response_context_tells_the_reply_to_address_the_newest_emotional_message(self):
+        from emotion import build_response_context
+        context = build_response_context(EmotionEngine().snapshot())
+        self.assertIn("predates the user's newest message", context)
+        self.assertIn("answer it directly and sincerely", context)
+
 
 if __name__ == "__main__":
     unittest.main()
