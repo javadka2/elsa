@@ -19,7 +19,6 @@ TESTS = (
     "test_engine_v33.py",
     "test_groq_provider.py",
     "test_cloudflare_benchmark.py",
-    "test_emotion_background.py",
     "test_groq_invalid_json.py",
     "test_groq_resilience.py",
     "test_rate_budget.py",
@@ -58,6 +57,7 @@ TESTS = (
     "test_task_verification.py",
     "test_pdf_ocr.py",
     "test_conversation_reliability.py",
+    "test_emotion_background.py",
 )
 
 
