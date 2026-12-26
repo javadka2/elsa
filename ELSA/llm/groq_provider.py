@@ -146,17 +146,25 @@ class GroqProvider:
         """Actual API-reported usage since this provider started (not billing)."""
         return self._rate_budget().snapshot()
 
+    # Hooks so other OpenAI-compatible providers (Cloudflare) reuse the same client,
+    # retry and error handling while talking to their own endpoint with their own key.
+    def _client_base_url(self) -> str:
+        return GROQ_API_BASE_URL
+
+    def _client_api_key(self) -> str:
+        try:
+            return self._api_key or get_groq_api_key()
+        except Exception as error:
+            from llm.credentials import GroqCredentialError
+            if isinstance(error, GroqCredentialError):
+                raise GroqConfigurationError(str(error)) from error
+            raise
+
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
-            try:
-                key = self._api_key or get_groq_api_key()
-            except Exception as error:
-                from llm.credentials import GroqCredentialError
-                if isinstance(error, GroqCredentialError):
-                    raise GroqConfigurationError(str(error)) from error
-                raise
+            key = self._client_api_key()
             client_options: dict[str, Any] = {
-                "base_url": GROQ_API_BASE_URL,
+                "base_url": self._client_base_url(),
                 "headers": {
                     "Authorization": f"Bearer {key}",
                     "Content-Type": "application/json",
@@ -165,7 +173,7 @@ class GroqProvider:
                 "timeout": httpx.Timeout(GROQ_TIMEOUT_SECONDS, connect=10.0),
             }
             if self.proxy_url:
-                # Only GroqProvider receives this proxy. Never set global proxy
+                # Only the LLM providers receive this proxy. Never set global proxy
                 # environment variables, so browser/YouTube traffic is untouched.
                 client_options["proxy"] = self.proxy_url
                 client_options["trust_env"] = False

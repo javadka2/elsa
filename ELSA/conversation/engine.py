@@ -42,6 +42,7 @@ from llm.groq_provider import (
     GroqToolCallError, GroqRequestBudgetError,
 )
 from llm.runtime import set_llm
+from llm.multi_provider import build_llm
 from memory.recall import relevant_memories
 from memory.service import (
     delete_message,
@@ -79,7 +80,8 @@ SUMMARY_PROMPT_EN = (
 
 class ConversationEngine:
     def __init__(self, *, proxy_url: str | None = None):
-        self.llm = GroqProvider(proxy_url=proxy_url)
+        # Plain Groq unless ELSA_CHAIN_<ROLE> variables define a per-role model plan.
+        self.llm = build_llm(proxy_url=proxy_url)
         self.router = Router(self.llm)
         self.emotion_runtime = EmotionRuntime(llm=self.llm, model=CHAT_MODEL)
         self.messages: list[dict[str, str]] = []

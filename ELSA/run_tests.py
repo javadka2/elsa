@@ -58,6 +58,7 @@ TESTS = (
     "test_pdf_ocr.py",
     "test_conversation_reliability.py",
     "test_emotion_background.py",
+    "test_multi_provider.py",
 )
 
 
