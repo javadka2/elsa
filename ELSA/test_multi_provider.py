@@ -203,6 +203,22 @@ async def test_missing_cloudflare_credentials_fall_back_to_groq():
         cp.get_cloudflare_credentials = real
 
 
+async def test_only_groq_gets_the_vpn_proxy():
+    mp = MultiProvider({"router": CHAIN}, proxy_url="socks5h://127.0.0.1:1080")
+    assert mp._backend("groq").proxy_url == "socks5h://127.0.0.1:1080"
+    assert mp._backend("cloudflare").proxy_url is None
+    assert CloudflareProvider(proxy_url="socks5h://127.0.0.1:1080").proxy_url is None     # even if passed in
+
+
+async def test_daily_limit_skips_every_model_of_that_provider():
+    chain = [("cloudflare", "@cf/a"), ("cloudflare", "@cf/b"), ("groq", "g")]
+    cf = Backend("cf", [GroqRateLimitError("empty", code="daily_limit")])
+    mp, _ = make({"router": chain}, cf=cf)
+    assert await mp.chat(ROUTER_MODEL, []) == "groq:g"
+    assert await mp.chat(ROUTER_MODEL, []) == "groq:g"
+    assert len(cf.calls) == 1, "the second Cloudflare model must not be tried while the account is empty"
+
+
 async def main():
     test_plan_parsing_and_default_is_plain_groq()
     test_cloudflare_payload_and_errors()
@@ -211,7 +227,9 @@ async def main():
               test_privacy_and_unexpected_errors_never_fail_over,
               test_stream_fails_over_only_before_the_first_chunk, test_close_closes_every_backend,
               test_cloudflare_provider_real_request_path,
-              test_missing_cloudflare_credentials_fall_back_to_groq):
+              test_missing_cloudflare_credentials_fall_back_to_groq,
+              test_only_groq_gets_the_vpn_proxy,
+              test_daily_limit_skips_every_model_of_that_provider):
         await t()
         print("ok", t.__name__)
     print("Multi-provider role plan checks passed.")

@@ -139,8 +139,10 @@ class MultiProvider(GroqProvider):
 
     # ----- backends -----
     def _default_factory(self, name: str):
-        cls = CloudflareProvider if name == "cloudflare" else GroqProvider
-        return cls(proxy_url=self.proxy_url, allow_image_upload=self.allow_image_upload)
+        if name == "cloudflare":
+            # Never routed through the VPN/proxy: only Groq needs it.
+            return CloudflareProvider(allow_image_upload=self.allow_image_upload)
+        return GroqProvider(proxy_url=self.proxy_url, allow_image_upload=self.allow_image_upload)
 
     def _backend(self, name: str):
         if name not in self._backends:
@@ -164,13 +166,25 @@ class MultiProvider(GroqProvider):
     def _usable(self, chain: Chain) -> Chain:
         """Drop candidates in cooldown, but never the last one: something must be tried."""
         now = self._clock()
-        live = [c for c in chain if self._cooldown_until.get(c, 0.0) <= now]
+        live = [c for c in chain
+                if self._cooldown_until.get(c, 0.0) <= now
+                and self._cooldown_until.get((c[0], "*"), 0.0) <= now]
         return live or chain[-1:]
+
+    def _cooling(self, candidate: tuple[str, str]) -> bool:
+        now = self._clock()
+        return (self._cooldown_until.get(candidate, 0.0) > now
+                or self._cooldown_until.get((candidate[0], "*"), 0.0) > now)
 
     def _note_failure(self, candidate: tuple[str, str], error: Exception, role: str, following: Chain) -> None:
         seconds = cooldown_seconds(error, self._wall_clock())
         if seconds:
-            self._cooldown_until[candidate] = self._clock() + seconds
+            # A daily allowance, quota or credential problem belongs to the whole
+            # provider account, not to one model: skip all of its models.
+            account_wide = (getattr(error, "code", None) == "daily_limit"
+                            or isinstance(error, (GroqQuotaError, GroqAuthenticationError, GroqConfigurationError)))
+            key = (candidate[0], "*") if account_wide else candidate
+            self._cooldown_until[key] = self._clock() + seconds
         nxt = f"{following[0][0]}:{following[0][1]}" if following else "no fallback left"
         print(f"[models] role={role} {candidate[0]}:{candidate[1]} failed "
               f"({type(error).__name__}); cooldown={seconds:.0f}s -> {nxt}", flush=True)
@@ -181,6 +195,8 @@ class MultiProvider(GroqProvider):
         kwargs.setdefault("purpose", DEFAULT_PURPOSE.get(role, "chat"))
         chain = self._usable(self.candidates(role, model))
         for index, (provider, name) in enumerate(chain):
+            if index < len(chain) - 1 and self._cooling((provider, name)):
+                continue    # an earlier failure in this very call put it on cooldown
             try:
                 return await self._backend(provider).chat(name, messages, **kwargs)
             except GroqPrivacyError:
@@ -197,6 +213,8 @@ class MultiProvider(GroqProvider):
         kwargs.setdefault("purpose", DEFAULT_PURPOSE.get(role, "chat"))
         chain = self._usable(self.candidates(role, model))
         for index, (provider, name) in enumerate(chain):
+            if index < len(chain) - 1 and self._cooling((provider, name)):
+                continue
             started = False
             try:
                 async for chunk in self._backend(provider).chat_stream(name, messages, **kwargs):

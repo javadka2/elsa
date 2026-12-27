@@ -23,6 +23,11 @@ CLOUDFLARE_JSON_HINT = "Return only one valid JSON object. No markdown fences an
 
 
 class CloudflareProvider(GroqProvider):
+    def __init__(self, *args, proxy_url: str | None = None, **kwargs):
+        # Only Groq goes through the VPN/proxy. Cloudflare is reached directly,
+        # so a proxy URL passed in by mistake is deliberately discarded.
+        super().__init__(*args, proxy_url=None, **kwargs)
+
     def _client_base_url(self) -> str:
         account_id, _token = self._credentials()
         return f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"

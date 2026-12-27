@@ -113,12 +113,51 @@ async def test_retry_stops_for_errors_that_retrying_cannot_fix():
     assert ConversationEngine._emotion_retry_delay(RuntimeError("boom"), 0) is None
 
 
+async def test_real_provider_path_defers_then_appraises_after_the_window_resets():
+    """Real GroqProvider + RateBudget, HTTP mocked: low budget defers, the retry succeeds."""
+    import time
+    import httpx
+    from config import CHAT_MODEL
+    from llm.groq_provider import GroqProvider
+    started = time.monotonic()
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        refilled = time.monotonic() - started > 1.2
+        sent.append(refilled)
+        headers = {"x-ratelimit-limit-tokens": "8000", "x-ratelimit-reset-tokens": "1s",
+                   "x-ratelimit-remaining-tokens": "6500" if refilled else "900"}
+        content = json.dumps({"changes": {"hurt": 7.0, "affection": 4.0}, "cause": "doubts she likes talking"})
+        return httpx.Response(200, headers=headers, json={"choices": [{"message": {"content": content}}],
+                                                         "usage": {"prompt_tokens": 1200, "completion_tokens": 60}})
+
+    llm = GroqProvider(api_key="test", transport=httpx.MockTransport(handler))
+    llm._rate_budget().observe_headers(CHAT_MODEL, {"x-ratelimit-limit-tokens": "8000",
+                                                    "x-ratelimit-remaining-tokens": "900", "x-ratelimit-reset-tokens": "1s"})
+    with tempfile.TemporaryDirectory() as directory:
+        runtime = EmotionRuntime(llm=llm, model=CHAT_MODEL, state_path=Path(directory) / "s.json")
+        engine = ConversationEngine.__new__(ConversationEngine)
+        engine.emotion_runtime, engine._background, events = runtime, set(), []
+        engine._emit = events.append
+        before = runtime.snapshot().values["hurt"]
+        await engine._update_emotion_state("I feel you don't like talking to me", [])
+        for _ in range(60):
+            if not engine._background:
+                break
+            await asyncio.sleep(0.1)
+        after = runtime.snapshot().values["hurt"]
+    await llm.close()
+    assert after > before and sent == [True], (before, after, sent)       # one request, sent only after the refill
+    assert [e["type"] for e in events if e["type"] == "emotion"] == ["emotion"]
+
+
 async def main():
     for test in (test_background_is_admitted_once_the_window_has_refilled,
                  test_deferred_attempts_do_not_use_up_the_appraisal_allowance,
                  test_retry_pending_appraises_without_a_new_message,
                  test_engine_retries_a_deferred_appraisal_by_itself,
-                 test_retry_stops_for_errors_that_retrying_cannot_fix):
+                 test_retry_stops_for_errors_that_retrying_cannot_fix,
+                 test_real_provider_path_defers_then_appraises_after_the_window_resets):
         await test()
         print("ok", test.__name__)
     print("Background emotion appraisal checks passed.")
