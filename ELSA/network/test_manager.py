@@ -174,6 +174,41 @@ def test_each_failed_server_logs_its_stage_without_secrets(capsys):
     assert "secret" not in out and "de.example" not in out and "443" not in out
 
 
+def test_info_lines_are_not_probed_and_total_failure_explains_itself(capsys):
+    from network.ss_uri import is_info_entry
+
+    class AllTimeout(FakeManager):
+        async def _probe(self):
+            self.probed.append(self.test_active.name)
+            self._last_probe_error = "ConnectTimeout"
+            return None
+
+    info = [make_server("7.52 GB / 50.0 GB / 28 DAYS", "info.example"), make_server("Javad Version : 5.3", "v.example"),
+            make_server("Dead host", "0.0.0.0")]
+    real = [make_server("Netherlands-1", "nl.example"), make_server("Germany-1", "de.example"),
+            make_server("France-1", "fr.example")]
+    assert all(is_info_entry(s) for s in info) and not any(is_info_entry(s) for s in real)
+
+    async def scenario():
+        with tempfile.TemporaryDirectory() as temp:
+            xray = Path(temp) / "xray"
+            xray.write_text("fake", encoding="utf-8")
+            xray.chmod(0o755)
+            manager = AllTimeout(server_store=FakeStore(info + real), xray_path=xray,
+                                 state_path=Path(temp) / "state.json", platform_check=False)
+            with patch("network.manager.detect_physical_interface", return_value="en0"):
+                try:
+                    await manager.start(monitor=False)
+                except NetworkUnavailableError as error:
+                    return manager, str(error)
+        raise AssertionError("must fail closed")
+    manager, message = asyncio.run(scenario())
+    assert set(manager.probed) == {"Netherlands-1", "Germany-1", "France-1"}, manager.probed
+    assert "3 of 3 servers failed in the same way (started, but could not reach Groq (ConnectTimeout))" in message
+    assert "setup_network.py --import-clipboard" in message
+    assert "ignored 3 info line(s)" in capsys.readouterr().out
+
+
 def test_three_consecutive_failures_trigger_one_sticky_failover():
     async def scenario():
         with tempfile.TemporaryDirectory() as temp:

@@ -173,3 +173,25 @@ def preferred_country_rank(server: ShadowsocksServer) -> int:
 def order_servers(servers: Iterable[ShadowsocksServer]) -> list[ShadowsocksServer]:
     """Stable priority ordering: Netherlands/Germany first, preserving list order."""
     return sorted(servers, key=preferred_country_rank)
+
+
+_INFO_NAME = re.compile(
+    r"(?i)\b\d+(?:\.\d+)?\s*(?:GB|MB|TB)\b\s*/"          # "7.52 GB / 50.0 GB / 28 DAYS"
+    r"|\bdays?\b.*\b(?:left|remain\w*)\b|\b(?:expire[sd]?|remaining|traffic|subscription)\b"
+    r"|\bversion\s*:"                                    # "Version : 5.3"
+)
+_NON_ROUTABLE_HOSTS = {"", "localhost", "0.0.0.0", "::", "::1"}
+
+
+def is_info_entry(server: ShadowsocksServer) -> bool:
+    """Panels add pseudo-servers that only display quota/expiry/version text.
+
+    They can never carry traffic, and probing each one wastes a full timeout.
+    """
+    host = str(server.host or "").strip().lower()
+    return bool(
+        _INFO_NAME.search(str(server.name or ""))
+        or host in _NON_ROUTABLE_HOSTS
+        or host.startswith("127.")
+        or host.endswith(".invalid")
+    )

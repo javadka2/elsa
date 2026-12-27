@@ -29,7 +29,7 @@ from config import (
 )
 from .interface import detect_physical_interface
 from .keychain import KeychainServerStore
-from .ss_uri import ShadowsocksServer, order_servers, preferred_country_rank
+from .ss_uri import ShadowsocksServer, is_info_entry, order_servers, preferred_country_rank
 from .xray_config import build_xray_config
 
 
@@ -91,6 +91,7 @@ class NetworkManager:
         self._consecutive_failures = 0
         self._outage_notified = False
         self._last_probe_error: str | None = None
+        self._failure_reasons: list[str] = []
         self.last_latency_ms: float | None = None
 
     @property
@@ -151,7 +152,11 @@ class NetworkManager:
 
     async def start(self, *, monitor: bool = True) -> "NetworkManager":
         self._check_platform()
-        self.servers = self.server_store.load()
+        loaded = self.server_store.load()
+        self.servers = [server for server in loaded if not is_info_entry(server)]
+        skipped = len(loaded) - len(self.servers)
+        if skipped:
+            print(f"[network] ignored {skipped} info line(s) from the imported list (quota/expiry/version text)", flush=True)
         if not self.servers:
             raise NetworkManagerError("No V2Box servers are available in macOS Keychain")
         self.interface = await asyncio.to_thread(
@@ -190,7 +195,22 @@ class NetworkManager:
 
     def _log_server_failure(self, server: ShadowsocksServer, reason: str) -> None:
         # Name and failure stage only: never addresses, ports, passwords or config text.
+        self._failure_reasons.append(reason)
         print(f"[network] {server.name}: {reason}", flush=True)
+
+    def _diagnosis(self) -> str:
+        reasons = self._failure_reasons
+        if len(reasons) < 3:
+            return ""
+        top, count = max(((r, reasons.count(r)) for r in set(reasons)), key=lambda item: item[1])
+        if count / len(reasons) < 0.8:
+            return ""
+        return (
+            f" {count} of {len(reasons)} servers failed in the same way ({top}), so the saved server "
+            "list is probably outdated (credentials changed after a plan update) or blocked from "
+            "this machine. Re-export your configs from V2Box and run: "
+            "python3 setup_network.py --import-clipboard"
+        )
 
     async def _try_server(self, server: ShadowsocksServer) -> float | None:
         await self._stop_process()
@@ -211,6 +231,7 @@ class NetworkManager:
             return None
 
     async def _select_server(self, *, exclude_ids: set[str]) -> tuple[ShadowsocksServer, float]:
+        self._failure_reasons = []
         candidates = [s for s in order_servers(self.servers) if s.server_id not in exclude_ids]
         preferred = [s for s in candidates if preferred_country_rank(s) == 0]
         fallback = [s for s in candidates if preferred_country_rank(s) != 0]
@@ -241,7 +262,7 @@ class NetworkManager:
 
         raise NetworkUnavailableError(
             "No V2Box server could reach Groq through ELSA's interface-bound Xray connection. "
-            "No direct-network fallback was attempted."
+            "No direct-network fallback was attempted." + self._diagnosis()
         )
 
     async def _start_process(self, server: ShadowsocksServer) -> None:
