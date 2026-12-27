@@ -177,7 +177,7 @@ def hold_final_sentence(
         yield pending
 
 
-def derive_voice_expression(snapshot: Any) -> VoiceExpressionProfile:
+def derive_voice_expression(snapshot: Any, reaction: tuple[str, ...] | list[str] | None = None) -> VoiceExpressionProfile:
     """Map all 33 dimensions and the combined response profile to one voice style.
 
     Emotion values influence the response profile in emotion/engine.py; the
@@ -300,6 +300,13 @@ def derive_voice_expression(snapshot: Any) -> VoiceExpressionProfile:
     elif mode == "anxious":
         speed = min(speed, 1.0)
 
+    cue = None
+    if reaction:
+        from .expression import voice_for_reaction
+        cue = voice_for_reaction(reaction, snapshot)
+    if cue is not None:
+        # The newest message is emotionally charged: speak it that way for this turn.
+        direction, speed = cue[0], cue[1]
     return VoiceExpressionProfile(
         tone=tone,
         relational_mode=mode,

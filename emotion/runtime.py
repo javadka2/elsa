@@ -16,6 +16,7 @@ from typing import Any
 
 from .engine import EmotionEngine
 from .models import Emotion, EmotionAssessment, EmotionMemoryDraft, EmotionMemoryResolution, EmotionSnapshot, EmotionalMemoryEntry, PersonalityProfile
+from .expression import build_expression_guide, detect_reactions
 from .prompting import APPRAISAL_SYSTEM_PROMPT, build_appraisal_context, build_response_context
 
 
@@ -239,8 +240,11 @@ class EmotionRuntime:
         self._save_state()
         return snapshot
 
-    def response_context(self) -> str:
-        return build_response_context(self.snapshot())
+    def response_context(self, user_message: str | None = None) -> str:
+        snapshot = self.snapshot()
+        context = build_response_context(snapshot)
+        guide = build_expression_guide(snapshot, detect_reactions(user_message))
+        return f"{context}\n{guide}" if guide else context
 
     def _request_budget_available(self, now: float) -> bool:
         while self._appraisal_times and now - self._appraisal_times[0] >= self.appraisal_window_seconds:
@@ -333,4 +337,7 @@ class EmotionRuntime:
         self._rate_limit_until = 0.0
         updated = self.engine.observe(assessment)
         self._save_state()
+        if assessment.changes:      # visible proof in the terminal that the numbers really moved
+            moved = ", ".join(f"{getattr(e, 'value', e)}{v:+.0f}" for e, v in assessment.changes.items())
+            print(f"[emotion] appraised: {moved}", flush=True)
         return updated

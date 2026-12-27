@@ -1084,7 +1084,10 @@ class ConversationEngine:
 
         # Emotion changes expression only; it never changes facts, permissions or tool safety.
         try:
-            sections.append(self.emotion_runtime.response_context())
+            try:
+                sections.append(self.emotion_runtime.response_context(latest_user_text))
+            except TypeError:       # runtimes without the newest-message argument
+                sections.append(self.emotion_runtime.response_context())
         except Exception as error:
             print(f"[emotion] response context unavailable ({type(error).__name__})", flush=True)
 

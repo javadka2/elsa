@@ -485,8 +485,8 @@ class Router:
         t = routing_text(text).strip().casefold().rstrip("?.!؟")
         t = re.sub(r"^(?:(?:ok(?:ay)?|please)[, ]+|(?:can|could|would) you\s+)+", "", t)
         patterns = (
-            ("play", r"(?:play|resume|start playing)(?:\s+(?:some\s+)?(?:music|audio|playback))?"),
-            ("pause", r"pause(?:\s+(?:the\s+)?(?:music|audio|playback))?"),
+            ("play", r"(?:play|resume|continue|unpause|start playing)(?:\s+(?:the\s+|some\s+|my\s+)?(?:music|audio|playback|song))?"),
+            ("pause", r"pause(?:\s+(?:the\s+|my\s+)?(?:music|audio|playback|song))?"),
             ("next", r"(?:next|skip to (?:the )?next)\s+(?:song|track|episode)"),
             ("previous", r"(?:previous|go back to (?:the )?previous)\s+(?:song|track|episode)"),
         )

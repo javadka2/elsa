@@ -49,13 +49,14 @@ if not 1 <= PORT <= 65535:
 STATS_INTERVAL = 2.0
 MAX_TEXT_CHARS = 8000
 
-def _voice_expression(snapshot: dict | None) -> dict | None:
+def _voice_expression(snapshot: dict | None, user_text: str | None = None) -> dict | None:
     """Build the provider-neutral speech profile without moving emotion logic into the host."""
     if not isinstance(snapshot, dict):
         return None
     try:
+        from emotion.expression import detect_reactions
         from emotion.voice import derive_voice_expression
-        return derive_voice_expression(snapshot).to_dict()
+        return derive_voice_expression(snapshot, detect_reactions(user_text)).to_dict()
     except Exception as error:
         print(f"[voice] emotion expression unavailable ({type(error).__name__})", flush=True)
         return None
@@ -324,7 +325,7 @@ class Bridge:
                     current_snapshot = self.elsa.emotion_snapshot()
                 except Exception:
                     current_snapshot = None
-                self._turn_voice_expressions[msg_id] = _voice_expression(current_snapshot) or {}
+                self._turn_voice_expressions[msg_id] = _voice_expression(current_snapshot, text) or {}
             self._active_turn_id = msg_id
             set_turn_id = getattr(self.elsa, "set_bridge_turn_id", None)
             if callable(set_turn_id):

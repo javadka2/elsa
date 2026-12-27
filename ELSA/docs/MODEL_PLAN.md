@@ -17,7 +17,7 @@ Cloudflare API; run `eval/run_cloudflare_benchmark.py` first (it has Persian cas
 | vision | `ELSA_CHAIN_VISION` | screenshots, images, OCR |
 | summary | `ELSA_CHAIN_SUMMARY` | rolling conversation summary |
 | web | `ELSA_CHAIN_WEB` | web-answer synthesis and verification |
-| emotion | `ELSA_CHAIN_EMOTION` | background emotion appraisal (leave unset: stays on Groq) |
+| emotion | `ELSA_CHAIN_EMOTION` | background emotion appraisal. Unset = same model as chat, which shares its token-per-minute pool and made chat wait ~14 s in a real log. Recommended: `groq:openai/gpt-oss-20b,cloudflare:@cf/google/gemma-4-26b-a4b-it` |
 
 Syntax: `provider:model,provider:model,…` (providers: `groq`, `cloudflare`; a bare
 name means Groq). Copy the suggested lines from `.env.example`.

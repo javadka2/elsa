@@ -31,6 +31,11 @@ async def main():
     for action, wording in [("play","Can you play music on"),("play","Play music in"),("pause","Pause playback in"),("next","Next track in")]:
         result=await Router(NoLLM()).route(wording+" Studio Editor",[{"role":"user","content":wording+" Studio Editor"}])
         assert result["tool"] == "media_control" and result["arguments"] == {"action":action,"target":"studio editor"}, result
+    # "the music" (from a real chat: «resume the music on spotify») is transport, not a track request
+    for text, action, target in [("resume the music on spotify","play","spotify"),("Resume the music","play","auto"),
+                                 ("continue the song","play","auto"),("pause my music","pause","auto")]:
+        result=await Router(NoLLM()).route(text,[{"role":"user","content":text}])
+        assert result["tool"] == "media_control" and result["arguments"] == {"action":action,"target":target}, (text,result)
     for wording in ("Play Blue in Green on Studio Editor","Play jazz on Studio Editor","Play music on Studio Editor and open Notes","How can I play music on Studio Editor?"):
         assert Router._deterministic_media_command(wording) is None, wording
     # Local read-only facts require no model, regardless of phrasing.
