@@ -90,6 +90,7 @@ class NetworkManager:
         self._stopping = False
         self._consecutive_failures = 0
         self._outage_notified = False
+        self._last_probe_error: str | None = None
         self.last_latency_ms: float | None = None
 
     @property
@@ -187,13 +188,26 @@ class NetworkManager:
             self.monitor_task = asyncio.create_task(self._monitor_loop(), name="elsa-network-monitor")
         return self
 
+    def _log_server_failure(self, server: ShadowsocksServer, reason: str) -> None:
+        # Name and failure stage only: never addresses, ports, passwords or config text.
+        print(f"[network] {server.name}: {reason}", flush=True)
+
     async def _try_server(self, server: ShadowsocksServer) -> float | None:
         await self._stop_process()
         try:
             await self._start_process(server)
-            return await self._probe()
-        except Exception:
+            latency = await self._probe()
+            if latency is None:
+                self._log_server_failure(
+                    server, f"started, but could not reach Groq ({self._last_probe_error or 'no response'})")
+            return latency
+        except NetworkManagerError as error:        # fixed, secret-free messages
             await self._stop_process()
+            self._log_server_failure(server, str(error))
+            return None
+        except Exception as error:
+            await self._stop_process()
+            self._log_server_failure(server, f"failed to start ({type(error).__name__})")
             return None
 
     async def _select_server(self, *, exclude_ids: set[str]) -> tuple[ShadowsocksServer, float]:
@@ -309,8 +323,10 @@ class NetworkManager:
                 # Any HTTP response (including 3xx/4xx/5xx) proves the HTTPS
                 # route and TLS handshake reached Groq. No model tokens are sent.
                 await client.head(self.probe_url)
+            self._last_probe_error = None
             return (time.perf_counter() - started) * 1000.0
-        except Exception:
+        except Exception as error:
+            self._last_probe_error = type(error).__name__    # class only: messages can carry the proxy address
             return None
 
     async def _stop_process(self) -> None:

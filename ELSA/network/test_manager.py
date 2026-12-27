@@ -134,6 +134,46 @@ def test_no_healthy_server_fails_closed():
     asyncio.run(scenario())
 
 
+def test_each_failed_server_logs_its_stage_without_secrets(capsys):
+    from network.manager import NetworkManagerError
+
+    class Failing(NetworkManager):
+        async def _start_process(self, server):
+            if server.name == "Netherlands-1":
+                raise NetworkManagerError("Xray rejected the generated local configuration")
+            if server.name == "Germany-1":
+                raise OSError("connect to de.example:443 with password secret failed")   # must not be printed
+            self.process = FakeProcess()
+
+        async def _stop_process(self):
+            self.process = None
+
+        async def _probe(self):
+            self._last_probe_error = "ConnectTimeout"
+            return None
+
+    async def scenario():
+        with tempfile.TemporaryDirectory() as temp:
+            xray = Path(temp) / "xray"
+            xray.write_text("fake", encoding="utf-8")
+            xray.chmod(0o755)
+            servers = [make_server("Netherlands-1", "nl.example"), make_server("Germany-1", "de.example"),
+                       make_server("France-1", "fr.example")]
+            manager = Failing(server_store=FakeStore(servers), xray_path=xray,
+                              state_path=Path(temp) / "state.json", platform_check=False)
+            with patch("network.manager.detect_physical_interface", return_value="en0"):
+                try:
+                    await manager.start(monitor=False)
+                except NetworkUnavailableError:
+                    pass
+    asyncio.run(scenario())
+    out = capsys.readouterr().out
+    assert "Netherlands-1: Xray rejected the generated local configuration" in out
+    assert "Germany-1: failed to start (OSError)" in out
+    assert "France-1: started, but could not reach Groq (ConnectTimeout)" in out
+    assert "secret" not in out and "de.example" not in out and "443" not in out
+
+
 def test_three_consecutive_failures_trigger_one_sticky_failover():
     async def scenario():
         with tempfile.TemporaryDirectory() as temp:
