@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { stripVocalCues } from '../lib/vocalCues';
 import {
   Archive, Bot, Check, Copy, ExternalLink, File, FileCode, FileSpreadsheet, FileText, Film,
   FolderOpen, Image as ImageIcon, Mic, Music, Send, Square, UserRound,
@@ -192,9 +193,9 @@ export default function ChatPanel({
               <div className="message-avatar">{isUser ? <UserRound size={16} /> : <Bot size={16} />}</div>
               <div className="message-content-wrap">
                 <div className="message-meta"><strong>{isUser ? 'YOU' : 'ALEXA'}</strong><time>{formatTime(message.timestamp)}</time></div>
-                <MessageBody content={message.content} />
+                <MessageBody content={stripVocalCues(message.content)} />
                 <FileCards files={message.files} onFileAction={onFileAction} />
-                {!message.streaming && message.content && <MessageCopy content={message.content} />}
+                {!message.streaming && message.content && <MessageCopy content={stripVocalCues(message.content)} />}
               </div>
             </article>
           );

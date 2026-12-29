@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+from emotion.vocal import encode_cues
+
 _EMOJI = re.compile(
     r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F2FF\uFE0F\u200D]+"
     r"|(?:[0-9#*]\uFE0F?\u20E3)"
@@ -32,6 +34,7 @@ _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?؟])\s+|\n+")
 def _clean_piece(value: str) -> str:
     if _SOURCE_ENTRY.match(value):
         return ""
+    value = encode_cues(value)      # {kiss}, *laughs* ... -> one private character that survives cleaning
     value = _MD_LINK.sub(r"\1", value)
     value = _URL.sub(" ", value)
     value = _CITATION.sub(" ", value)

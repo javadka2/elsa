@@ -6,6 +6,7 @@ from typing import Any
 
 from .base import TTSEngine, TTSError
 from emotion.voice import LiveVoiceExpression
+from emotion.vocal import strip_cues
 
 _PERSIAN = re.compile(r"[\u0600-\u06FF]")
 
@@ -69,6 +70,7 @@ class SayTTS(TTSEngine):
             self._say(buf.strip(), current_rate())
 
     def _say(self, sentence: str, rate: int):
+        sentence = strip_cues(sentence).strip()      # macOS say cannot make laughs or kisses
         if not sentence:
             return
         voice = self.voice_fa if _PERSIAN.search(sentence) else self.voice_en

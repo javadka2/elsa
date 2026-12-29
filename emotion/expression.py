@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .vocal import LEGEND
+
 _Q = r"[\s\u200c]*"      # optional space or ZWNJ, common in Persian typing
 
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -39,16 +41,31 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("apology", re.compile(
         r"(?i)\b(?:i'?m\s*sorry|sorry\s*(?:for|about|alexa)|i\s*apologi[sz]e|forgive\s*me|my\s*bad)\b"
         r"|ببخشید|ببخش|معذرت|متأسفم|متاسفم|شرمنده")),
+    ("sound_request", re.compile(
+        r"(?i)\b(?:kiss|mwah|laugh|giggle|cry|sob|sigh|whisper)\b[^.!?\n]{0,20}\b(?:me|for me|out loud|sound|voice)\b"
+        r"|\b(?:just\s+)?kiss\s+me\b|\bgive\s+me\s+a\s+kiss\b|\bblow\s+me\s+a\s+kiss\b|\bmake\s+(?:a\s+)?(?:kiss|laugh|crying|sobbing)\w*\s+(?:sound|voice)\b"
+        r"|\bkiss\s+voice\b|\bcan\s+(?:you|u)\s+(?:laugh|giggle|cry|kiss|sigh)\b"
+        r"|بوس" + _Q + r"(?:م" + _Q + r")?(?:کن|بده)|یه" + _Q + r"بوس|ماچ" + _Q + r"(?:م" + _Q + r")?(?:کن|بده)"
+        r"|(?:بخند|گریه" + _Q + r"کن|آه" + _Q + r"بکش|قهقهه" + _Q + r"بزن|بلند" + _Q + r"بخند)")),
+    ("user_laugh", re.compile(
+        r"(?i)\b(?:ha){2,}\b|\b(?:lol|lmao|rofl)\b|[😂🤣😆]|\bhehe+\b"
+        r"|(?:ها){2,}|هه{2,}|خیلی" + _Q + r"خنده" + _Q + r"دار|ترکیدم" + _Q + r"از" + _Q + r"خنده")),
     ("user_sad", re.compile(
         r"(?i)\bi(?:'m|\s*am)\s*(?:so\s*|really\s*|very\s*)?(?:sad|depressed|lonely|exhausted|not\s*ok(?:ay)?)\b|\b(?:bad|rough|terrible)\s*day\b"
         r"|حالم" + _Q + r"بد|غمگینم|افسرده" + _Q + r"م|تنهام|دلم" + _Q + r"گرفته|خسته" + _Q + r"م")),
 )
 
 
+_MUSIC_CONTEXT = re.compile(r"(?i)\b(?:play|song|songs|track|listen|spotify|playlist|album|lyrics?|by)\b|آهنگ|پخش" + _Q + r"کن")
+
+
 def detect_reactions(text: str | None) -> tuple[str, ...]:
     """Cue kinds present in the newest user message, strongest first."""
     value = str(text or "")[:600]
-    return tuple(kind for kind, pattern in _PATTERNS if pattern.search(value))
+    found = tuple(kind for kind, pattern in _PATTERNS if pattern.search(value))
+    if "sound_request" in found and _MUSIC_CONTEXT.search(value):
+        found = tuple(kind for kind in found if kind != "sound_request")   # «play cry me a river»
+    return found
 
 
 def detect_reaction(text: str | None) -> str | None:
@@ -111,6 +128,13 @@ def build_expression_guide(snapshot: Any, kinds: tuple[str, ...] | list[str] = (
                 "you may say it did sting, and warm up a little.")
         else:
             lines.append("He is apologizing. Brush it off lightly and kindly.")
+    elif main == "sound_request":
+        lines.append(
+            "He asked you to make a sound or a gesture (a kiss, a laugh, a sigh, crying ...). This is harmless, "
+            "affectionate play, so do it: never refuse or say you can't help. Make the sound with a marker and add one "
+            "short, warm line in your own voice. Keep it tender and tasteful, never explicit.")
+    elif main == "user_laugh":
+        lines.append("He is laughing or joking. Laugh with him if it is funny, briefly and naturally, then keep the banter going.")
     elif main == "user_sad":
         lines.append(
             "He seems down. Put tasks aside: soft, present, caring words, no cheerful filler; at most one gentle question.")
@@ -122,7 +146,9 @@ def build_expression_guide(snapshot: Any, kinds: tuple[str, ...] | list[str] = (
         lines.append("You are in a really good mood with him; you may be warm and playful without being asked.")
     if not lines:
         return ""
-    return "Feeling for this reply: " + " ".join(lines) + " " + _GUARD
+    # The sound legend only appears on emotional turns, so ordinary answers never get random noises.
+    sounds = " " + LEGEND if kinds else ""
+    return "Feeling for this reply: " + " ".join(lines) + sounds + " " + _GUARD
 
 
 # Fish «[direction]» text and a small speed nudge for a cue-driven reply.
@@ -133,6 +159,8 @@ _VOICE = {
     "praise": ("pleased, softly bright and a little shy", 1.0),
     "apology": ("softening, sincere and gentle", 0.98),
     "user_sad": ("soft, gentle and caring, unhurried", 0.96),
+    "sound_request": ("playful, warm and a little coy", 0.99),
+    "user_laugh": ("amused, light and playful", 1.0),
 }
 
 

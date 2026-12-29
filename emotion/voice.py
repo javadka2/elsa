@@ -6,9 +6,12 @@ and pacing. This module owns the mapping; voice/ only applies the resulting valu
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 import threading
 from collections.abc import Iterable, Mapping
 from typing import Any
+
+from .vocal import expand_cues
 
 
 def _read(source: Any, key: str, default: Any = None) -> Any:
@@ -320,6 +323,14 @@ def fish_direction_stream(
     profile: VoiceExpressionProfile | Mapping[str, Any] | LiveVoiceExpression | None,
 ) -> Iterable[str]:
     """Apply the current Fish direction at the start of each newly styled sentence."""
+    def _voiced(source):
+        persian = False                      # language of the reply so far, for sound-only sentences
+        for chunk in source:
+            text = str(chunk or "")
+            persian = persian or bool(re.search(r"[\u0600-\u06FF]", text))
+            yield expand_cues(text, persian=persian)       # sounds -> Fish bracket cues
+
+    chunks = _voiced(chunks)
     if isinstance(profile, LiveVoiceExpression):
         current, revision = profile.snapshot()
         previous = current
