@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from emotion import EmotionEngine, build_expression_guide, detect_reactions
-from emotion.vocal import encode_cues, expand_cues, strip_cues, strip_display
+from emotion.vocal import encode_cues, expand_cues, find_cues, strip_cues, strip_display
 
 
 class MarkerTests(unittest.TestCase):
@@ -25,6 +25,10 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual(expand_cues(encode_cues("{cry}"), persian=True), "[sobbing] هیق... هیق")
         self.assertEqual(encode_cues("a {nonsense} b"), "a  b")
         self.assertEqual(encode_cues("ordinary {x: 1} text"), "ordinary {x: 1} text")
+
+    def test_find_cues_lists_what_the_reply_will_voice(self):
+        self.assertEqual(find_cues("Hey {kiss} love, {Giggle} stop *sighs*"), ["kiss", "giggle", "sigh"])
+        self.assertEqual(find_cues("nothing special {x: 1}"), [])
 
     def test_strip_helpers(self):
         self.assertEqual(strip_display("Hey {kiss} love, *sighs* ok {unknown}"), "Hey love, ok {unknown}")

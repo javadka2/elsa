@@ -122,6 +122,16 @@ def strip_cues(text: str) -> str:
     return re.sub(r"\s+", " ", _PUA.sub(" ", str(text or ""))).strip() + (" " if str(text or "").endswith(" ") else "")
 
 
+def find_cues(text: str) -> list[str]:
+    """Sound cue keys present in a reply, in order (for the terminal log)."""
+    found = []
+    for char in _PUA.findall(encode_cues(text)):
+        index = ord(char) - _BASE
+        if 0 <= index < len(CUES):
+            found.append(CUES[index].key)
+    return found
+
+
 def strip_display(text: str) -> str:
     """Text for the screen: markers removed, spacing tidied (mirrors the HUD helper)."""
     value = _ACTION.sub(" ", str(text or ""))

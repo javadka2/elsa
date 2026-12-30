@@ -77,6 +77,11 @@ class RateBudget:
         self.foreground_waiters: dict[str, int] = defaultdict(int)
         self.stats: dict[tuple[str, str], dict[str, int]] = {}
         self.active_foreground = 0
+        # Learned from real responses: the local byte-based estimate overshoots Persian text,
+        # and Groq does not count cached prompt tokens against the limit.
+        self.input_ratio: dict[str, float] = {}
+        self.completion_ema: dict[str, float] = {}
+        self._pending_estimate: dict[str, int] = {}
 
     def observe_headers(self, model: str, headers) -> None:
         now = self.clock()
@@ -98,6 +103,31 @@ class RateBudget:
             b = self.budgets[model]
             b.blocked_until = max(b.blocked_until, self.clock() + seconds + .3)
 
+    INPUT_RATIO_FLOOR = 0.45     # never trust the calibration below this share of the raw estimate
+    OUTPUT_RESERVE_FLOOR = 512   # tokens always reserved for a reply at admission
+
+    def scaled_input(self, model: str, estimated: int) -> int:
+        return int(estimated * self.input_ratio.get(model, 1.0)) if estimated else 0
+
+    def reserved_output(self, model: str, cap: int) -> int:
+        """Admission reserve for the reply. The request still allows `cap` tokens; only
+        the *waiting decision* uses a realistic size learned from earlier replies."""
+        learned = self.completion_ema.get(model)
+        if learned is None:
+            return cap
+        return min(cap, max(self.OUTPUT_RESERVE_FLOOR, int(learned * 2.5)))
+
+    def _calibrate(self, model: str, prompt: float, cached: float, completion: float) -> None:
+        estimate = self._pending_estimate.pop(model, 0)
+        if estimate > 0 and prompt > 0:
+            counted = max(0.0, prompt - cached)
+            ratio = min(1.0, max(self.INPUT_RATIO_FLOOR, counted / estimate))
+            old = self.input_ratio.get(model)
+            self.input_ratio[model] = ratio if old is None else round(0.6 * old + 0.4 * ratio, 4)
+        if completion >= 0:
+            old = self.completion_ema.get(model)
+            self.completion_ema[model] = completion if old is None else 0.7 * old + 0.3 * completion
+
     def usage(self, model: str, purpose: str, status: int, usage=None) -> None:
         key = (model, purpose)
         s = self.stats.setdefault(key, {"http_responses": 0, "http_errors": 0,
@@ -113,7 +143,11 @@ class RateBudget:
                 s["prompt_tokens"] += p
                 s["completion_tokens"] += c
                 s["total_tokens"] += t if t is not None else p + c
-                print(f"[groq-usage] model={model} purpose={purpose} prompt={p} completion={c}", flush=True)
+                details = usage.get("prompt_tokens_details")
+                cached = number(details.get("cached_tokens")) if isinstance(details, dict) else None
+                self._calibrate(model, p, cached or 0, c)
+                extra = f" cached={cached}" if cached else ""
+                print(f"[groq-usage] model={model} purpose={purpose} prompt={p}{extra} completion={c}", flush=True)
 
     def snapshot(self) -> dict:
         return {f"{model}:{purpose}": dict(stats) for (model, purpose), stats in self.stats.items()}
@@ -137,7 +171,8 @@ class RateBudget:
                     b = self.budgets[model]
                     now = self.clock()
                     estimated = estimate_input(messages)
-                    needed = estimated + estimated_output if estimated else 0
+                    self._pending_estimate[model] = estimated
+                    needed = self.scaled_input(model, estimated) + self.reserved_output(model, estimated_output) if estimated else 0
                     window_open = b.reset > now
                     # Once the provider's window has elapsed the budget has refilled.
                     # Treating that as "unknown" starved background work for good.
@@ -172,7 +207,8 @@ class RateBudget:
                 b = self.budgets[model]
                 now = self.clock()
                 estimated = estimate_input(messages)
-                needed = estimated + estimated_output if estimated else 0
+                self._pending_estimate[model] = estimated
+                needed = self.scaled_input(model, estimated) + self.reserved_output(model, estimated_output) if estimated else 0
                 remaining = b.remaining if b.reset > now else None
                 if b.requests == 0 and b.requests_reset > now:
                     raise AdmissionDeferred("daily request limit", b.requests_reset - now)

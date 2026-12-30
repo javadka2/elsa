@@ -369,6 +369,13 @@ class Bridge:
                 self.latency_ms = elapsed_ms
                 print(f"[latency] first_text_ms={self.latency_ms} (non-streaming)", flush=True)
             print(f"[latency] turn_total_ms={elapsed_ms}", flush=True)
+            try:
+                from emotion.vocal import find_cues
+                cues = find_cues(turn.response)
+                if cues:       # the HUD hides the markers, so say here whether the model used any
+                    print(f"[voice] sounds in reply: {', '.join(cues)}", flush=True)
+            except Exception:
+                pass
             done_payload = {"type": "done", "id": msg_id, "text": turn.response}
             profile = self._turn_voice_expressions.get(msg_id)
             if profile:

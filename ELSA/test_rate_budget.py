@@ -136,7 +136,41 @@ async def main():
     assert routed[0]["max_completion_tokens"]<=768
     await router_provider.close()
     await provider.close()
+    await test_budget_learns_real_usage_so_short_persian_turns_do_not_wait()
     print("Rate budget regression checks passed.")
+
+async def test_budget_learns_real_usage_so_short_persian_turns_do_not_wait():
+    """Regression for 11-14 s waits on tiny messages: the byte-based estimate over-counted
+    Persian prompts and a full 2048-token reply was reserved even for replies of ~150 tokens."""
+    import sys
+    from llm.rate_budget import RateBudget
+    tick, slept = [0.0], []
+
+    async def fake_sleep(seconds):
+        slept.append(round(seconds, 1))
+        tick[0] += seconds
+
+    budget = RateBudget(clock=lambda: tick[0], sleep=fake_sleep)
+    headers = {"x-ratelimit-limit-tokens": "8000", "x-ratelimit-remaining-tokens": "5400",
+               "x-ratelimit-reset-tokens": "11s"}
+    messages = [{"role": "system", "content": "سلام دنیا، حالت چطوره؟ " * 300}, {"role": "user", "content": "hi"}]
+    budget.observe_headers("m", headers)
+    async with budget.slot("m", messages, estimated_output=2048):
+        pass
+    assert slept and slept[0] >= 10, slept                       # raw estimate + 2048 > what is left: it waits
+    budget.usage("m", "chat", 200, {"prompt_tokens": 2300, "completion_tokens": 190,
+                                    "prompt_tokens_details": {"cached_tokens": 1800}})
+    assert budget.input_ratio["m"] == 0.45 and budget.reserved_output("m", 2048) == 512
+    slept.clear()
+    budget.observe_headers("m", headers)
+    async with budget.slot("m", messages, estimated_output=2048):
+        pass
+    assert slept == [], slept                                    # same request now starts immediately
+    # a very long answer is still allowed and learned from: the reserve grows again
+    budget.usage("m", "chat", 200, {"prompt_tokens": 2300, "completion_tokens": 1800})
+    assert budget.reserved_output("m", 2048) > 512
+    assert budget.reserved_output("other-model", 2048) == 2048   # unknown model: unchanged behaviour
+
 
 if __name__ == "__main__":
     asyncio.run(main())
