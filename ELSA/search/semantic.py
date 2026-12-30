@@ -285,6 +285,10 @@ def _chunk_text(text: str, size: int = 1100, overlap: int = 140, max_chunks: int
     return chunks
 
 
+# Ollama keeps a model in RAM for 5 minutes by default; embeddings are rare, so give the memory back sooner.
+EMBED_KEEP_ALIVE = os.getenv("OLLAMA_EMBED_KEEP_ALIVE", "60s").strip() or "60s"
+
+
 class OllamaEmbedder:
     def __init__(self, model: str):
         self.model = model
@@ -299,7 +303,7 @@ class OllamaEmbedder:
         try:
             response = await self.client.post(
                 f"{OLLAMA_URL}/api/embed",
-                json={"model": self.model, "input": texts, "truncate": True},
+                json={"model": self.model, "input": texts, "truncate": True, "keep_alive": EMBED_KEEP_ALIVE},
             )
             response.raise_for_status()
             data = response.json()
@@ -313,7 +317,7 @@ class OllamaEmbedder:
         for text in texts:
             response = await self.client.post(
                 f"{OLLAMA_URL}/api/embeddings",
-                json={"model": self.model, "prompt": text},
+                json={"model": self.model, "prompt": text, "keep_alive": EMBED_KEEP_ALIVE},
             )
             response.raise_for_status()
             vector = response.json().get("embedding")

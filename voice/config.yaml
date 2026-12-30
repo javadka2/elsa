@@ -5,12 +5,13 @@ server:
   port: 8766            # NOT 8765: that is Alexa's own bridge port
 
 tts:
-  engine_order: [fish, local]     # Fish Audio when online, local fallback otherwise
+  engine_order: [fish, fish_fa_fallback, local]   # Fish; Persian retries on model_fa_fallback; then offline say
   fish:
     voice_id: ca3cbbf1948741f5a5b1eccf6acc28ce   # Alexa's voice model
     model: s2.1-pro               # Keep the existing S2.1 voice path; supports inline emotion direction tags
     model_fa: s3-pro-free        # Free S3 Pro tier for Persian; same voice_id as English
     language_fa: fa               # Explicit Persian normalization for Fish S3 Pro
+    model_fa_fallback: s2.1-pro   # Persian retry when the free S3 Pro tier fails before audio
     sample_rate: 44100
     latency: balanced
   local:
@@ -36,6 +37,7 @@ stt:
   model: small                    # base = lighter, medium = better Persian but heavier
   language: null                  # null = auto; "fa" or "en" if auto-detect guesses wrong
   compute_type: int8
+  unload_after_seconds: 300       # free the model (~1 GB) after this much silence; 0 = keep loaded
   silence_ms: 900
   max_seconds: 15
   no_speech_timeout: 5

@@ -59,6 +59,7 @@ TESTS = (
     "test_conversation_reliability.py",
     "test_emotion_background.py",
     "test_multi_provider.py",
+    "test_ram_and_keepalive.py",
 )
 
 

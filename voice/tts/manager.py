@@ -79,6 +79,9 @@ class TTSManager:
         if name == "fish":
             from .fish import FishTTS
             return FishTTS(self.cfg["fish"], self.audio_cfg)
+        if name == "fish_fa_fallback":
+            from .fish import FishPersianFallbackTTS
+            return FishPersianFallbackTTS(self.cfg["fish"], self.audio_cfg)
         from .local_say import SayTTS
         return SayTTS(self.cfg["local"])
 

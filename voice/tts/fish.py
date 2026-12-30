@@ -152,3 +152,30 @@ class FishTTS(TTSEngine):
                 pass
         if self._player:
             self._player.stop()
+
+
+class FishPersianFallbackTTS(FishTTS):
+    """Second chance for Persian when the free S3 Pro tier fails before any audio.
+
+    The free tier is documented as slower, less reliable and without uptime
+    guarantees. Without this engine a failure silently fell through to macOS say,
+    which has no Persian voice, and the reply was skipped. English text is left to
+    the primary engine (this one declines it at once).
+    """
+    name = "fish-fa-fallback"
+
+    def __init__(self, cfg: dict, audio_cfg: dict):
+        super().__init__(cfg, audio_cfg)
+        self.model_fa = str(cfg.get("model_fa_fallback", "s2.1-pro"))
+        self.language_fa = ""       # older models take no explicit language: keep auto-detect
+
+    def speak(self, text_chunks: Iterable[str], *, expression=None) -> None:
+        chunks = iter(text_chunks)
+        try:
+            first = next(chunks)
+        except StopIteration:
+            return
+        if not _is_persian_text(str(first or "")):
+            raise TTSError("Persian fallback is not needed for this text")
+        print(f"[voice] Persian retry with model={self.model_fa}", flush=True)
+        super().speak(itertools.chain((first,), chunks), expression=expression)
