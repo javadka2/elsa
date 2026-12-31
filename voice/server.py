@@ -140,8 +140,8 @@ def main(with_wake=True):
 
     def get_stt():
         if stt_holder["engine"] is None:
-            from .stt.whisper_engine import WhisperSTT
-            stt_holder["engine"] = WhisperSTT(scfg)
+            from .stt.factory import build_stt
+            stt_holder["engine"] = build_stt(scfg, ecfg)
         return stt_holder["engine"]
 
     def on_wake():

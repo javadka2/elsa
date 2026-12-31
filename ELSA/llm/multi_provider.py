@@ -232,6 +232,9 @@ class MultiProvider(GroqProvider):
                     raise
                 self._note_failure((provider, name), error, role, following)
 
+    async def transcribe(self, audio: bytes, **kwargs) -> str:
+        return await self._backend("groq").transcribe(audio, **kwargs)
+
     # ----- housekeeping -----
     def usage_snapshot(self) -> dict:
         snapshot = dict(self._backends["groq"].usage_snapshot()) if "groq" in self._backends else {}

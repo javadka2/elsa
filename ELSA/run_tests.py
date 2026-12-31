@@ -60,6 +60,7 @@ TESTS = (
     "test_emotion_background.py",
     "test_multi_provider.py",
     "test_ram_and_keepalive.py",
+    "test_stt_route.py",
 )
 
 

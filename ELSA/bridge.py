@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -75,6 +76,36 @@ ALLOWED_ORIGINS = {
 def origin_allowed(origin: str | None) -> bool:
     # Non-browser clients send no Origin header; browsers always do and cannot fake it.
     return origin is None or origin in ALLOWED_ORIGINS
+
+
+STT_MAX_BYTES = 4 * 1024 * 1024          # ~2 minutes of 16 kHz mono 16-bit; voice captures stop at 15 s
+
+
+async def handle_stt(elsa, request):
+    """POST /stt: WAV in, JSON out. Lets the separate voice service use Groq Whisper without
+    ever holding the API key or the VPN proxy (both live in this process)."""
+    from aiohttp import web      # imported lazily, like the rest of the bridge
+    if not origin_allowed(request.headers.get("Origin")):
+        return web.json_response({"error": "forbidden origin"}, status=403)
+    language = request.query.get("lang") or None
+    if language is not None and not re.fullmatch(r"[a-z]{2,3}", language):
+        return web.json_response({"error": "bad language code"}, status=400)
+    body = await request.read()
+    if len(body) > STT_MAX_BYTES:
+        return web.json_response({"error": "audio too large"}, status=413)
+    if len(body) < 64 or body[:4] != b"RIFF" or body[8:12] != b"WAVE":
+        return web.json_response({"error": "expected a WAV file"}, status=400)
+    transcribe = getattr(getattr(elsa, "llm", None), "transcribe", None)
+    if transcribe is None:
+        return web.json_response({"error": "speech-to-text is not available"}, status=501)
+    try:
+        text = await transcribe(body, language=language)
+    except Exception as error:      # classified for the caller; it falls back to the local model
+        from llm.groq_provider import GroqRateLimitError, GroqQuotaError
+        status = 429 if isinstance(error, (GroqRateLimitError, GroqQuotaError)) else 502
+        print(f"[stt] cloud transcription failed ({type(error).__name__})", flush=True)
+        return web.json_response({"error": type(error).__name__}, status=status)
+    return web.json_response({"text": text, "engine": "groq-whisper"}, dumps=lambda o: json.dumps(o, ensure_ascii=False))
 
 
 def run_open(arguments: list[str]) -> bool:
@@ -476,9 +507,13 @@ async def run_bridge(elsa, *, stop_event: asyncio.Event | None = None) -> bool:
     async def health(_request: web.Request) -> web.Response:
         return web.json_response({"ok": True})
 
-    app = web.Application()
+    async def stt_handler(request: web.Request) -> web.Response:
+        return await handle_stt(elsa, request)
+
+    app = web.Application(client_max_size=STT_MAX_BYTES + 4096)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/health", health)
+    app.router.add_post("/stt", stt_handler)
 
     runner = web.AppRunner(app)
     await runner.setup()

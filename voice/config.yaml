@@ -34,7 +34,11 @@ audio:
 
 stt:
   engine: faster-whisper
-  model: small                    # base = lighter, medium = better Persian but heavier
+  engine_order: [cloud, local]    # Groq Whisper through ELSA first (0 MB RAM); local model only as fallback
+  cloud:
+    timeout_seconds: 12           # give up on the cloud and use the local model after this long
+    cooldown_seconds: 60          # after a cloud failure, skip it this long (no repeated waits)
+  model: small                    # local fallback; base = lighter, medium = better Persian but heavier
   language: null                  # null = auto; "fa" or "en" if auto-detect guesses wrong
   compute_type: int8
   unload_after_seconds: 300       # free the model (~1 GB) after this much silence; 0 = keep loaded

@@ -5,6 +5,9 @@ failures are surfaced to ELSA so it can report the real state to the user.
 """
 from __future__ import annotations
 
+import os
+import uuid
+
 import asyncio
 import json
 import time
@@ -181,6 +184,47 @@ class GroqProvider:
                 client_options["transport"] = self._transport
             self._client = httpx.AsyncClient(**client_options)
         return self._client
+
+    STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo").strip() or "whisper-large-v3-turbo"
+
+    async def transcribe(self, audio: bytes, *, language: str | None = None,
+                         model: str | None = None, filename: str = "speech.wav") -> str:
+        """Speech to text with Groq Whisper (OpenAI-compatible endpoint).
+
+        Same client, key and VPN proxy as chat. Fails fast (short timeout, no retry):
+        the caller falls back to a local model, and waiting here would delay the user.
+        """
+        boundary = "----elsa" + uuid.uuid4().hex
+        fields = {"model": model or self.STT_MODEL, "response_format": "json", "temperature": "0"}
+        if language:
+            fields["language"] = language
+        parts = [
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+            for name, value in fields.items()
+        ]
+        parts.append(
+            (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+             "Content-Type: audio/wav\r\n\r\n").encode() + bytes(audio) + f"\r\n--{boundary}--\r\n".encode()
+        )
+        try:
+            response = await self._get_client().post(
+                "/audio/transcriptions",
+                content=b"".join(parts),
+                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                timeout=httpx.Timeout(20.0, connect=8.0),
+            )
+        except GroqError:
+            raise
+        except Exception as error:
+            if error.__class__.__module__.startswith("httpx"):
+                raise self._connection_error(error) from error
+            raise
+        if response.status_code >= 400:
+            raise self._error_from_response(response.status_code, response.text, response.headers)
+        try:
+            return str(response.json().get("text") or "").strip()
+        except (ValueError, AttributeError) as error:
+            raise GroqAPIError("Groq returned an invalid transcription response.") from error
 
     @staticmethod
     def _normalize_messages(
