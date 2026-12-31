@@ -31,7 +31,7 @@ CUES: tuple[Cue, ...] = (
     Cue("laugh", "[laughing]", "ha ha ha", "ها ها ها", ("laughs", "laughing", "lol", "laugh_loud", "loud_laugh")),
     Cue("giggle", "[chuckling]", "heh heh", "هی هی", ("giggles", "chuckle", "chuckles", "soft_laugh", "softlaugh", "laugh_soft")),
     Cue("smile", "[smiling warmly]", "", "", ("smiles", "smiling", "grin")),
-    Cue("kiss", "[soft kiss sound]", "mwah", "موآ", ("kisses", "mwah", "blow_kiss", "kiss_sound", "blows_a_kiss")),
+    Cue("kiss", "[soft kiss sound]", "mmmwah", "موآ", ("kisses", "mwah", "blow_kiss", "kiss_sound", "blows_a_kiss")),
     Cue("cry", "[sobbing]", "hic... hic", "هیق... هیق", ("cries", "crying", "sob", "sobs", "weep", "weeps")),
     Cue("sigh", "[sighing]", "", "", ("sighs",)),
     Cue("gasp", "[gasp]", "", "", ("gasps", "oh")),
