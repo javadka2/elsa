@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { stripVocalCues } from '../lib/vocalCues';
+import { useVoiceInput } from '../lib/useVoiceInput';
 import {
   Archive, Bot, Check, Copy, ExternalLink, File, FileCode, FileSpreadsheet, FileText, Film,
   FolderOpen, Image as ImageIcon, Mic, Music, Send, Square, UserRound,
@@ -130,7 +131,7 @@ function formatTime(value) {
 export default function ChatPanel({
   messages, onSendMessage, isProcessing = false, onModeChange,
   onCancel, pendingConfirm = null, activeTool = null,
-  permissionNotice = null, onFileAction, onOpenSettings,
+  permissionNotice = null, onFileAction, onOpenSettings, onTranscribe,
 }) {
   const [localMessages, setLocalMessages] = useState([
     { id: 'welcome', role: 'assistant', content: 'Systems are online and operating within normal parameters. How can I help you today?', timestamp: new Date() },
@@ -149,6 +150,14 @@ export default function ChatPanel({
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [shownMessages, busy]);
+
+  const [micNotice, setMicNotice] = useState(null);
+  const voice = useVoiceInput({
+    transcribe: onTranscribe ?? (() => Promise.reject(new Error('not connected'))),
+    onText: (text) => { setMicNotice(null); return send(undefined, text); },
+    onNotice: (message, url) => setMicNotice({ message, url }),
+    disabled: busy || !onTranscribe,
+  });
 
   const send = async (event, override) => {
     event?.preventDefault?.();
@@ -213,6 +222,14 @@ export default function ChatPanel({
           )}
         </div>
       )}
+      {micNotice && (
+        <div className="permission-notice" role="status">
+          <span>{micNotice.message}</span>
+          {micNotice.url && onOpenSettings && (
+            <button type="button" onClick={() => onOpenSettings(micNotice.url)}>System Settings</button>
+          )}
+        </div>
+      )}
       {activeTool && <div className="tool-chip" data-status={activeTool.status} data-safety={activeTool.safety}>⚙ {activeTool.name}</div>}
       {pendingConfirm && !busy && (
         <div className="confirm-row">
@@ -222,7 +239,17 @@ export default function ChatPanel({
       )}
 
       <form className="composer composer-single" onSubmit={send}>
-        <button className="icon-input icon-input-left" type="button" aria-label="Microphone"><Mic size={18} /></button>
+        <button
+          className="icon-input icon-input-left mic-button"
+          type="button"
+          data-state={voice.state}
+          style={{ '--mic-level': voice.level }}
+          disabled={busy || !onTranscribe || voice.state === 'transcribing'}
+          onClick={() => { setMicNotice(null); voice.toggle(); }}
+          aria-label={voice.state === 'listening' ? 'Stop and send' : 'Speak to ALEXA'}
+          aria-pressed={voice.state === 'listening'}
+          title={voice.state === 'listening' ? 'Listening… click to send (Esc cancels)' : 'Click and speak'}
+        ><Mic size={18} /></button>
         <textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -232,7 +259,7 @@ export default function ChatPanel({
               send(event);
             }
           }}
-          placeholder="Type a message to ALEXA..."
+          placeholder={voice.state === 'listening' ? 'Listening…' : voice.state === 'transcribing' ? 'Understanding…' : 'Type a message to ALEXA...'}
           lang="fa"
           dir="auto"
           rows={1}

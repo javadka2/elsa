@@ -1,3 +1,4 @@
+import { toBase64 } from './audioWav.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /* Connects the HUD to the ELSA Python engine (python main.py --ui).
@@ -40,6 +41,7 @@ export function useElsaBridge({ enabled = true } = {}) {
   const toolTimerRef = useRef(null);
   const socketRef = useRef(null);
   const pendingRef = useRef(new Map());
+  const sttRef = useRef(new Map());
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -81,6 +83,16 @@ export function useElsaBridge({ enabled = true } = {}) {
         case 'stats': {
           const { type, ...rest } = data;
           setStats((previous) => ({ ...previous, ...rest }));
+          break;
+        }
+        case 'stt_result': {
+          const waiting = sttRef.current.get(data.id);
+          sttRef.current.delete(data.id);
+          if (waiting) {
+            window.clearTimeout(waiting.timer);
+            if (data.ok) waiting.resolve(String(data.text ?? ''));
+            else waiting.reject(new Error(data.status === 429 ? 'the speech limit was reached, try again in a minute' : (data.error || 'failed')));
+          }
           break;
         }
         case 'emotion': {
@@ -224,6 +236,17 @@ export function useElsaBridge({ enabled = true } = {}) {
     });
   }, []);
 
+  const transcribe = useCallback((wavBytes, language) => {
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error(OFFLINE_MESSAGE));
+    const id = `stt-${Date.now()}`;
+    return new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => { sttRef.current.delete(id); reject(new Error('timed out')); }, 25000);
+      sttRef.current.set(id, { resolve, reject, timer });
+      socket.send(JSON.stringify({ type: 'stt', id, audio: toBase64(wavBytes), ...(language ? { lang: language } : {}) }));
+    });
+  }, []);
+
   const interrupt = useCallback(() => {
     const socket = socketRef.current;
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'interrupt' }));
@@ -243,7 +266,7 @@ export function useElsaBridge({ enabled = true } = {}) {
 
   return {
     connection, messages, stats, isProcessing, isSpeaking, audioLevel,
-    pendingConfirm, activeTool, permissionNotice, sendMessage, interrupt, cancel,
+    pendingConfirm, activeTool, permissionNotice, sendMessage, transcribe, interrupt, cancel,
     fileAction, openSettings, webState, openWebSource, emotionState,
   };
 }

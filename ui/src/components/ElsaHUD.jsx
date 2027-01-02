@@ -23,6 +23,7 @@ export default function ElsaHUD({
   messages,
   onSendMessage,
   onToggleMic,
+  onTranscribe,
   isProcessing = false,
   isSpeaking = false,
   audioLevel = 0,
@@ -168,6 +169,7 @@ export default function ElsaHUD({
           onFileAction={onFileAction}
           onOpenSettings={onOpenSettings}
           onToggleMic={onToggleMic}
+          onTranscribe={onTranscribe}
           onModeChange={setMode}
           mode={activeMode}
           speechLanguage={speechLanguage}

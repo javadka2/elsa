@@ -61,6 +61,7 @@ TESTS = (
     "test_multi_provider.py",
     "test_ram_and_keepalive.py",
     "test_stt_route.py",
+    "test_ui_audio_js.py",
 )
 
 

@@ -14,6 +14,7 @@ export default function App() {
       assistantName="ALEXA"
       messages={bridge.messages}
       onSendMessage={bridge.sendMessage}
+      onTranscribe={bridge.transcribe}
       isProcessing={bridge.isProcessing}
       isSpeaking={bridge.isSpeaking}
       audioLevel={bridge.audioLevel}

@@ -24,6 +24,7 @@ random website must never be able to talk to it.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import re
 import os
@@ -81,32 +82,36 @@ def origin_allowed(origin: str | None) -> bool:
 STT_MAX_BYTES = 4 * 1024 * 1024          # ~2 minutes of 16 kHz mono 16-bit; voice captures stop at 15 s
 
 
+async def transcribe_wav(elsa, body: bytes, language: str | None) -> tuple[int, dict]:
+    """Shared by POST /stt (voice service) and the HUD microphone (WebSocket "stt")."""
+    if language is not None and not re.fullmatch(r"[a-z]{2,3}", language):
+        return 400, {"error": "bad language code"}
+    if len(body) > STT_MAX_BYTES:
+        return 413, {"error": "audio too large"}
+    if len(body) < 64 or body[:4] != b"RIFF" or body[8:12] != b"WAVE":
+        return 400, {"error": "expected a WAV file"}
+    transcribe = getattr(getattr(elsa, "llm", None), "transcribe", None)
+    if transcribe is None:
+        return 501, {"error": "speech-to-text is not available"}
+    try:
+        text = await transcribe(body, language=language)
+    except Exception as error:      # classified for the caller; it falls back or tells the user
+        from llm.groq_provider import GroqQuotaError, GroqRateLimitError
+        status = 429 if isinstance(error, (GroqRateLimitError, GroqQuotaError)) else 502
+        print(f"[stt] cloud transcription failed ({type(error).__name__})", flush=True)
+        return status, {"error": type(error).__name__}
+    return 200, {"text": text, "engine": "groq-whisper"}
+
+
 async def handle_stt(elsa, request):
     """POST /stt: WAV in, JSON out. Lets the separate voice service use Groq Whisper without
     ever holding the API key or the VPN proxy (both live in this process)."""
     from aiohttp import web      # imported lazily, like the rest of the bridge
     if not origin_allowed(request.headers.get("Origin")):
         return web.json_response({"error": "forbidden origin"}, status=403)
-    language = request.query.get("lang") or None
-    if language is not None and not re.fullmatch(r"[a-z]{2,3}", language):
-        return web.json_response({"error": "bad language code"}, status=400)
     body = await request.read()
-    if len(body) > STT_MAX_BYTES:
-        return web.json_response({"error": "audio too large"}, status=413)
-    if len(body) < 64 or body[:4] != b"RIFF" or body[8:12] != b"WAVE":
-        return web.json_response({"error": "expected a WAV file"}, status=400)
-    transcribe = getattr(getattr(elsa, "llm", None), "transcribe", None)
-    if transcribe is None:
-        return web.json_response({"error": "speech-to-text is not available"}, status=501)
-    try:
-        text = await transcribe(body, language=language)
-    except Exception as error:      # classified for the caller; it falls back to the local model
-        from llm.groq_provider import GroqRateLimitError, GroqQuotaError
-        status = 429 if isinstance(error, (GroqRateLimitError, GroqQuotaError)) else 502
-        print(f"[stt] cloud transcription failed ({type(error).__name__})", flush=True)
-        return web.json_response({"error": type(error).__name__}, status=status)
-    return web.json_response({"text": text, "engine": "groq-whisper"}, dumps=lambda o: json.dumps(o, ensure_ascii=False))
-
+    status, payload = await transcribe_wav(elsa, body, request.query.get("lang") or None)
+    return web.json_response(payload, status=status, dumps=lambda o: json.dumps(o, ensure_ascii=False))
 
 def run_open(arguments: list[str]) -> bool:
     """Open a path or System Settings URL on macOS; arguments are never shell-expanded."""
@@ -253,6 +258,21 @@ class Bridge:
             "voice_expression": voice_expression,
         }
 
+    async def _stt(self, send, data: dict) -> None:
+        request_id = str(data.get("id") or "")[:64]
+        language = data.get("lang") or None
+        try:
+            body = base64.b64decode(str(data.get("audio") or ""), validate=True)
+        except (ValueError, TypeError):
+            status, payload = 400, {"error": "bad audio encoding"}
+        else:
+            status, payload = await transcribe_wav(self.elsa, body, language if isinstance(language, str) else None)
+        reply = {"type": "stt_result", "id": request_id, "ok": status == 200, "status": status, **payload}
+        try:
+            await send(json.dumps(reply, ensure_ascii=False))       # `send` is the socket's send_str
+        except Exception as error:
+            print(f"[stt] could not deliver the result to the HUD ({type(error).__name__})", flush=True)
+
     async def on_message(self, send, raw: str) -> None:
         try:
             data = json.loads(raw)
@@ -262,7 +282,12 @@ class Bridge:
             return
 
         kind = data.get("type")
-        if kind == "chat":
+        if kind == "stt":
+            # HUD microphone: base64 WAV in, {"type": "stt_result"} back to this client only.
+            task = asyncio.create_task(self._stt(send, data))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+        elif kind == "chat":
             text = str(data.get("text", "")).strip()[:MAX_TEXT_CHARS]
             if not text:
                 return
@@ -489,7 +514,7 @@ async def run_bridge(elsa, *, stop_event: asyncio.Event | None = None) -> bool:
         if not origin_allowed(request.headers.get("Origin")):
             return web.Response(status=403, text="forbidden origin")
 
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1_000_000)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=2_000_000)
         await ws.prepare(request)
         send = ws.send_str
         bridge.clients.add(send)

@@ -193,3 +193,11 @@
   direction:rtl;
   font-synthesis:none;
 }
+
+/* Microphone in the composer: idle -> listening (pulses with your voice) -> transcribing */
+.mic-button{position:relative;border-radius:50%}
+.mic-button:disabled{opacity:.45;cursor:default}
+.mic-button[data-state="listening"]{color:#fff;background:rgba(255,92,120,.28);box-shadow:0 0 0 calc(2px + 8px * var(--mic-level,0)) rgba(255,92,120,.35);transition:box-shadow .08s linear}
+.mic-button[data-state="transcribing"]{color:#9ccaff;animation:mic-think 1s ease-in-out infinite}
+@keyframes mic-think{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.mic-button[data-state="transcribing"]{animation:none}}

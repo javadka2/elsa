@@ -119,9 +119,65 @@ async def test_route_error_mapping_and_missing_support():
         await client.close()
 
 
+async def test_hud_microphone_over_the_websocket():
+    """Real run_bridge server: the HUD sends base64 WAV and gets its own stt_result back."""
+    import base64
+    import socket
+    from unittest.mock import MagicMock
+    import aiohttp
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    bridge.PORT = port
+
+    async def transcribe(audio, language=None):
+        if language == "xx":
+            raise GroqRateLimitError("audio limit")
+        return f"سلام {len(audio)} {language}"
+
+    async def no_history(limit=12):
+        return []
+    bridge.get_recent_messages_timed = no_history
+    elsa = MagicMock()
+    elsa.llm = MagicMock()
+    elsa.llm.transcribe = transcribe
+    elsa.emotion_snapshot.return_value = None
+    elsa.last_language = "en"              # hello() serialises this
+    stop = asyncio.Event()
+    server = asyncio.create_task(bridge.run_bridge(elsa, stop_event=stop))
+    await asyncio.sleep(0.6)
+    async def next_result(ws):
+        while True:                                  # stats and other broadcasts arrive in between
+            message = await asyncio.wait_for(ws.receive_json(), 5)
+            if message.get("type") == "stt_result":
+                return message
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.ws_connect(f"http://127.0.0.1:{port}/ws") as ws:
+                await ws.receive_json()                                     # hello
+                audio = base64.b64encode(wav_bytes()).decode()
+                await ws.send_json({"type": "stt", "id": "a1", "audio": audio, "lang": "fa"})
+                reply = await next_result(ws)
+                assert reply["type"] == "stt_result" and reply["id"] == "a1" and reply["ok"] is True, reply
+                assert reply["text"].startswith("سلام 32044") and reply["text"].endswith("fa")
+                await ws.send_json({"type": "stt", "id": "a2", "audio": "***not base64***"})
+                bad = await next_result(ws)
+                assert bad["ok"] is False and bad["status"] == 400 and bad["id"] == "a2", bad
+                await ws.send_json({"type": "stt", "id": "a3", "audio": audio, "lang": "xx"})
+                limited = await next_result(ws)
+                assert limited["ok"] is False and limited["status"] == 429, limited
+    finally:
+        stop.set()
+        await asyncio.wait_for(server, 5)
+
+
 async def main():
     for test in (test_provider_posts_multipart_and_returns_text, test_provider_maps_limits_and_multi_provider_delegates,
-                 test_route_contract, test_route_error_mapping_and_missing_support):
+                 test_route_contract, test_route_error_mapping_and_missing_support,
+                 test_hud_microphone_over_the_websocket):
         await test()
         print("ok", test.__name__)
     print("Cloud STT route checks passed.")

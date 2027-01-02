@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, screen, session, systemPreferences } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -152,7 +152,20 @@ function registerWindowShortcuts() {
   });
 }
 
+// Microphone: the HUD may record audio (and nothing else, no camera/screen) to talk to ALEXA.
+ipcMain.handle('mic:request', async () => {
+  if (process.platform !== 'darwin') return 'granted';
+  const status = systemPreferences.getMediaAccessStatus('microphone');
+  if (status === 'granted') return 'granted';
+  if (status === 'not-determined') return (await systemPreferences.askForMediaAccess('microphone')) ? 'granted' : 'denied';
+  return 'denied';
+});
+
 app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    const types = details?.mediaTypes ?? [];
+    callback(permission === 'media' && types.length > 0 && types.every((type) => type === 'audio'));
+  });
   registerWindowShortcuts();
   createWindow();
   app.on('activate', () => {

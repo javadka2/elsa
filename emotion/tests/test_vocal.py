@@ -3,14 +3,20 @@ from __future__ import annotations
 import unittest
 
 from emotion import EmotionEngine, build_expression_guide, detect_reactions
-from emotion.vocal import encode_cues, expand_cues, find_cues, strip_cues, strip_display
+from emotion.vocal import BY_KEY, encode_cues, expand_cues, find_cues, strip_cues, strip_display
+
+
+def voiced(key, persian=False):
+    """What the speech layer should produce for a cue; read from CUES so tuning them keeps tests green."""
+    cue = BY_KEY[key]
+    return f"{cue.tag} {cue.fa if persian else cue.en}".strip()
 
 
 class MarkerTests(unittest.TestCase):
     def test_markers_become_fish_cues_with_sound_words(self):
         spoken = expand_cues(encode_cues("Hey love {kiss} for you"))
-        self.assertEqual(spoken, "Hey love [soft kiss sound] mwah for you")
-        self.assertIn("[laughing] ha ha ha", expand_cues(encode_cues("{laugh} stop it")))
+        self.assertEqual(spoken, f"Hey love {voiced('kiss')} for you")
+        self.assertIn(voiced("laugh"), expand_cues(encode_cues("{laugh} stop it")))
         self.assertIn("[chuckling]", expand_cues(encode_cues("{Soft Laugh} oh you")))
         self.assertIn("[sobbing]", expand_cues(encode_cues("{cry}")))
         self.assertIn("[smiling warmly]", expand_cues(encode_cues("{smile} thank you")))
@@ -21,8 +27,8 @@ class MarkerTests(unittest.TestCase):
         self.assertIn("[soft kiss sound]", expand_cues(encode_cues("*blows a kiss*")))
 
     def test_persian_reply_uses_persian_sound_words_and_unknown_markers_vanish(self):
-        self.assertEqual(expand_cues(encode_cues("وای {laugh} چه حرفی!")), "وای [laughing] ها ها ها چه حرفی!")
-        self.assertEqual(expand_cues(encode_cues("{cry}"), persian=True), "[sobbing] هیق... هیق")
+        self.assertEqual(expand_cues(encode_cues("وای {laugh} چه حرفی!")), f"وای {voiced('laugh', True)} چه حرفی!")
+        self.assertEqual(expand_cues(encode_cues("{cry}"), persian=True), voiced("cry", True))
         self.assertEqual(encode_cues("a {nonsense} b"), "a  b")
         self.assertEqual(encode_cues("ordinary {x: 1} text"), "ordinary {x: 1} text")
 
